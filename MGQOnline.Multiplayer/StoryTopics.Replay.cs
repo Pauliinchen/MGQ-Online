@@ -9,6 +9,7 @@
 //                            - Gave up a silent run of the history's key items at its first failure
 //      Paulinchen  2026-11-13: Derived the silent run of each key item of the history apart, so a run given up for one item of an event holds back none of its others
 //                            - Dropped from the bag check a key item a run of the player's own used up, also one handed to no stream
+//                            - Handed a key item bought in a shop to every player as a battle's drops are
 //                            - Played the silent runs of the history's key items on their own page, one every six frames, given up after three failures
 //                            - Named the key items a replay handed back keeps alone with the change it keeps of each
 //                            - Handed back at quiet moments the run that gave a key item the bag lacks, for a replay that gives back only what is missing, counted as a repair and given up after three tries
@@ -144,6 +145,13 @@ internal sealed partial class StoryTopics
     public const string ReplayDropTopic = "story.replay_drop";
 
     /// <summary>
+    /// The topic that takes a purchase in a shop: as <see cref="ReplayDropTopic"/>, "found" the found
+    /// items it bought. Answers the entry that hands them to every player as a battle's drops are
+    /// (user decision 2026-11-13), nil when it hands nothing over, as for a plain item.
+    /// </summary>
+    public const string ReplayShopTopic = "story.replay_shop";
+
+    /// <summary>
     /// The topic that keeps a run handed to the player in the save's log until it is taken: entry.
     /// </summary>
     public const string ReplayQueueTopic = "story.replay_queue";
@@ -159,7 +167,7 @@ internal sealed partial class StoryTopics
     /// release named by their place among the kept commands named anew), "only" ([[item, 1 or -1],
     /// ...] the key items the replay keeps alone, given or taken, and nothing else: those the bag
     /// lacks of a run handed back for them; missing for any other run)} or {"do"=>"gain", "items"
-    /// ([[item, count], ...] of another player's battle drops)}. A run
+    /// ([[item, count], ...] of another player's battle drops or purchase)}. A run
     /// that cannot be decided yet waits in the log and the next is answered.
     /// </summary>
     public const string ReplayNextTopic = "story.replay_next";
@@ -313,7 +321,8 @@ internal sealed partial class StoryTopics
         context.Register(ReplayScopesTopic, (_, request) => topics.ScopesOf(request.AsHash()["party"] is RubyBool { Flag: true }) is { } scopes ? ScopeTableOf(scopes.Table()) : null);
         context.Register(ReplayReadsTopic, (_, request) => topics.ReplayReads(request.AsHash()));
         context.Register(ReplayRanTopic, (_, request) => topics.ReplayRan(request.AsHash()));
-        context.Register(ReplayDropTopic, (_, request) => topics.ReplayDrop(request.AsHash()));
+        context.Register(ReplayDropTopic, (_, request) => topics.ReplayGift(request.AsHash(), ReplaySite.Drop));
+        context.Register(ReplayShopTopic, (_, request) => topics.ReplayGift(request.AsHash(), ReplaySite.Shop));
         context.Register(ReplayQueueTopic, (_, request) =>
         {
             topics._log.Queue(ReplayEntry.Read(request));
@@ -745,34 +754,36 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
-    /// Answers <see cref="ReplayDropTopic"/>: makes the entry of a battle's drops that gave found
-    /// items, into a Raid World's story or a Classic party's stream as a found item's run that
-    /// changed no shared key goes, and logs the step its own entry claims, so the player who won
-    /// them never takes them twice.
+    /// Answers <see cref="ReplayDropTopic"/> and <see cref="ReplayShopTopic"/>: makes the entry of a
+    /// battle's drops or a purchase that gave found items, into a Raid World's story or a Classic
+    /// party's stream as a found item's run that changed no shared key goes, and logs the step its
+    /// own entry claims, so the player who got them never takes them twice.
     /// </summary>
-    /// <param name="request">The drops.</param>
+    /// <param name="request">The drops or the purchase.</param>
+    /// <param name="site"><see cref="ReplaySite.Drop"/> or <see cref="ReplaySite.Shop"/>.</param>
     /// <returns>The entry, nil when it hands nothing over.</returns>
-    private RubyValue ReplayDrop(RubyHash request)
+    private RubyValue ReplayGift(RubyHash request, ReplaySite site)
     {
+        string what = site.IsShop ? "a purchase in a shop" : "a battle's drops";
         bool classic = request["party"] is RubyBool { Flag: true };
         KeyValuePair<int, int>[] drops = [.. FoundChanges(request["found"], classic).Where(drop => drop.Value > 0)];
         RubyValue streamOf = classic ? request["party_stream"] : request["stream"];
         if (drops.Length == 0 || streamOf.IsNil)
         {
-            Log.Write($"replay: a battle's drops hand nothing over, {(drops.Length == 0 ? "they gave no found item another player gets" : "the player plays no story with others")}");
+            Log.Write($"replay: {what} hands nothing over, {(drops.Length == 0 ? "it gave no found item another player gets" : "the player plays no story with others")}");
             return RubyNil.Value;
         }
 
         string stream = streamOf.AsText();
         string id = NewEntryId();
-        _log.Ran(ReplaySite.Drop, new Dictionary<StoryKey, string>(), classic ? stream : _track.StreamOf(stream), id);
-        var entry = new ReplayEntry(id, ReplaySite.Drop, stream, classic ? StoryScope.Party : StoryScope.World, request["opener"].IsNil ? null : request["opener"].AsText(),
+        _log.Ran(site, new Dictionary<StoryKey, string>(), classic ? stream : _track.StreamOf(stream), id);
+        var entry = new ReplayEntry(id, site, stream, classic ? StoryScope.Party : StoryScope.World, request["opener"].IsNil ? null : request["opener"].AsText(),
             new Dictionary<StoryKey, string>(), null, new Dictionary<StoryKey, string>(), [], false)
         {
             Found = true,
             Drops = drops,
         };
-        Log.Write($"replay: a battle's drops go to {stream} as entry {id}, the found items {string.Join(", ", drops.Select(drop => $"{drop.Key} x{drop.Value}"))}");
+        Log.Write($"replay: {what} goes to {stream} as entry {id}, the found items {string.Join(", ", drops.Select(drop => $"{drop.Key} x{drop.Value}"))}");
         return entry.Write();
     }
 
@@ -930,9 +941,9 @@ internal sealed partial class StoryTopics
             return new RubyHash { { "do", "pending" }, { "why", waits } };
         }
 
-        if (entry.Site.IsDrop)
+        if (entry.Site.IsGame)
         {
-            Log.Write($"replay: entry {entry.Id} gives the player the battle drops {string.Join(", ", entry.Drops.Select(drop => $"{drop.Key} x{drop.Value}"))}");
+            Log.Write($"replay: entry {entry.Id} gives the player the {(entry.Site.IsShop ? "purchase" : "battle drops")} {string.Join(", ", entry.Drops.Select(drop => $"{drop.Key} x{drop.Value}"))}");
             return new RubyHash { { "do", "gain" }, { "items", new RubyArray(entry.Drops.Select(drop => (RubyValue)new RubyArray { drop.Key, drop.Value })) } };
         }
 
@@ -1212,7 +1223,7 @@ internal sealed partial class StoryTopics
 
         Dictionary<StoryKey, string> found = ReplayEntry.KeysOf(request["before"]);
         _log.Replayed(entry, entry.Keys.ToDictionary(pair => pair.Key, pair => found.GetValueOrDefault(pair.Key, pair.Value)));
-        if (StoryTrack.IsTrackStream(entry.Stream) && !entry.Site.IsDrop)
+        if (StoryTrack.IsTrackStream(entry.Stream) && !entry.Site.IsGame)
         {
             _log.KeyItems(queued, FoundChanges(request["found"], false));
         }

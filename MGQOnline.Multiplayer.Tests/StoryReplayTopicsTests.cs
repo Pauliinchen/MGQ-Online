@@ -9,6 +9,7 @@
 //                            - Covered a silent run of the history given up for the tables at its first failure
 //      Paulinchen  2026-11-13: Covered the other key item of a talk whose silent run was given up for one still deriving a run of its own
 //                            - Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
+//                            - Covered a key item bought in a shop reaching another player once, never the buyer again
 //                            - Covered a silent run of the history playing its own page, one every six frames, and given up for the tables after three failures
 //                            - Expected the key items a replay handed back keeps alone with the change it keeps
 //                            - Covered a key item lost from the bag coming back through a replay of the world's run that gave it, and the bag check giving up after three tries
@@ -1024,6 +1025,36 @@ public sealed class StoryReplayTopicsTests
         Assert.Equal("gain", Take(others, [])["do"].AsText());
         Assert.Equal("done", Take(back, [])["do"].AsText());
         Assert.True(Call(StoryTopics.ReplayDropTopic, Drop(false, [new RubyArray { 700, 1 }])).IsNil);
+    }
+
+    /// <summary>
+    /// Asserts that a key item bought in a shop reaches the other players of a Raid World as a
+    /// battle's drop does (user decision 2026-11-13): it goes to the player's track as the world's,
+    /// another player's game gains it once with its notice, and the buyer's own comes back as done.
+    /// </summary>
+    [Fact]
+    public void Shop_HandsABoughtKeyItemToTheOtherPlayersOnce()
+    {
+        RubyHash entry = Call(StoryTopics.ReplayShopTopic, Drop(false, [new RubyArray { 613, 1 }])).AsHash();
+        RubyHash other = OtherMembers(entry);
+        other["stream"] = "world";
+        RubyHash crossed = Call(StoryTopics.ReplayUnwireTopic, Call(StoryTopics.ReplayWireTopic, other)).AsHash();
+        crossed["opener"] = "Ana";
+        RubyHash back = OtherMembers(entry);
+        back["id"] = entry["id"];
+
+        RubyHash gain = Take(crossed, []);
+        RubyHash done = Call(StoryTopics.ReplayDoneTopic, new RubyHash
+        {
+            { "entry", crossed }, { "reached", true }, { "before", new RubyArray() }, { "reads", new RubyArray() },
+            { "had", new RubyArray() }, { "has", new RubyArray { new RubyArray { "i613", 1, "Colosseum Pass", false } } },
+        }).AsHash();
+
+        Assert.Equal(("world", "t2", new RubyArray { "game", "shop" }), (entry["scope"].AsText(), entry["stream"].AsText(), entry["site"]));
+        Assert.Equal(("gain", new RubyArray { new RubyArray { 613, 1 } }), (gain["do"].AsText(), gain["items"]));
+        Assert.Equal("Ana bought for everyone: Colosseum Pass.", done["notice"].AsText());
+        Assert.Equal("done", Take(crossed, [])["do"].AsText());
+        Assert.Equal("done", Take(back, [])["do"].AsText());
     }
 
     /// <summary>

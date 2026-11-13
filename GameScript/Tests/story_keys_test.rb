@@ -4,7 +4,8 @@
 #  Changelog:
 #      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
 #                            - Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
-#      Paulinchen  2026-11-13: Checked that the game's retry drops the lost attempt's battle writes, joins the won attempt's and resets no self switch
+#      Paulinchen  2026-11-13: Checked that a key item bought in a shop goes to the DLL with it alone, its entry on to the world's story, and a plain item's purchase hands nothing
+#                            - Checked that the game's retry drops the lost attempt's battle writes, joins the won attempt's and resets no self switch
 #                            - Checked that a lost battle sends its run's writes and only a lost raid boss fight that waits to be fought again drops them
 #                            - Checked that an event's writes are held under its run, dropped as a lost battle cuts it off and kept through the game's retry
 #      Paulinchen  2026-11-06: Dropped the check of the recorded key kinds
@@ -30,7 +31,8 @@
 # records (the multiplayer's own, a lost battle's defeat scene, another object's), one batch a
 # frame for the DLL, the commands that run inside a story reset, the writes before the mapping
 # came, a Classic leader's writes, a Classic party's table built anew once the chest flags came, the
-# stream a run that changed a world key goes to with where its entry is handed, a battle's drops,
+# stream a run that changed a world key goes to with where its entry is handed, a battle's drops, a
+# purchase in a shop,
 # and the writes a Raid World's run holds until it ends or a lost battle cuts it off.
 
 require_relative "support"
@@ -91,6 +93,8 @@ module SceneManager; class << self; attr_accessor :scene; def run; end; end; end
 # blocks in $drop_items, $defeat and $retry; a battle's end does nothing of its own.
 module BattleManager; def self.gain_drop_items; $drop_items.call; end; def self.process_defeat; $defeat.call; end; def self.retry_battle; $retry.call; end; def self.battle_end(_result); end; end
 class Scene_Novel; end
+# Stands in for the shop: a purchase runs the block in $buy.
+class Scene_Shop; def do_buy(_number); $buy.call; end; end
 # Stands in for the frame counter.
 # A common event of the database.
 CommonEvent = Struct.new(:id, :list)
@@ -352,6 +356,19 @@ $drop_items = lambda { [pass, medal].each { |item| keys.item_changing(item, 1) {
 BattleManager.gain_drop_items
 check("a battle's drop of a key item goes to the DLL with it alone, and its entry to the world's story",
       [drops.map { |request| [request["party"], request["stream"], request["found"]] }, $world_handed.map { |entry| entry["id"] }], [[[false, "t2", [[613, 1]]]], ["d1"]])
+
+# A key item bought in a shop reaches every player as a battle's drop does (user decision
+# 2026-11-13): the shop runs outside every run, and the purchase goes to the DLL with the found
+# items alone, its entry on to the world's story; buying only a plain item hands nothing.
+bought = []
+fake.answer("story.replay_shop") { |request| bought << request; { "id" => "b1", "site" => ["game", "shop"], "scope" => "world", "stream" => request["stream"] } }
+$world_handed.clear
+$buy = lambda { [pass, medal].each { |item| keys.item_changing(item, 1) { $held[item.id] += 1 } } }
+Scene_Shop.new.do_buy(2)
+$buy = lambda { keys.item_changing(medal, 1) { $held[medal.id] += 1 } }
+Scene_Shop.new.do_buy(1)
+check("a key item bought in a shop goes to the DLL with it alone and its entry to the world's story, a plain item's purchase hands nothing",
+      [bought.map { |request| [request["party"], request["stream"], request["found"]] }, $world_handed.map { |entry| entry["id"] }], [[[false, "t2", [[613, 1]]]], ["b1"]])
 
 # A Raid World's story event holds its writes in the DLL while it runs, a battle's with them: they
 # go once it ends, also after a lost battle the player's game keeps; a lost raid boss fight that the

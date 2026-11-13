@@ -6,6 +6,7 @@
 //                            - Kept the key items the save was seen holding, which the history's silent runs never give back
 //                            - Gave up a silent run of the history's key items at its first failure
 //      Paulinchen  2026-11-13: Forgot a key item once a look found it in the bag, and one a run of the player's own used up though handed to no stream, so the bag check never gives back a loss of the player's own
+//                            - Claimed a purchase in a shop by its own entry alone, as a battle's drops
 //                            - Counted the failures of a silent run of the history's key items apart from the runs that wait, kept the key items whose run was given up, and picked the run due now past those not yet due
 //                            - Kept which run gave each key item the bag should hold, and handed it back for a replay when the bag lacks it, up to three times
 //                            - Gave up at once a run whose replay cannot start
@@ -320,8 +321,8 @@ public sealed class RunLog
     /// <summary>
     /// Decides whether a run handed to the player is done already, and takes the step that makes it
     /// so: one this entry claimed before, any entry behind the start place, or the first standing
-    /// step of its site no entry of its stream claimed yet. A battle's drops are done only once
-    /// their own entry claimed them, in any stream. The step notes the entry's track number.
+    /// step of its site no entry of its stream claimed yet. A battle's drops or a purchase are done
+    /// only once their own entry claimed them, in any stream. The step notes the entry's track number.
     /// </summary>
     /// <remarks>
     /// Every battle's drops share one site, so a step of the player's own drops must not claim
@@ -348,7 +349,7 @@ public sealed class RunLog
     /// <returns>Whether it is done.</returns>
     private bool ClaimsStep(ReplayEntry entry)
     {
-        if (entry.Site.IsDrop)
+        if (entry.Site.IsGame)
         {
             RunStep? drop = _steps.Find(step => step.Claims.ContainsValue(entry.Id));
             drop?.Claim(entry);
@@ -666,7 +667,7 @@ public sealed class RunLog
     /// </remarks>
     /// <param name="site">The run's site.</param>
     /// <returns>The name, such as "map:340:23" or "ce:9001".</returns>
-    private static string GiftOf(ReplaySite site) => site.IsCommon || site.IsDrop ? site.ToString() : $"map:{site.MapId}:{site.EventId}";
+    private static string GiftOf(ReplaySite site) => site.IsCommon || site.IsGame ? site.ToString() : $"map:{site.MapId}:{site.EventId}";
 
     /// <summary>
     /// Forgets each key item the bag holds, and hands back for a replay, first in the queue, each run

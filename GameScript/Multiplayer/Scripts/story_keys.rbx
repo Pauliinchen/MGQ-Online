@@ -5,6 +5,7 @@
 #      Paulinchen  2026-11-18: Sent each write at its own value, as a frozen fight holds nothing of the shared story
 #                            - Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
 #      Paulinchen  2026-11-13: Had the next quiet moment look at the bag once a run gave or used up a found item
+#                            - Handed the found items a purchase in a shop gave to the DLL, whose entry reaches every player as a battle's drops do
 #                            - Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
 #                            - Dropped a lost battle's run's writes only where the defeat's undo puts its raid boss fight back to be fought again
 #                            - Held a Raid World run's writes in the DLL until the run ends, a battle's with the run of the map's event
@@ -112,12 +113,13 @@ module MGQ_MpStoryKeys
 
   # The topics of runs handed over by replay, see StoryTopics.Replay.cs in the DLL: who keeps each
   # key, the keys whose start values a run carries, a run's end, the resets of the player's runs and
-  # a battle's drops.
+  # a battle's drops or a purchase in a shop.
   SCOPES_TOPIC = "story.replay_scopes"
   READS_TOPIC = "story.replay_reads"
   RAN_TOPIC = "story.replay_ran"
   RESET_TOPIC = "story.replay_reset"
   DROP_TOPIC = "story.replay_drop"
+  SHOP_TOPIC = "story.replay_shop"
 
   # Who keeps a key, as story.replay_scopes names it: each player, the game's work, the Classic
   # party, the world's story, or the whole world.
@@ -247,8 +249,8 @@ module MGQ_MpStoryKeys
   # What a write outside every interpreter is told as, nil for the game itself.
   @origin = nil
 
-  # The found items a battle's drops gave, by the item's id, while the game hands the drops out; nil
-  # otherwise.
+  # The found items a battle's drops or a purchase in a shop gave, by the item's id, while the game
+  # hands them out; nil otherwise.
   @drops = nil
 
   # Reads a table the DLL built.
@@ -1450,29 +1452,53 @@ module MGQ_MpStoryKeys
   # @yield The game's handing out of the drops.
   # @return [Object] What it returns.
   def self.dropping
+    noting(DROP_TOPIC, "a battle's drops") { yield }
+  end
+
+  # Lets the shop hand out a purchase, and hands the found items it bought to the DLL, whose entry
+  # reaches every player as a battle's drops do (user decision 2026-11-13): bought job and race
+  # items, CDs and Makina parts among them; a plain item stays with the buyer. The shop runs after
+  # its event's command yielded, outside every run, so nothing else notes what it gives.
+  #
+  # @yield The shop's purchase.
+  # @return [Object] What it returns.
+  def self.buying
+    noting(SHOP_TOPIC, "a purchase in a shop") { yield }
+  end
+
+  # Notes the found items the game hands out while a block runs, outside every run, and hands them
+  # to the DLL.
+  #
+  # @param topic [String] DROP_TOPIC or SHOP_TOPIC.
+  # @param what [String] What hands them out, for the log.
+  # @yield The game's handing out.
+  # @return [Object] What it returns.
+  def self.noting(topic, what)
     @drops = Hash.new(0)
     result = yield
-    hand_drops(@drops.select { |_id, change| change != 0 }.to_a)
+    hand_drops(@drops.select { |_id, change| change != 0 }.to_a, topic, what)
     result
   ensure
     @drops = nil
   end
 
-  # Hands the found items a battle's drops gave to the DLL, and their entry on to the players who
-  # keep its stream, as hand_over does a run's.
+  # Hands the found items a battle's drops or a purchase gave to the DLL, and their entry on to the
+  # players who keep its stream, as hand_over does a run's.
   #
-  # @param found [Array<Array>] Each item's id and how many the drops gave.
-  def self.hand_drops(found)
+  # @param found [Array<Array>] Each item's id and how many it gave.
+  # @param topic [String] DROP_TOPIC or SHOP_TOPIC.
+  # @param what [String] What gave them, for the log.
+  def self.hand_drops(found, topic = DROP_TOPIC, what = "a battle's drops")
     return if found.empty?
 
     classic = !(defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?)
     party_id = classic && defined?(MGQ_MpCoop) && MGQ_MpCoop.in_party? ? MGQ_MpCoop::Party.id : nil
-    entry = MGQ_Multiplayer::Bridge.call(DROP_TOPIC, "party" => classic, "stream" => classic ? nil : raid_track,
+    entry = MGQ_Multiplayer::Bridge.call(topic, "party" => classic, "stream" => classic ? nil : raid_track,
                                                      "party_stream" => party_id ? "party:#{party_id}" : nil, "found" => found, "opener" => nil)
-    log("a battle's drops gave #{found.size} found items#{entry.is_a?(Hash) ? ", their entry #{entry['id']} goes to #{entry['stream']}" : ''}")
+    log("#{what} gave #{found.size} found items#{entry.is_a?(Hash) ? ", their entry #{entry['id']} goes to #{entry['stream']}" : ''}")
     hand_entry(entry, classic)
   rescue => e
-    log_once([:hand_drops, e.class], "handing a battle's drops over failed: #{e.class}: #{e.message}")
+    log_once([:hand_drops, e.class], "handing #{what} over failed: #{e.class}: #{e.message}")
   end
 
   # Reports whether an item is a found item, which a run that gives or uses it up hands over even
@@ -1489,7 +1515,7 @@ module MGQ_MpStoryKeys
   end
 
   # Lets a change of what the party holds happen, and notes how many of a found item it gave or used
-  # up: in a battle's drops while the game hands them out, else in the run of the player's own game
+  # up: in a battle's drops or a purchase while the game hands them out, else in the run of the player's own game
   # that makes it; never in a replay, nor in what the multiplayer gives, lends or writes itself, nor
   # in a story reset, which clears only the player's own items and uses none up.
   #
@@ -1659,12 +1685,15 @@ rescue => e
 end
 
 begin
-  # The found items a battle's drops give, which reach every player. The game's plugins load after
-  # the Patch folder and a victory screen defines the drops anew, so the hook goes in once every
-  # plugin is in.
+  # The found items a battle's drops give and a shop sells, which reach every player. The game's
+  # plugins load after the Patch folder and a victory screen defines the drops anew, so the hooks go
+  # in once every plugin is in.
   MGQ_MpHooks.before(SceneManager.singleton_class, :run, "story_keys") do
     if defined?(BattleManager) && BattleManager.respond_to?(:gain_drop_items)
       MGQ_MpHooks.around(BattleManager.singleton_class, :gain_drop_items, "story_keys") { |_manager, _args, original| MGQ_MpStoryKeys.dropping { original.call } }
+    end
+    if defined?(Scene_Shop) && Scene_Shop.method_defined?(:do_buy)
+      MGQ_MpHooks.around(Scene_Shop, :do_buy, "story_keys") { |_shop, _args, original| MGQ_MpStoryKeys.buying { original.call } }
     end
   end
 rescue => e

@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Named the silent run of the history by its key items too, so each item of one event fails and is given up on its own
+//                            - Named a purchase in a shop as a site, like a battle's drops
 //                            - Made the entry of a silent run of the history's key items, which keeps its item alone
 //      Paulinchen  2026-11-10: Named the entry derived for a page apart from deriving it
 //      Paulinchen  2026-11-05: Wrote an entry's keys, start values, site and inputs' places as plain values, and read the texts of a save's entry once
@@ -26,7 +27,7 @@ namespace MGQOnline.Game.Story;
 /// <summary>
 /// Where a run started, named as the tracks and the save's log name a site: a map event's page,
 /// <c>map:&lt;map&gt;:&lt;event&gt;:&lt;page from 1&gt;</c>, an autorun or parallel common event,
-/// <c>ce:&lt;id&gt;</c>, or a battle's drops, <c>game:drop</c>.
+/// <c>ce:&lt;id&gt;</c>, a battle's drops, <c>game:drop</c>, or a purchase in a shop, <c>game:shop</c>.
 /// </summary>
 /// <param name="MapId">The page's map, 0 for a common event.</param>
 /// <param name="EventId">The page's event, 0 for a common event.</param>
@@ -40,9 +41,19 @@ public readonly record struct ReplaySite(int MapId, int EventId, int PageNo, int
     public static readonly ReplaySite Drop = default;
 
     /// <summary>
+    /// The site of a purchase in a shop, which no event gives either.
+    /// </summary>
+    public static readonly ReplaySite Shop = new(0, 0, 0, -1);
+
+    /// <summary>
     /// The text of <see cref="Drop"/>.
     /// </summary>
     private const string DropText = "game:drop";
+
+    /// <summary>
+    /// The text of <see cref="Shop"/>.
+    /// </summary>
+    private const string ShopText = "game:shop";
 
     /// <summary>
     /// Gets whether the site is a common event's.
@@ -53,6 +64,17 @@ public readonly record struct ReplaySite(int MapId, int EventId, int PageNo, int
     /// Gets whether the site is a battle's drops.
     /// </summary>
     public bool IsDrop => MapId == 0 && CommonId == 0;
+
+    /// <summary>
+    /// Gets whether the site is a purchase in a shop.
+    /// </summary>
+    public bool IsShop => this == Shop;
+
+    /// <summary>
+    /// Gets whether the site is the game's own, no event's: a battle's drops or a purchase in a shop,
+    /// whose entry hands its found items over as they are.
+    /// </summary>
+    public bool IsGame => IsDrop || IsShop;
 
     /// <summary>
     /// Makes a page's site.
@@ -66,14 +88,19 @@ public readonly record struct ReplaySite(int MapId, int EventId, int PageNo, int
     /// <summary>
     /// Reads a site as the tracks and the save's log name it.
     /// </summary>
-    /// <param name="text">The site, such as "map:215:27:1", "ce:129" or "game:drop".</param>
+    /// <param name="text">The site, such as "map:215:27:1", "ce:129", "game:drop" or "game:shop".</param>
     /// <returns>The site.</returns>
-    /// <exception cref="RubyValueException">The text names no page, no common event and no battle's drops.</exception>
+    /// <exception cref="RubyValueException">The text names no page, no common event, no battle's drops and no purchase.</exception>
     public static ReplaySite Parse(string text)
     {
         if (text == DropText)
         {
             return Drop;
+        }
+
+        if (text == ShopText)
+        {
+            return Shop;
         }
 
         string[] parts = (text ?? string.Empty).Split(':');
@@ -105,16 +132,16 @@ public readonly record struct ReplaySite(int MapId, int EventId, int PageNo, int
     /// <summary>
     /// Writes the site as the scripts take it.
     /// </summary>
-    /// <returns>["map", map, event, page from 1], ["ce", id] or ["game", "drop"].</returns>
-    public RubyArray Plain() => IsCommon ? ["ce", CommonId] : IsDrop ? ["game", "drop"] : ["map", MapId, EventId, PageNo + 1];
+    /// <returns>["map", map, event, page from 1], ["ce", id], ["game", "drop"] or ["game", "shop"].</returns>
+    public RubyArray Plain() => IsCommon ? ["ce", CommonId] : IsDrop ? ["game", "drop"] : IsShop ? ["game", "shop"] : ["map", MapId, EventId, PageNo + 1];
 
     /// <summary>
     /// Writes the site as the tracks and the save's log name it.
     /// </summary>
-    /// <returns>Such as "map:215:27:1", "ce:129" or "game:drop".</returns>
+    /// <returns>Such as "map:215:27:1", "ce:129", "game:drop" or "game:shop".</returns>
     public override string ToString() => IsCommon
         ? string.Create(CultureInfo.InvariantCulture, $"ce:{CommonId}")
-        : IsDrop ? DropText : string.Create(CultureInfo.InvariantCulture, $"map:{MapId}:{EventId}:{PageNo + 1}");
+        : IsDrop ? DropText : IsShop ? ShopText : string.Create(CultureInfo.InvariantCulture, $"map:{MapId}:{EventId}:{PageNo + 1}");
 
     /// <summary>
     /// Reads a whole number above 0.
@@ -244,8 +271,8 @@ public sealed record ReplayEntry(
     public bool Found { get; init; }
 
     /// <summary>
-    /// Gets the found items a battle's drops gave the opener, each with how many, in their order;
-    /// empty for a run of an event.
+    /// Gets the found items a battle's drops or a purchase in a shop gave the opener, each with how
+    /// many, in their order; empty for a run of an event.
     /// </summary>
     public IReadOnlyList<KeyValuePair<int, int>> Drops { get; init; } = [];
 
