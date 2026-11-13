@@ -7,7 +7,8 @@
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
 //      Paulinchen  2026-11-14: Told the catch-up whether the save was seen holding a key item by the gift of a step, and took the gift steps its look found in the bag
 //                            - Told the catch-up the key items the save was seen holding, and took those its look found in the bag
-//      Paulinchen  2026-11-13: Told the catch-up the key items whose silent history run the player's replay gave up
+//      Paulinchen  2026-11-13: Kept the story values a watched teller's scene lays over the player's as a view, put back once the telling ended unless the world took them
+//                            - Told the catch-up the key items whose silent history run the player's replay gave up
 //                            - Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
 //                            - Held the writes of a run still going until it ends, and dropped those of a run whose battle was lost but the whole world's
 //                            - Wrote a line of how the runs handed to the player stand once a minute
@@ -137,6 +138,19 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// The topic the scripts stage the seat of the teller the player watches with, nil for none.
     /// </summary>
     public const string WatchTopic = "story.watch";
+
+    /// <summary>
+    /// The topic the scripts hand the story values a watched teller's scene lays over the player's
+    /// with: {"seat" (the teller's, nil for none known), "values" ([[kind, key, the player's value before], ...])}.
+    /// </summary>
+    public const string ViewTopic = "story.view";
+
+    /// <summary>
+    /// The topic that ends the view of a watched scene once its telling ended, see
+    /// <see cref="StoryTrack.EndView"/>: {"watching"}; it answers the rows to put back, [] for none,
+    /// or nil while the view holds.
+    /// </summary>
+    public const string ViewEndTopic = "story.view_end";
 
     /// <summary>
     /// The topic that takes what waits to be written into the game's story, see <see cref="StoryPlain.TakeOf"/>.
@@ -600,6 +614,14 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             topics._track.Watch(request.IsNil ? null : request.AsInt());
             return null;
         });
+        context.Register(ViewTopic, (_, request) =>
+        {
+            RubyHash view = request.AsHash();
+            topics._track.View(view["seat"] is RubyInteger seat ? seat.AsInt() : null, StoryPlain.TextsOf(view["values"]));
+            return null;
+        });
+        context.Register(ViewEndTopic, (_, request) =>
+            topics._track.EndView(request.AsHash()["watching"] is RubyBool { Flag: true }, topics._context.Frame) is { } back ? StoryPlain.Rows(back) : null);
         context.Register(TakeTopic, (_, _) => (topics._taken = topics._track.Take()) is { } take ? StoryPlain.TakeOf(take) : null);
         context.Register(LayTopic, (_, request) => topics.Lay(request.AsHash()));
         context.Register(ClassesTopic, (_, _) => topics._table is { } table ? TableOf(table) : null);

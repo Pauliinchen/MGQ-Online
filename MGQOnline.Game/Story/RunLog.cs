@@ -6,6 +6,7 @@
 //                            - Kept the key items the save was seen holding, which the history's silent runs never give back
 //                            - Gave up a silent run of the history's key items at its first failure
 //      Paulinchen  2026-11-13: Forgot a key item once a look found it in the bag, and one a run of the player's own used up though handed to no stream, so the bag check never gives back a loss of the player's own
+//                            - Claimed the step of the player's own run by its own entry when it comes back, though a waiting run of the same site claimed the step in that stream
 //                            - Claimed a purchase in a shop by its own entry alone, as a battle's drops
 //                            - Counted the failures of a silent run of the history's key items apart from the runs that wait, kept the key items whose run was given up, and picked the run due now past those not yet due
 //                            - Kept which run gave each key item the bag should hold, and handed it back for a replay when the bag lacks it, up to three times
@@ -67,6 +68,18 @@ public sealed record RunReset(StoryKeyKind Kind, int From, int To, string Value)
 /// <param name="Numbers">The number its track keeps the claiming entry under, by stream, for an entry a track handed.</param>
 public sealed record RunStep(ReplaySite Site, IReadOnlyDictionary<StoryKey, string> Before, Dictionary<string, string> Claims, Dictionary<string, long> Numbers)
 {
+    /// <summary>
+    /// Gets or sets the id of the entry the player's own run made of the step outside any stream yet,
+    /// until it came back, which claims the step in whatever stream it comes on; <see langword="null"/>
+    /// for a replay's step, a run whose entry claimed the step at once or made none, or once it came back.
+    /// </summary>
+    /// <remarks>
+    /// A run of another player that waited at the same site claims the step in its stream as the
+    /// player runs it, so the player's own entry, which comes back in that stream later, must find
+    /// the step by its id.
+    /// </remarks>
+    public string? Own { get; set; }
+
     /// <summary>
     /// Begins a step, claimed by an entry if one is given.
     /// </summary>
@@ -298,10 +311,10 @@ public sealed class RunLog
     /// <param name="site">Where the run started.</param>
     /// <param name="before">The party and world keys it changed, each with its value before.</param>
     /// <param name="stream">The stream its entry is in already, <see langword="null"/> while none is.</param>
-    /// <param name="entryId">Its entry's id, <see langword="null"/> while none is in a stream.</param>
+    /// <param name="entryId">Its entry's id, <see langword="null"/> for a run that makes none.</param>
     public void Ran(ReplaySite site, IReadOnlyDictionary<StoryKey, string> before, string? stream, string? entryId)
     {
-        RunStep step = RunStep.Of(site, before, null);
+        RunStep step = RunStep.Of(site, before, null) with { Own = stream is null ? entryId : null };
         if (stream is not null && entryId is not null)
         {
             step.Claims[stream] = entryId;
@@ -320,7 +333,7 @@ public sealed class RunLog
 
     /// <summary>
     /// Decides whether a run handed to the player is done already, and takes the step that makes it
-    /// so: one this entry claimed before, any entry behind the start place, or the first standing
+    /// so: one this entry claimed before, the player's own run's step of this entry, any entry behind the start place, or the first standing
     /// step of its site no entry of its stream claimed yet. A battle's drops or a purchase are done
     /// only once their own entry claimed them, in any stream. The step notes the entry's track number.
     /// </summary>
@@ -360,6 +373,13 @@ public sealed class RunLog
         if (claimed is not null)
         {
             return claimed.Claim(entry);
+        }
+
+        if (_steps.Find(step => step.Own == entry.Id) is { } own)
+        {
+            own.Claim(entry);
+            own.Own = null;
+            return true;
         }
 
         if (StartPlace is not null && entry.Place is not null && entry.Place.Behind(StartPlace))
@@ -778,8 +798,8 @@ public sealed class RunLog
 
     /// <summary>
     /// Drops the steps the save passed on the world's track: claimed there by an entry at or below
-    /// its cursor, whose track never hands it again, and by no entry a stream without track numbers
-    /// may hand again.
+    /// its cursor, whose track never hands it again, by no entry a stream without track numbers
+    /// may hand again, and with the player's own entry of it back.
     /// </summary>
     /// <remarks>
     /// A step the world's track claimed answers no later entry there, while one only the player's
@@ -791,12 +811,12 @@ public sealed class RunLog
     /// <summary>
     /// Writes the log as the save keeps it.
     /// </summary>
-    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...]), "history_given_up" ([[item, change], ...]), "held_gifts" ([[item, gift], ...])}.</returns>
+    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}, own entry or nil], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...]), "history_given_up" ([[item, change], ...]), "held_gifts" ([[item, gift], ...])}.</returns>
     public RubyHash Write() => new()
     {
         { "version", Version },
         { "start", ReplayEntry.PlaceText(StartPlace) },
-        { "steps", new RubyArray(_steps.Select(step => (RubyValue)new RubyArray { step.Site.ToString(), ReplayEntry.HashOf(step.Before), TextsOf(step.Claims), NumbersHash(step.Numbers) })) },
+        { "steps", new RubyArray(_steps.Select(step => (RubyValue)new RubyArray { step.Site.ToString(), ReplayEntry.HashOf(step.Before), TextsOf(step.Claims), NumbersHash(step.Numbers), step.Own })) },
         { "pending", new RubyArray(_pending.Select(run => (RubyValue)new RubyArray { run.Entry.Write(), TextsOf(run.Reads) })) },
         { "queued", new RubyArray(_queued.Select(entry => (RubyValue)entry.Write())) },
         { "cursors", CursorsHash() },
@@ -808,7 +828,7 @@ public sealed class RunLog
 
     /// <summary>
     /// Reads a log as the save keeps it, see <see cref="Write"/>; a step a save kept without track
-    /// numbers reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
+    /// numbers or its own entry reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
     /// waited on everything the player held or on an item they held waits to be taken once more.
     /// </summary>
     /// <param name="value">The log.</param>
@@ -828,7 +848,8 @@ public sealed class RunLog
         {
             RubyArray fields = step.AsArray();
             Dictionary<string, long> numbers = fields.Count > 3 ? NumbersOf(fields[3]) : new(StringComparer.Ordinal);
-            log._steps.Add(new RunStep(ReplaySite.Parse(fields[0].AsText()), ReplayEntry.KeysOf(fields[1]), DictionaryOf(fields[2]), numbers));
+            string? own = fields.Count > 4 && !fields[4].IsNil ? fields[4].AsText() : null;
+            log._steps.Add(new RunStep(ReplaySite.Parse(fields[0].AsText()), ReplayEntry.KeysOf(fields[1]), DictionaryOf(fields[2]), numbers) { Own = own });
         }
 
         foreach (RubyValue run in saved["pending"].AsArray())
@@ -896,7 +917,8 @@ public sealed class RunLog
     /// <param name="step">The step.</param>
     /// <returns>Whether it did.</returns>
     private bool Passed(RunStep step) =>
-        step.Claims.Keys.All(StoryTrack.IsTrackStream)
+        step.Own is null
+        && step.Claims.Keys.All(StoryTrack.IsTrackStream)
         && step.Numbers.Keys.Any(StoryTrack.IsWorldStream)
         && step.Numbers.All(pair => pair.Value <= _cursors.GetValueOrDefault(pair.Key));
 

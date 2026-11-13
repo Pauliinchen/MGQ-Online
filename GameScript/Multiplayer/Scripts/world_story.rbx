@@ -3,7 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Laid the relay's story and sent the player's writes without a frozen fight's holds
-#      Paulinchen  2026-11-13: Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
+#      Paulinchen  2026-11-13: Kept the values a watched teller's scene lays over the player's as a view, put back once the telling ended unless the world took them
+#                            - Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
 #                            - Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
 #      Paulinchen  2026-11-11: Left laying the relay's take over the player's story to the DLL, which also keeps joining what waits while the opening runs
 #                            - Left telling the relay the player's level to the DLL's catch-up, which leaves visiting companions out as its own gates do
@@ -136,6 +137,8 @@ module MGQ_MpWorldStory
   TAKE_TOPIC = "story.take"
   LAY_TOPIC = "story.lay"
   HAND_TOPIC = "story.hand_entry"
+  VIEW_TOPIC = "story.view"
+  VIEW_END_TOPIC = "story.view_end"
 
   # The topic that has the DLL fetch the story mapping of a Classic world's relay, see StoryTopics.
   MAPPING_TOPIC = "story.mapping"
@@ -213,6 +216,7 @@ module MGQ_MpWorldStory
   def self.forget(reason = nil)
     @mode = nil
     @watching = nil
+    @viewing = false
 
     @seeded_at = nil
     @queued = nil
@@ -435,6 +439,7 @@ module MGQ_MpWorldStory
     send_seed
     note_teller
     take_pending if quiet?
+    end_view
     play_queued
     if MGQ_Multiplayer::Bridge.frame_number - @checked >= CHECK_FRAMES
       @checked = MGQ_Multiplayer::Bridge.frame_number
@@ -952,6 +957,52 @@ module MGQ_MpWorldStory
 
     @watching = seat
     MGQ_Multiplayer::Bridge.stage(WATCH_TOPIC, seat)
+  end
+
+  # Notes the story values a watched teller's scene lays over the player's, each with the player's
+  # value before, which end_view puts back once the telling ended unless the world took them: the
+  # scene's values are a view of it (sync plan rule R4). Called by coop_scene.rbx before it writes them.
+  #
+  # @param values [Array<Array>] Each value's kind, key and the teller's value.
+  def self.view(values)
+    return unless active? && !values.empty?
+
+    teller = MGQ_MpCoop::Scope.teller
+    seat = teller.is_a?(MGQ_MpOverworldSync::Peers::Peer) ? teller.seat : nil
+    MGQ_Multiplayer::Bridge.call(VIEW_TOPIC, "seat" => seat, "values" => values.map { |kind, key, _value| [kind, key, own_plain(kind, key)] })
+    @viewing = true
+  rescue => e
+    log("keeping the values of the watched scene as a view failed: #{e.class}: #{e.message}")
+  end
+
+  # Reports whether the values of a watched scene lie over the player's story, which the replay and
+  # the catch-up wait for, as they would take them for the world's.
+  #
+  # @return [Boolean] Whether they do.
+  def self.viewing?
+    @viewing ? true : false
+  end
+
+  # Puts back the values a watched scene laid over the player's story that the world did not take,
+  # once the DLL says the telling ended and the world's story it ended at was written, or it waited
+  # long enough; the values the world took stay as the relay laid them.
+  def self.end_view
+    return unless @viewing
+    return @viewing = false unless MGQ_Multiplayer::Bridge.open?
+
+    watching = defined?(MGQ_MpCoopScene) && MGQ_MpCoopScene.watching?
+    back = MGQ_Multiplayer::Bridge.call(VIEW_END_TOPIC, "watching" => watching ? true : false)
+    return unless back.is_a?(Array)
+
+    @viewing = false
+    written = 0
+    unjournaled do
+      MGQ_MpStoryKeys.applying { back.each { |kind, key, value| written += 1 if put(kind, key, MGQ_MpStoryKeys.game_value(kind, value)) } }
+    end
+    $game_map.need_refresh = true if written > 0
+  rescue => e
+    @viewing = false
+    log("putting back the values of the watched scene failed: #{e.class}: #{e.message}")
   end
 
   # Reports whether the player's story events wait for the world's story of a telling on their

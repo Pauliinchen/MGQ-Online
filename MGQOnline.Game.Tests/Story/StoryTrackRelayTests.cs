@@ -3,7 +3,8 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-18: Expected a frozen fight to reach the other game without the story values its earlier release's record held
-//      Paulinchen  2026-11-13: Checked that the game's retry of a lost battle drops the lost attempt's battle writes and sends the won attempt's
+//      Paulinchen  2026-11-13: Checked that a watcher keeps the story values a won telling's scene showed and puts back those of a lost boss fight but its affection
+//                            - Checked that the game's retry of a lost battle drops the lost attempt's battle writes and sends the won attempt's
 //                            - Named the lost battle whose writes go but its affection a raid boss fight that waits to be fought again
 //                            - Checked that an event's writes reach the other game as one batch at its end, a lost battle's only with its affection, a save's mid-event after a crash and a parallel loop's after ten seconds
 //                            - Checked F68's case: a lost Cup final sends no step and takes the world's Cup win later
@@ -312,6 +313,54 @@ public sealed class StoryTrackRelayTests : IDisposable
     }
 
     /// <summary>
+    /// Asserts that a watcher of a telling keeps the story values the scene showed as the world's
+    /// once the teller's event ended, and puts back none of them.
+    /// </summary>
+    [Fact]
+    public void AWatcherOfAWonTelling_KeepsTheValuesTheSceneShowed()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        (StoryTrack alice, StoryTrack bob) = Watching();
+
+        bob.View(0, [new(StoryKey.Variable(1062), "n0")]);
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        alice.EndRun(1);
+        alice.Tell(null, 7);
+        Pump();
+        bob.Watch(null);
+        StoryTake laid = bob.Take()!;
+
+        Assert.Equal([new("v1062", "n7")], laid.Keys);
+        Assert.Equal([], bob.EndView(false, 30)!);
+    }
+
+    /// <summary>
+    /// Asserts that a watcher of a telling whose raid boss fight the teller lost, which waits to be
+    /// fought again, keeps none of the story values the scene showed before the battle once the
+    /// telling ended, but the affection it raised, as the world keeps only that (user decisions
+    /// 2026-11-13); while they watch, the scene's values stay.
+    /// </summary>
+    [Fact]
+    public void AWatcherOfALostBossFight_KeepsOnlyTheAffectionTheSceneShowed()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        (StoryTrack alice, StoryTrack bob) = Watching();
+
+        bob.View(0, [new(StoryKey.Variable(1062), "n0"), new(StoryKey.Variable(3005), "n30")]);
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1"), new StoryWrite("v3005", "n40", "map:7:39:1")]);
+        alice.LoseRun(1, key => key.ToString() == "v3005");
+        IReadOnlyList<KeyValuePair<StoryKey, string>>? whileWatching = bob.EndView(true, 20);
+        alice.Tell(null, 7);
+        Pump();
+        bob.Watch(null);
+        StoryTake laid = bob.Take()!;
+
+        Assert.Null(whileWatching);
+        Assert.Equal([new("v3005", "n40")], laid.Keys);
+        Assert.Equal([new(StoryKey.Variable(1062), "n0")], bob.EndView(false, 30)!);
+    }
+
+    /// <summary>
     /// Asserts that the game's retry of a lost battle drops what the lost attempt's battle wrote,
     /// which the retry put back, while the event's writes before the battle and the won attempt's
     /// reach the other game as one batch at the event's end.
@@ -509,6 +558,22 @@ public sealed class StoryTrackRelayTests : IDisposable
         track.Seed(seed);
         Pump();
         return track;
+    }
+
+    /// <summary>
+    /// Joins two games, the first telling a story event the second watches.
+    /// </summary>
+    /// <returns>The teller's track and the watcher's.</returns>
+    private (StoryTrack Teller, StoryTrack Watcher) Watching()
+    {
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+        alice.Tell("map:7:39:1", 7);
+        Pump();
+        bob.Watch(0);
+        Pump();
+        return (alice, bob);
     }
 
     /// <summary>

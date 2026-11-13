@@ -5,7 +5,8 @@
 //      Paulinchen  2026-11-18: Asked the relay for the whole track again on request, so its lay writes the world's values back
 //                            - Took the keys an earlier release's frozen fights held from a whole track
 //                            - Logged a run the relay refused after its writes went as reaching no other player
-//      Paulinchen  2026-11-13: Logged the batches and held writes of the story before that a new start drops
+//      Paulinchen  2026-11-13: Counted the tellings of others that ended and left the keys a take lays to the relay in the view of a watched scene
+//                            - Logged the batches and held writes of the story before that a new start drops
 //                            - Kept the writes of the runs still going in the save, after the batches the relay has not answered
 //                            - Based each batch the save keeps on the one before it and kept the relay's last batch in every save
 //                            - Asked the relay again for each value the player kept over its lower one only once
@@ -361,6 +362,7 @@ public sealed partial class StoryTrack : ITellingLock
 
         outbox.Clear();
         ForgetHeld();
+        ForgetView();
         session = newSession();
         nextSeq = 1;
         TakeRestored(startsAfresh, worldId);
@@ -402,6 +404,8 @@ public sealed partial class StoryTrack : ITellingLock
         ownPending.Clear();
         tellings.Clear();
         told.Clear();
+        toldCount.Clear();
+        ForgetView();
         refusals.Clear();
         askedAgain.Clear();
         ownTelling = null;
@@ -741,6 +745,7 @@ public sealed partial class StoryTrack : ITellingLock
         }
 
         var take = new StoryTake(state, [.. pendingKeys.Where(pair => !ownPending.ContainsKey(pair.Key))], TrackRev);
+        ViewLaid(state is not null, take.Keys);
         pendingState = null;
         pendingKeys.Clear();
         TakenRev = TrackRev;
@@ -1331,6 +1336,7 @@ public sealed partial class StoryTrack : ITellingLock
         }
 
         told[seat] = Number(frame, "rev");
+        toldCount[seat] = toldCount.GetValueOrDefault(seat) + 1;
         if (watching == seat)
         {
             watchedTelling = null;

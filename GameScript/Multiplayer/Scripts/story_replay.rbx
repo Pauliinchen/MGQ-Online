@@ -7,6 +7,7 @@
 #                            - Read what the player holds in a silent replay's checks the record lacks
 #      Paulinchen  2026-11-13: Looked at the bag at the next quiet moment once a run or replay gave or used up a found item
 #                            - Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
+#                            - Counted no moment quiet while the values of a watched scene lie over the player's story
 #                            - Kept of a replay handed back for key items those items alone, without its experience, companions, skills, gold or key writes, and never asked the player in it
 #                            - Replayed a run the DLL hands back for key items the bag lacks giving back only those, told the DLL the found items a replay gave, and read how many of a key item the bag holds
 #                            - Parked the vehicle an event boards the player on where the event leaves it, without the boarding, and kept the airship's music it sets
@@ -462,8 +463,8 @@ module MGQ_MpStoryReplay
   # outside their own play waits for, a run handed to them and the catch-up's look: the player
   # stands free on the map, outside their own events, a battle, a transfer and a PvP battle, a Raid
   # World's story placed them, and no replay, teller's scene, screen that waits
-  # (MGQ_MpCoop.screens_wait?) or lost raid boss battle's undo (MGQ_MpRaidFreeze.holding_writes?)
-  # runs.
+  # (MGQ_MpCoop.screens_wait?), view of a watched scene's values (MGQ_MpWorldStory.viewing?) or lost
+  # raid boss battle's undo (MGQ_MpRaidFreeze.holding_writes?) runs.
   #
   # @return [Boolean] Whether it is.
   def self.quiet?
@@ -471,6 +472,7 @@ module MGQ_MpStoryReplay
     return false if defined?(MGQ_MpCoop) && MGQ_MpCoop.respond_to?(:screens_wait?) && MGQ_MpCoop.screens_wait?
     return false if defined?(MGQ_MpCoopScene) && MGQ_MpCoopScene.pending?
     return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.active? && MGQ_MpWorldStory.track.nil?
+    return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.respond_to?(:viewing?) && MGQ_MpWorldStory.viewing?
     return false if defined?(MGQ_MpRaidFreeze) && MGQ_MpRaidFreeze.holding_writes?
 
     !running? && !(defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running?)

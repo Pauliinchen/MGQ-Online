@@ -10,6 +10,7 @@
 //      Paulinchen  2026-11-13: Derived the silent run of each key item of the history apart, so a run given up for one item of an event holds back none of its others
 //                            - Carried the found items a run of the player's own gave or used up in its entry, which name its gift on the relay
 //                            - Dropped from the bag check a key item a run of the player's own used up, also one handed to no stream
+//                            - Kept the id of the entry a run of the player's own makes with its step, so it comes back as done in any stream
 //                            - Handed a key item bought in a shop to every player as a battle's drops are
 //                            - Played the silent runs of the history's key items on their own page, one every six frames, given up after three failures
 //                            - Named the key items a replay handed back keeps alone with the change it keeps of each
@@ -733,7 +734,7 @@ internal sealed partial class StoryTopics
         }
 
         string id = NewEntryId();
-        _log.Ran(site, keys, kept ? stream : null, kept ? id : null);
+        _log.Ran(site, keys, kept ? stream : null, sent ? id : null);
         if (!sent)
         {
             Log.Write($"replay: logged the run of {site}, which changed {keys.Count} shared keys and hands nothing over{why}");

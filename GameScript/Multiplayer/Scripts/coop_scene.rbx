@@ -2,6 +2,7 @@
 #  coop_scene.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Laid the teller's world values over the player's as a view of the scene, which the world's story puts back once the telling ended unless the world took them
 #      Paulinchen  2026-11-05: Handed the DLL a change's arguments as values and took a message's back as values
 #                            - Put a viewer's screen back through the one guard of the game's flow in coop_flow.rbx, which follows the player's own scenes now
 #                            - Counted its timers by the bridge's frame
@@ -612,9 +613,10 @@ module MGQ_MpCoopScene
 
   # Lays the teller's story values over the player's while they watch, see story_value: what is
   # the player's own stays, and each is the multiplayer's own write (MGQ_MpStoryKeys.applying), so
-  # none goes to the relay as the player's: the teller's own requests carry them. A scene switch is
-  # taken too, with its value before noted for restore, and a ban of the place for good, since the
-  # player stands where the teller does. The catch-up keeps the player's story from before
+  # none goes to the relay as the player's: the teller's own requests carry them. The world's values
+  # are a view of the scene, put back once the telling ended unless the world took them
+  # (MGQ_MpWorldStory.view). A scene switch is taken too, with its value before noted for restore,
+  # and a ban of the place for good, since the player stands where the teller does. The catch-up keeps the player's story from before
   # (MGQ_MpWorldCatchup.watched) to follow the values as a story laid over theirs. A Classic
   # party's members get the leader's values through coop_story.rbx instead.
   #
@@ -626,9 +628,9 @@ module MGQ_MpCoopScene
     taken = entries.select do |entry|
       value_known?(entry) && (!MGQ_MpWorldStory.personal?(entry[0], entry[1]) || scene_value?(entry[0], entry[1]) || place_ban?(entry[0], entry[1]))
     end
-    if defined?(MGQ_MpWorldCatchup) && taken.any? { |kind, key, _value| !scene_value?(kind, key) && !place_ban?(kind, key) }
-      MGQ_MpWorldCatchup.watched { MGQ_MpStoryState.deep_copy(MGQ_MpWorldCatchup.story_now) }
-    end
+    viewed = taken.reject { |kind, key, _value| scene_value?(kind, key) || place_ban?(kind, key) }
+    MGQ_MpWorldCatchup.watched { MGQ_MpStoryState.deep_copy(MGQ_MpWorldCatchup.story_now) } if defined?(MGQ_MpWorldCatchup) && !viewed.empty?
+    MGQ_MpWorldStory.view(viewed) if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.respond_to?(:view)
     MGQ_MpStoryKeys.applying do
       taken.each do |kind, key, value|
         value = kind == 1 ? value : (value ? true : false)

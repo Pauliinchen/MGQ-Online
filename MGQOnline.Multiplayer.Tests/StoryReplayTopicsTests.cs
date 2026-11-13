@@ -10,6 +10,7 @@
 //      Paulinchen  2026-11-13: Covered the other key item of a talk whose silent run was given up for one still deriving a run of its own
 //                            - Expected a Raid World run that gave a key item to name the item in its entry
 //                            - Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
+//                            - Covered a told event giving the teller and a watcher its effects once
 //                            - Covered a key item bought in a shop reaching another player once, never the buyer again
 //                            - Covered a silent run of the history playing its own page, one every six frames, and given up for the tables after three failures
 //                            - Expected the key items a replay handed back keeps alone with the change it keeps
@@ -1085,6 +1086,32 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
+    /// Asserts that a story event told in a Raid World gives each player its effects once: the
+    /// teller's own run comes back from the world's track as done, though another player's run of
+    /// the same page waited in the teller's log as they told it, and a watcher, whose watching showed
+    /// the scene but gave nothing of the player's own, replays it once and never again.
+    /// </summary>
+    [Fact]
+    public void Telling_GivesTheTellerAndAWatcherTheEventOnce()
+    {
+        RubyHash waiting = WorldGift();
+        waiting["n"] = 1;
+        Take(waiting, []);
+        Done(waiting, false, []);
+        RubyHash told = RaidRan([], [Change(Switch(300), false, true)], "world", Page(1, 8, 1)).AsHash();
+        told["stream"] = "raid:w1:world";
+        told["n"] = 2;
+
+        string teller = Take(told, [])["do"].AsText();
+        Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", RubyNil.Value }, { "place", new RubyArray { 5, 0, 0, 0 } } });
+        string watcher = Take(told, [])["do"].AsText();
+        Done(told, true, []);
+        string again = Take(told, [])["do"].AsText();
+
+        Assert.Equal(("done", "replay", "done"), (teller, watcher, again));
+    }
+
+    /// <summary>
     /// Makes the entry of a run of the world's track in a Raid World that turned the world's 300 on
     /// and gave a key item.
     /// </summary>
@@ -1156,10 +1183,11 @@ public sealed class StoryReplayTopicsTests
     /// <param name="found">The found items it gave: [[item, change], ...].</param>
     /// <param name="changed">The keys it changed, see <see cref="Change"/>.</param>
     /// <param name="track">The track the player plays, <see langword="null"/> before the relay placed them.</param>
+    /// <param name="site">The page it ran, the talk's unless given.</param>
     /// <returns>The answer.</returns>
     private RubyValue RaidRan(RubyArray found, RubyArray? changed = null, string? track = "t2", RubyArray? site = null) => Call(StoryTopics.ReplayRanTopic, new RubyHash
     {
-        { "site", Page(1, 9, 1) }, { "party", false }, { "stream", track is null ? RubyNil.Value : track }, { "party_stream", RubyNil.Value }, { "owner", false }, { "changed", changed ?? [] },
+        { "site", site ?? Page(1, 9, 1) }, { "party", false }, { "stream", track is null ? RubyNil.Value : track }, { "party_stream", RubyNil.Value }, { "owner", false }, { "changed", changed ?? [] },
         { "found", found }, { "start", new RubyArray() }, { "place", new RubyArray { 5, 0, 0, 0 } }, { "inputs", new RubyArray() }, { "opener", "Ana" },
     });
 
