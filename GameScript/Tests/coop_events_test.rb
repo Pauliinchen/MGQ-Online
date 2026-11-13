@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-13: Read the runs handed to the player from the DLL's log, the replay keeping none
+#                            - Checked that a member drops a change of the leader's story it missed one before and asks for the whole story again
 #      Paulinchen  2026-11-11: Checked that a story common event that runs by itself waits for a watched telling's story and during a follow, as a story event of the map does
 #                            - Checked that a sort whose values the DLL names over many rounds still sorts the list
 #      Paulinchen  2026-11-06: Kept the screen of choices open through the script's open_screen
@@ -784,6 +785,14 @@ MGQ_MpCoopStory.take(leader, whole_story("ss" => [[3, 5, "A"], [3, 1, "B"]]))
 check("a member's chests stay their own on the leader's story", [raw($game_self_switches)[[3, 5, "A"]], raw($game_self_switches)[[3, 1, "B"]]], [nil, true])
 MGQ_MpCoopStory.take(leader, story_changes("delta", "ss" => [[[3, 5, "A"], true]]))
 check("and the leader's chests do not change them", raw($game_self_switches)[[3, 5, "A"]], nil)
+# The DLL finds a change of the leader's story the member missed one before (ClassicStream).
+$world_bridge.answer("story.classic_take") { |request| request["whole"] ? "take" : "ask" }
+MGQ_MpCoopStory.take(leader, story_changes("delta", "ss" => [[[3, 1, "B"], false]], "rev" => ["s1", 9]))
+asked = MGQ_MpCoopStory.instance_variable_get(:@waiting)
+MGQ_MpCoopStory.take(leader, whole_story({ "ss" => [[3, 1, "B"]] }, "rev" => ["s1", 9]))
+check("a change the member missed one before is dropped and the whole story asked for again, which the next whole story ends",
+      [asked, raw($game_self_switches)[[3, 1, "B"]], MGQ_MpCoopStory.instance_variable_get(:@waiting)], [true, true, false])
+$world_bridge.answer("story.classic_take") { |_request| "take" }
 MGQ_MpCoopEvents.take_entry(leader, { "replay" => "WIRE:w2", "party" => "p1" })
 MGQ_MpCoopEvents.take_entry(friend, { "replay" => "WIRE:w3", "party" => "p1" })
 MGQ_MpCoopEvents.take_entry(leader, { "replay" => "WIRE:w7", "party" => "p1", "opener" => "Friend" })

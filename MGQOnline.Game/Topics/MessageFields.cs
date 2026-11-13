@@ -147,6 +147,7 @@ public static class MessageFields
         ["ss"] = MessageFieldKind.Value,
         ["k"] = MessageFieldKind.Value,
         ["runs"] = MessageFieldKind.Texts,
+        ["rev"] = MessageFieldKind.Value,
 
         // The followers shown behind a ghost, an emote, and a live battle message's number.
         ["trail"] = MessageFieldKind.Value,

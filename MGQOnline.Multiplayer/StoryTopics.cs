@@ -2,7 +2,9 @@
 //  StoryTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
 //      Paulinchen  2026-11-13: Wrote a line of how the runs handed to the player stand once a minute
+//                            - Numbered a Classic leader's story messages and told a member when it missed one or connected anew, see ClassicStream
 //                            - Told the catch-up the sites of the runs of the world's log the player's replay gave up
 //                            - Asked the relay again for each value the player keeps only once
 //                            - Kept each entry of the player's track in the save's log as it came, in place of handing the scripts one at a time
@@ -145,6 +147,25 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// <see cref="ClassicStoryLists.Delta"/>: the writes' rows in; the message's fields out.
     /// </summary>
     public const string ClassicDeltaTopic = "story.classic_delta";
+
+    /// <summary>
+    /// The topic that numbers a Classic leader's story message, see <see cref="ClassicStream"/>:
+    /// {"whole"} in, true for the whole story, which names the last change; [stream, revision] out.
+    /// </summary>
+    public const string ClassicRevisionTopic = "story.classic_revision";
+
+    /// <summary>
+    /// The topic that tells a Classic member what to do with a message of the leader's story, see
+    /// <see cref="ClassicStream.Take"/>: {"leader", "revision" ([stream, revision] as the message
+    /// names it), "whole"} in; "take", "stale" or "ask" out.
+    /// </summary>
+    public const string ClassicTakeTopic = "story.classic_take";
+
+    /// <summary>
+    /// The topic that tells whether a Classic member needs the leader's whole story again, see
+    /// <see cref="ClassicStream.NeedsWhole"/>: the leader's player id in; true or false out.
+    /// </summary>
+    public const string ClassicWholeTopic = "story.classic_whole";
 
     /// <summary>
     /// The topic that reads the sites a save of an earlier release keeps as texts, such as
@@ -304,6 +325,11 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// The player's story on tracks.
     /// </summary>
     private readonly StoryTrack _track;
+
+    /// <summary>
+    /// The revisions of a Classic leader's story messages, as leader and as member.
+    /// </summary>
+    private readonly ClassicStream _classic = new(RandomNumberGenerator.GetHexString(16, true));
 
     /// <summary>
     /// The player's telling.
@@ -467,6 +493,9 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         context.Register(ClassicFollowTopic, (_, request) => topics.ClassicFollowOf(request.AsHash()));
         context.Register(ClassicFullTopic, (_, request) => ClassicStoryLists.Full(request.AsHash()));
         context.Register(ClassicDeltaTopic, (_, request) => ClassicStoryLists.Delta(request.AsArray()));
+        context.Register(ClassicRevisionTopic, (_, request) => topics.ClassicRevision(request.AsHash()["whole"] is RubyBool { Flag: true }));
+        context.Register(ClassicTakeTopic, (_, request) => topics.ClassicTake(request.AsHash()));
+        context.Register(ClassicWholeTopic, (_, request) => topics._classic.NeedsWhole(request.AsText(), topics._session.Connections));
         context.Register(SitesTopic, (_, request) => new RubyArray(request.AsArray().Select(text => StoryPlain.SiteOf(text.AsText()))));
         context.Register(TellingStartTopic, (_, request) => topics.TellingStart(request.AsHash()));
         context.Register(TellingCommandTopic, (_, _) => topics.TellingCommandOf());
@@ -781,6 +810,38 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         return ClassicStoryTable.Build(Count("switches"), Count("variables"), Count("actors"), chestFlags);
     }
 
+
+    /// <summary>
+    /// Answers <see cref="ClassicRevisionTopic"/>: numbers the leader's next change, or names the
+    /// last for the whole story.
+    /// </summary>
+    /// <param name="whole">Whether the message is the whole story.</param>
+    /// <returns>[stream, revision].</returns>
+    private RubyArray ClassicRevision(bool whole) => [_classic.Id, whole ? _classic.Current : _classic.Next()];
+
+    /// <summary>
+    /// Answers <see cref="ClassicTakeTopic"/> and logs a change the member missed or a revision that
+    /// does not read.
+    /// </summary>
+    /// <param name="request">{"leader", "revision", "whole"}.</param>
+    /// <returns>"take", "stale" or "ask".</returns>
+    private string ClassicTake(RubyHash request)
+    {
+        string leader = request["leader"].AsText();
+        if (request["revision"] is not RubyArray { Count: 2 } revision || revision[0] is not RubyString || revision[1] is not RubyInteger)
+        {
+            Log.Write($"co-op story: dropped a message of leader {Log.Short(leader)}'s story whose revision {request["revision"]} is no stream and number, so the member asks for the whole story");
+            return _classic.Miss().ToString().ToLowerInvariant();
+        }
+
+        ClassicTake take = _classic.Take(leader, revision[0].AsText(), revision[1].AsLong(), request["whole"] is RubyBool { Flag: true }, _session.Connections);
+        if (take == Game.Story.ClassicTake.Ask)
+        {
+            Log.Write($"co-op story: missed a change of leader {Log.Short(leader)}'s story before revision {revision[1].AsLong()} of stream {revision[0].AsText()}, so the member asks for the whole story");
+        }
+
+        return take.ToString().ToLowerInvariant();
+    }
 
     /// <summary>
     /// Starts the player's story on tracks in the open world.

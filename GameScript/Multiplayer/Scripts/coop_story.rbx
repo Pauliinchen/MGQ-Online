@@ -2,6 +2,7 @@
 #  coop_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Numbered the leader's changes of the story, and asked for the whole story again after a missed change or a reconnect
 #      Paulinchen  2026-11-05: Kept the story's writes by [kind, key] with their values, and handed the DLL a member's writes and runs as they are
 #                            - Sent and read the story's fields as values, the DLL writing what of the story changed
 #                            - Caught a member behind the leader up by the one catch-up engine in its Classic settings, carrying out its actions, the closures of their own keys and the party chests of their key items among them
@@ -132,6 +133,18 @@ module MGQ_MpCoopStory
 
   # The DLL's topic that writes what of the story changed, see ClassicStoryLists.Delta in the DLL.
   DELTA_TOPIC = "story.classic_delta"
+
+  # The DLL's topics that number the leader's messages about the story, tell a member what to do
+  # with one, and whether it needs the whole story again, see ClassicStream in the DLL.
+  REVISION_TOPIC = "story.classic_revision"
+  TAKE_TOPIC = "story.classic_take"
+  WHOLE_TOPIC = "story.classic_whole"
+
+  # The field of the revision in the leader's messages about the story: [stream, number].
+  REVISION_FIELD = "rev"
+
+  # The leader's messages about the story that are numbered changes, which a member takes in order.
+  CHANGES = %w(delta keys hold)
 
   # The field of the leader's side in their messages about the story: "alice", "ilias" or empty.
   SIDE_FIELD = "leader_side"
@@ -539,18 +552,27 @@ module MGQ_MpCoopStory
       changes = delta_of(@writes)
       log("the story changed: #{changes.map { |key, list| "#{key} #{list.size}" }.join(', ')} (#{changes.inspect[0, 200]}), " \
           "now #{MGQ_MpStoryState.progress_text(MGQ_MpStoryState.data_of($game_variables))}")
-      @writes = {} if tell(-1, "delta", changes)
+      @writes = {} if tell(-1, "delta", numbered(changes))
     end
     keys = key_items
     if keys != @sent_keys
       log("the leader's key items changed: #{keys.map { |id, count| "#{MGQ_MpStoryState.item_label("i#{id}")} x#{count}" }.join(', ')}")
-      @sent_keys = keys if tell(-1, "keys", "k" => write_keys(keys))
+      @sent_keys = keys if tell(-1, "keys", numbered("k" => write_keys(keys)))
     end
     held = write_holdings(holdings)
     if held != @sent_held
       log("the leader's side changed: #{held[SIDE_FIELD]}")
-      @sent_held = held if tell(-1, "hold", held)
+      @sent_held = held if tell(-1, "hold", numbered(held))
     end
+  end
+
+  # Adds the revision of the leader's story to a message, see ClassicStream in the DLL.
+  #
+  # @param fields [Hash] The message's fields.
+  # @param whole [Boolean] Whether it is the whole story, which names the last change.
+  # @return [Hash] The fields with the revision.
+  def self.numbered(fields, whole = false)
+    fields.merge(REVISION_FIELD => MGQ_Multiplayer::Bridge.call(REVISION_TOPIC, "whole" => whole))
   end
 
   # Takes the story's writes the player's game made in a frame, the last value of each key kept: as
@@ -673,7 +695,8 @@ module MGQ_MpCoopStory
     changes
   end
 
-  # As member, asks the leader for their story until it came, again whenever the leader changes.
+  # As member, asks the leader for their story until it came, again whenever the leader changes,
+  # and once the DLL finds a change of it missed or the world room connected anew.
   #
   # @param leader [MGQ_MpOverworldSync::Peers::Peer] The leader.
   def self.follow(leader)
@@ -684,10 +707,9 @@ module MGQ_MpCoopStory
       # played along.
       restore if guest?
       @leader_id = id
-      @waiting = true
-      @ask_frames = ASK_FRAMES
-      @asks = 0
+      ask_whole
     end
+    check_whole(leader) if guest? && !@waiting
     return unless @waiting && rewards_came?
 
     @ask_frames += 1
@@ -697,6 +719,49 @@ module MGQ_MpCoopStory
     @asks = @asks.to_i + 1
     log("asking #{MGQ_MpOverworldSync.who(leader)} for their whole story, try #{@asks}")
     tell(leader.seat, "ask", {})
+  end
+
+  # As member, asks the leader for the whole story from the next frame on.
+  def self.ask_whole
+    @waiting = true
+    @ask_frames = ASK_FRAMES
+    @asks = 0
+  end
+
+  # As member, asks the DLL every ASK_FRAMES whether the leader's whole story is needed again, as
+  # after a missed change or a reconnect, which no change of the leader shows while none comes.
+  #
+  # @param leader [MGQ_MpOverworldSync::Peers::Peer] The leader.
+  def self.check_whole(leader)
+    @check_frames = @check_frames.to_i + 1
+    return if @check_frames < ASK_FRAMES
+
+    @check_frames = 0
+    return unless MGQ_Multiplayer::Bridge.call(WHOLE_TOPIC, leader.state["id"].to_s) == true
+
+    log("the leader's story may have changed unseen (a missed change or a reconnect): asking #{MGQ_MpOverworldSync.who(leader)} for the whole story again")
+    ask_whole
+  end
+
+  # As member, asks the DLL what to do with a message of the leader's story by its revision: a
+  # whole story is taken, a change only right after the one before; after a missed change the whole
+  # story is asked for. A DLL that does not answer leaves every message taken.
+  #
+  # @param peer [MGQ_MpOverworldSync::Peers::Peer] The leader.
+  # @param kind [String] "full", "delta", "keys" or "hold".
+  # @param message [Hash] The message.
+  # @return [Boolean] Whether the member takes it.
+  def self.in_order?(peer, kind, message)
+    answer = MGQ_Multiplayer::Bridge.call(TAKE_TOPIC, "leader" => peer.state["id"].to_s, "revision" => message[REVISION_FIELD], "whole" => kind == "full")
+    return true if answer.nil? || answer == "take"
+
+    if answer == "ask"
+      log("ignored #{kind} from #{MGQ_MpOverworldSync.who(peer)}: a change before it was missed#{@waiting ? ', the whole story is asked for already' : ', asking for the whole story'}")
+      ask_whole unless @waiting
+    else
+      log("ignored #{kind} from #{MGQ_MpOverworldSync.who(peer)}: a change taken already")
+    end
+    false
   end
 
   # Reports whether the rewards a member catches up with came from the DLL with the story mapping,
@@ -711,16 +776,19 @@ module MGQ_MpCoopStory
     false
   end
 
-  # Takes a message about the story. Called by coop.rbx.
+  # Takes a message about the story, a numbered change of the leader's only in order. Called by
+  # coop.rbx.
   #
   # @param peer [MGQ_MpOverworldSync::Peers::Peer, nil] Who sent it.
   # @param message [Hash] The message's fields.
-  def self.take(peer, message)
+  # @param held [Boolean] Whether it was held back, which its order was checked on when it came.
+  def self.take(peer, message, held = false)
     kind = message["story"]
     log("got #{kind} from #{MGQ_MpOverworldSync.who(peer)} (#{MGQ_MpCoop.bytes_of(message)} bytes)#{message_details(kind, message)}")
     if kind != "ask" && leader.equal?(peer) && !follows_leader?
       return log("ignored #{kind} from #{MGQ_MpOverworldSync.who(peer)}: not synced with the leader, the player plays their own story")
     end
+    return if !held && CHANGES.include?(kind) && leader.equal?(peer) && guest? && !@waiting && !in_order?(peer, kind, message)
     return hold_back(peer, message) if HOLDINGS.include?(kind) && leader.equal?(peer) && held_back?
 
     reason = ignore_reason(kind, peer)
@@ -733,8 +801,9 @@ module MGQ_MpCoopStory
       keys = key_items
       held = holdings
       log("sending #{MGQ_MpOverworldSync.who(peer)} the whole story at #{MGQ_MpStoryState.progress_text(MGQ_MpStoryState.data_of($game_variables))}, side #{held[:side] || 'none'}")
-      tell(peer.seat, "full", MGQ_MpStoryState.full(MGQ_MpStoryState.raw_state).merge("k" => write_keys(keys)).merge(write_holdings(held)))
+      tell(peer.seat, "full", numbered(MGQ_MpStoryState.full(MGQ_MpStoryState.raw_state).merge("k" => write_keys(keys)).merge(write_holdings(held)), true))
     when "full"
+      in_order?(peer, kind, message)
       first = !guest?
       @partial = message["part"] ? true : false
       held = read_holdings(message)
@@ -1419,7 +1488,7 @@ module MGQ_MpCoopStory
     id = leader.state["id"].to_s
     others = held.count { |from, _| from != id }
     log("taking #{held.size - others} waiting messages from #{MGQ_MpOverworldSync.who(leader)}#{others > 0 ? ", dropping #{others} from a former leader" : ''}")
-    held.each { |from, message| take(leader, message) if from == id }
+    held.each { |from, message| take(leader, message, true) if from == id }
   end
 
   # Takes back the key items the leader's story lent, as the player gets their own story back.
