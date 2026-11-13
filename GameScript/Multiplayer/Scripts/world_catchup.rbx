@@ -2,7 +2,8 @@
 #  world_catchup.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Looked at the player's story only at the quiet moment the replay waits for too
+#      Paulinchen  2026-11-13: Left a vehicle only the world's log gave where its replay parked it, off the map too
+#                            - Looked at the player's story only at the quiet moment the replay waits for too
 #                            - Looked again once a replay gave a run up, whose rewards and joins the look gives
 #      Paulinchen  2026-11-12: Let a companion the world holds back join a replay's party until its end, which takes them back, so an event that waits for them still ends
 #      Paulinchen  2026-11-11: Left the items unlocking a job or race to the DLL, which reads them from the events database in every game language
@@ -109,8 +110,7 @@
 # at their gates, the world's key items and chests, the skills, classes and races the story teaches
 # the roster, what its power-ups change of the characters, the player's own values it sets and the
 # vehicles it gave. The rows give only the history the world's story was past where its log starts;
-# the world's track replays the runs after it, all but the vehicles, which come back from either.
-# Makina by level and the companions a player missed once a route finished come by playing their
+# the world's track replays the runs after it. Makina by level and the companions a player missed once a route finished come by playing their
 # page in the player's game (story_replay.rbx). A key item or an item unlocking a job or a race that
 # any player's event gave or used up comes with the replay of that run (story_keys.rbx).
 #
@@ -875,10 +875,13 @@ module MGQ_MpWorldCatchup
   end
 
   # Keeps the vehicles to the story as the DLL found it: one no event that gives it is behind the
-  # player's story or the world's leaves its map (park_vehicle), and one the story gave that stands
-  # on no map comes back to its start (return_vehicle).
+  # player's story or the world's leaves its map (park_vehicle), one the story gave before the
+  # world's log that stands on no map comes back to its start (return_vehicle), and one only the
+  # log gave stays where its replay parked it, off the map too where a later event of the log took
+  # it away.
   #
-  # @param given [Array<Boolean>] Whether the story gave each vehicle, by VEHICLE_TYPES.
+  # @param given [Array<Boolean, nil>] Whether the story gave each vehicle, by VEHICLE_TYPES: nil
+  #   where only the world's log did.
   def self.place_vehicles(given)
     VEHICLE_TYPES.each_with_index do |type, id|
       vehicle = $game_map.vehicle(type)

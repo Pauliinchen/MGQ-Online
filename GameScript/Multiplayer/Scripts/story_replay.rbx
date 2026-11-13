@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-13: Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
+#                            - Parked the vehicle an event boards the player on where the event leaves it, without the boarding, and kept the airship's music it sets
 #                            - Told the DLL why a replay could not start, which gives its run up at once
 #                            - Kept the story's writes the relay has not answered in the save and handed a loaded save's to the DLL
 #                            - Noted how many runs the DLL gave up at each replay's end, which the catch-up's look reads
@@ -158,12 +159,12 @@ module MGQ_MpStoryReplay
 
   # The command codes the replay leaves out, those the generator's gate (ReplayChannels.cs) classes
   # as the presentation or the opener's play alone: scrolling text, the timer, the battle music, the
-  # access settings, the window color, the transfer, events' places, the map's scroll, vehicles
-  # boarded, transparency, animations, balloons, erasing events, the followers, the screen's
-  # effects, waits, pictures, weather, sound, movies, the map's name, tileset, battleback and
-  # parallax, shops, name input, the battle's animation and abort, the menu, saving, game over and
-  # the title.
-  CLOSED_CODES = [105, 124, 132, 133, 134, 135, 136, 137, 138, 201, 203, 204, 206, 211, 212, 213, 214, 216, 217,
+  # access settings, the window color, events' places, the map's scroll, vehicles boarded,
+  # transparency, animations, balloons, erasing events, the followers, the screen's effects, waits,
+  # pictures, weather, sound, movies, the map's name, tileset, battleback and parallax, shops, name
+  # input, the battle's animation and abort, the menu, saving, game over and the title. The transfer
+  # runs on the player's stand-in, which only notes the event's place (Player#reserve_transfer).
+  CLOSED_CODES = [105, 124, 132, 133, 134, 135, 136, 137, 138, 203, 204, 206, 211, 212, 213, 214, 216, 217,
                   221, 222, 223, 224, 225, 230, 231, 232, 233, 234, 235, 236, 241, 242, 243, 244, 245, 246, 249, 250,
                   251, 261, 281, 282, 283, 284, 302, 303, 337, 340, 351, 352, 353, 354].freeze
 
@@ -173,12 +174,17 @@ module MGQ_MpStoryReplay
 
   # The interpreter's script functions the replay leaves out, those the gate classes as the
   # presentation or the opener's play alone: battle graphics and skill names, music, the title
-  # screen, zoom, transfers, vehicles, the scenes they open, and the developer's text export.
+  # screen, zoom, the scenes they open, and the developer's text export. A call that also changes
+  # the receiver's state runs that part alone, see BOARDINGS.
   CLOSED_FUNCTIONS = %w[battler_graphic_hide battler_graphic_show display_skill_name clear_skill_name play_base_bgm
-                        set_title_bg set_title_bgm set_airship_bgm map_zoom forced_transfer forced_get_on_boat
-                        forced_get_on_ship forced_get_on_airship forced_get_off_vehicle call_party_edit call_synthesize
-                        call_slot_scene call_poker_scene call_casino_prize start_poker edit_multiparty retry_battle
-                        battle_memory common_data_to_text common_text_to_data].map { |name| name.to_sym }.freeze
+                        set_title_bg set_title_bgm map_zoom call_party_edit call_synthesize call_slot_scene
+                        call_poker_scene call_casino_prize start_poker edit_multiparty retry_battle battle_memory
+                        common_data_to_text common_text_to_data].map { |name| name.to_sym }.freeze
+
+  # The script functions that board the player on a vehicle, by the vehicle: the replay parks the
+  # vehicle where the event boards them, the receiver's state, and leaves the boarding out, the
+  # opener's play (user decision 2026-11-13).
+  BOARDINGS = { :forced_get_on_boat => :boat, :forced_get_on_ship => :ship, :forced_get_on_airship => :airship }.freeze
 
   # The reads of a character's place that are inputs.
   POSITION_READS = [:x, :y, :direction, :real_x, :real_y, :screen_x, :screen_y].freeze
@@ -1059,6 +1065,16 @@ module MGQ_MpStoryReplay
       index && index >= 0 ? $game_map.vehicles[index] : nil
     end
 
+    # Notes where the event sends the player, the event's place (Replay#moved_to); the receiver stays.
+    #
+    # @param map_id [Integer] The map.
+    # @param x [Integer] The place's x.
+    # @param y [Integer] The place's y.
+    # @param _direction [Integer] Where the player faces.
+    def reserve_transfer(map_id, x, y, _direction = 0)
+      @replay.moved_to(map_id, x, y)
+    end
+
     # Reports that no transfer is reserved, so the event waits for none.
     #
     # @return [Boolean] False.
@@ -1336,6 +1352,28 @@ module MGQ_MpStoryReplay
       OPEN_LOCK
     end
     CLOSED_FUNCTIONS.each { |name| define_method(name) { |*_args| nil } }
+    BOARDINGS.each { |name, type| define_method(name) { @replay.board(type) } }
+
+    # Leaves the vehicle the event boarded the player on where it stands, which the receiver never
+    # boarded.
+    def forced_get_off_vehicle
+      @replay.board(nil)
+    end
+
+    # Sends the player as the game does, to the player's stand-in, which notes the event's place; the
+    # fade of the receiver's own next transfer stays theirs.
+    def command_201
+      fade = $game_temp.instance_variable_get(:@fade_type)
+      game(:command_201)
+    ensure
+      $game_temp.instance_variable_set(:@fade_type, fade)
+    end
+
+    # Sets a vehicle's place as the game does, refreshed against the receiver's own map and player,
+    # so a vehicle on their map stands where it is set and one they drive stays with them.
+    def command_202
+      @replay.on_real_map { game(:command_202) }
+    end
 
     # Makes an interpreter of a replay.
     #
@@ -1851,7 +1889,53 @@ module MGQ_MpStoryReplay
       @journal << [:reset, 2, map_ids.dup, nil]
     end
 
+    # Notes the place the event sent the player to, and takes the vehicle it boarded them on there,
+    # as the game's transfer takes the vehicle the player drives along.
+    #
+    # @param map_id [Integer] The map.
+    # @param x [Integer] The place's x.
+    # @param y [Integer] The place's y.
+    def moved_to(map_id, x, y)
+      @place = [map_id, x, y]
+      park(@boarded) if @boarded
+    end
+
+    # Parks a vehicle where the event boards the player on it, the place the event sent them to, else
+    # where the opener stood on the run's map, as the game's forced_get_on_vehicle does, and leaves
+    # the boarding out; nil notes that the player got off, which leaves the vehicle where it stands.
+    #
+    # @param type [Symbol, nil] The vehicle's type, nil for none.
+    def board(type)
+      @boarded = nil
+      vehicle = type ? @real_map.vehicle(type) : nil
+      return unless vehicle
+
+      @place ||= [$game_map.map_id, $game_player.x, $game_player.y]
+      park(vehicle)
+      @boarded = vehicle
+    end
+
+    # Runs a block with the receiver's own map and player in place of the stand-ins, so a vehicle
+    # set there refreshes as the game refreshes it.
+    #
+    # @yield The block.
+    # @return [Object] What it returns.
+    def on_real_map
+      stand_ins = [$game_map, $game_player]
+      $game_map, $game_player = @real_map, @real_player
+      yield
+    ensure
+      $game_map, $game_player = stand_ins
+    end
+
     private
+
+    # Sets a vehicle's place to the event's place.
+    #
+    # @param vehicle [Game_Vehicle] The vehicle.
+    def park(vehicle)
+      on_real_map { vehicle.set_location(*@place) }
+    end
 
     # Begins a run of the replay from its start: dumps the receiver's holdings for an undo, notes
     # what they hold and their party's order, and starts the record, the view, what the run noted
@@ -1880,6 +1964,8 @@ module MGQ_MpStoryReplay
       @reset = []
       @gained = {}
       @actors_read = []
+      @place = nil
+      @boarded = nil
       @own_way = false
       @keeping = false
       @screen = Game_Screen.new
@@ -2252,6 +2338,7 @@ module MGQ_MpStoryReplay
       medals = medal_list
       medals_before = medals ? medals.size : 0
       @real_map = saved[6]
+      @real_player = saved[4]
       keys = (0..2).map { |kind| Keys.new(self, kind, @made[kind] || saved[kind]) }
       stand_ins = [Player.new(self, "player", saved[4], 0), Timer.new(self, saved[5]), Map.new(self, saved[6])]
       MGQ_MpStoryReplay.current = self

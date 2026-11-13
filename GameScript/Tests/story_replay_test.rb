@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-13: Checked that the game's snapshot at a battle's start keeps none of the story's writes
+#                            - Checked that a replay parks the vehicle the event boards the player on where the event leaves it, and boards no one (F82)
 #                            - Checked that a replay of an event the game lacks tells the DLL why it cannot start
 #                            - Checked that the save keeps the story's unanswered writes and a loaded save hands them back
 #                            - Took the runs handed to the player from a stand-in of the DLL's log, checked that the others go on while a replay asks, and left a run the DLL cannot decide yet to the C# tests
@@ -137,8 +138,8 @@ end
 class Game_Screen; attr_reader :pictures; def initialize; @pictures = []; end; def show_picture(name); @pictures << name; end; end
 # Stands in for the player, noting a reserved transfer and the place they stand.
 class Game_Player
-  attr_reader :reserved, :x
-  def initialize; @x = 7; end
+  attr_reader :reserved, :x, :y
+  def initialize; @x = 7; @y = 8; end
   def reserve_transfer(*args); @reserved = args; end
   def transfer?; false; end
   def force_move_route(_route); @moved = true; end
@@ -146,13 +147,23 @@ class Game_Player
 end
 # Stands in for the timer.
 class Game_Timer; def sec; 0; end; def working?; false; end; end
-# Stands in for the map: map 3, with its screen, its refresh, its own interpreter, and its events and
-# parallel common events, which a transfer makes anew (script 033).
+# Stands in for a vehicle (script 039): where it stands, its music, and a set place refreshed as the
+# game refreshes it, on the map's place only while it stands on the player's map.
+class Game_Vehicle
+  attr_accessor :bgm
+  def initialize; @map_id = 0; @x = 0; @y = 0; @shown = nil; end
+  def set_location(map_id, x, y); @map_id = map_id; @x = x; @y = y; @shown = [x, y] if map_id == $game_map.map_id; end
+  def spot; [@map_id, @x, @y]; end
+  def shown; @shown; end
+end
+# Stands in for the map: map 3, with its screen, its refresh, its own interpreter, its vehicles, and
+# its events and parallel common events, which a transfer makes anew (script 033).
 class Game_Map
   attr_accessor :map_id, :events, :need_refresh, :screen
-  attr_reader :interpreter
-  def initialize; @map_id = 3; @events = {}; @screen = Game_Screen.new; @interpreter = Game_Interpreter.new; @common_events = []; end
-  def vehicles; []; end
+  attr_reader :interpreter, :vehicles
+  def initialize; @map_id = 3; @events = {}; @screen = Game_Screen.new; @interpreter = Game_Interpreter.new; @common_events = []; @vehicles = Array.new(3) { Game_Vehicle.new }; end
+  def vehicle(type); @vehicles[[:boat, :ship, :airship].index(type)]; end
+  def airship; vehicle(:airship); end
   def update; end
 end
 # Stands in for a map event: the interpreter of its parallel page (script 041).
@@ -281,6 +292,8 @@ class Game_Interpreter
   def command_603; command_skip if @branch[@indent] != 2; end
   def command_355; script = @list[@index].parameters[0] + "\n"; while next_event_code == 655; @index += 1; script += @list[@index].parameters[0] + "\n"; end; eval(script); end
   def unlock_level; $game_party.unlock_level; end
+  def forced_get_on_airship; $game_map.airship.set_location($game_map.map_id, $game_player.x, $game_player.y); $boarded = true; end
+  def set_airship_bgm(name); $game_map.airship.bgm = name; end
   def gain_medal(id); $game_library.gain_medal(id); end
   def add_actor_ex(id); $game_party.persona_change(id); $game_party.add_actor(id) unless $game_party.exist_party_actor_id?(id); end
   def delete_actor_ex(id); $game_party.remove_actor(id); end
@@ -436,6 +449,23 @@ check("a move route's switch still turns on, and the medal goes to the notice in
 check("a battle with no record counts as won", [$game_party.item_number(3317), $game_party.item_number(1)], [1, 0])
 replay(["map", 1502, 30, 1], "inputs" => [[[["map", 1502, 30, 1], 301, 0], 0, "battle", 2]])
 check("a recorded loss takes the loss's branch", $game_party.item_number(1), 1)
+
+# Galda's event (645:33) sends the player to the field and boards them on Galda there: the replay
+# parks Galda where the event leaves it, with the music the event gives it, as the receiver's own
+# game would, and boards no one; the receiver, on the field themselves, sees Galda stand there (F82).
+new_game
+$game_map.map_id = 2
+page(645, 33, [c(122, 1001, 1001, 0, 0, 37), c(201, 0, 2, 237, 239, 2, 2), c(355, "set_airship_bgm(\"fieldg_air\")"), c(355, "forced_get_on_airship")])
+done = replay(["map", 645, 33, 1])
+check("a replay of Galda's event parks Galda where the event leaves it, and the receiver stays on foot where they stand",
+      [done.state, $game_map.airship.spot, $game_map.airship.shown, $game_map.airship.bgm, $game_player.reserved, $boarded], [:done, [2, 237, 239], [237, 239], "fieldg_air", nil, nil])
+
+# The ship's harbour (514:72) boards the player first and then sends them out to sea, which takes
+# the ship along.
+new_game
+page(514, 72, [c(355, "forced_get_on_ship"), c(201, 0, 194, 74, 118, 8, 2)])
+replay(["map", 514, 72, 1])
+check("a vehicle boarded before the event sends the player on stands where they were sent", $game_map.vehicle(:ship).spot, [194, 74, 118])
 
 # A stage pay-out (CE 129) sets the transfer's map v57 before the transfer the replay never makes,
 # and a world value arriving while the replay waits for the receiver's answer stays.

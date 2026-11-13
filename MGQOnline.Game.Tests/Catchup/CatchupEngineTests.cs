@@ -3,7 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Checked that a run of the world's log whose replay was given up pays the rows of its site once
-//                            - Checked that Galda comes back for a player whose world's log holds its step
+//                            - Checked that Galda is left to the replay for a player whose world's log holds its step, unless that replay was given up
 //                            - Checked that the restock gives back a lost key item but none the story used up
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-11-05: Read a chest without the flags only older games needed
@@ -300,27 +300,29 @@ public sealed class CatchupEngineTests
     }
 
     /// <summary>
-    /// Asserts that a Raid World player past Galda's step, which the world's log holds, gets Galda
-    /// back from the look at everything after a load, as no replay of that step places it, while a
-    /// player before the step does not.
+    /// Asserts that the look at everything after a load leaves Galda to the replay of its step for a
+    /// Raid World player past that step, which the world's log holds, so a later logged event that
+    /// takes Galda off the map keeps it off (F82); that it brings Galda back once the player's replay
+    /// of the step was given up; and that a player before the step gets none.
     /// </summary>
     [Fact]
-    public void LoggedGaldaStep_BringsGaldaBack()
+    public void LoggedGaldaStep_LeavesGaldaToItsReplay()
     {
         CatchupTables tables = Seed();
         static RubyHash At(long progress) => new() { { "s", new RubyArray() }, { "v", new RubyArray { new RubyArray { 1001, progress } } }, { "ss", new RubyArray() } };
-        RubyValue Galda(long progress)
+        RubyValue Galda(long progress, string[] givenUp)
         {
             RubyHash request = Request(new RubyArray());
             request["audit"] = true;
             request["own"] = At(progress);
             request["log"] = At(10);
-            var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
+            var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } }, GivenUp = () => givenUp };
             return engine.Check(tables, request)["actions"].AsArray().Single(action => action.AsArray()[0].AsText() == "vehicles").AsArray()[1].AsArray()[2];
         }
 
-        Assert.Equal(RubyBool.True, Galda(40));
-        Assert.Equal(RubyBool.False, Galda(30));
+        Assert.Equal(RubyNil.Value, Galda(40, []));
+        Assert.Equal(RubyBool.True, Galda(40, ["map:645:33:1"]));
+        Assert.Equal(RubyBool.False, Galda(30, []));
     }
 
     /// <summary>

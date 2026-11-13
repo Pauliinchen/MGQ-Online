@@ -2,6 +2,7 @@
 //  ReplayChannels.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Classed the calls that board a vehicle as the receiver's state too, as they park it, and the airship's music as its state
 //      Paulinchen  2026-10-31: Created
 //
 //----------------------------------------------------------------
@@ -325,9 +326,9 @@ internal static class ReplayChannels
         ["exist_party_persona_id?"] = ReplayChannel.State,
         ["force_change_equip"] = ReplayChannel.State,
         ["forced_get_off_vehicle"] = ReplayChannel.Play,
-        ["forced_get_on_boat"] = ReplayChannel.Play,
-        ["forced_get_on_airship"] = ReplayChannel.Play,
-        ["forced_get_on_ship"] = ReplayChannel.Play,
+        ["forced_get_on_boat"] = ReplayChannel.State | ReplayChannel.Play,
+        ["forced_get_on_airship"] = ReplayChannel.State | ReplayChannel.Play,
+        ["forced_get_on_ship"] = ReplayChannel.State | ReplayChannel.Play,
         ["forced_transfer"] = ReplayChannel.Play,
         ["gain_actor_exp"] = ReplayChannel.State,
         ["gain_coin"] = ReplayChannel.State,
@@ -370,7 +371,7 @@ internal static class ReplayChannels
         ["sell_enchant_weapons"] = ReplayChannel.State,
         ["set_actor_had"] = ReplayChannel.State,
         ["set_actors"] = ReplayChannel.State,
-        ["set_airship_bgm"] = ReplayChannel.Presentation,
+        ["set_airship_bgm"] = ReplayChannel.State,
         ["set_class_level"] = ReplayChannel.State,
         ["set_temp_actors"] = ReplayChannel.State,
         ["set_title_bg"] = ReplayChannel.Presentation,
