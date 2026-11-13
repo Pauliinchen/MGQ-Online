@@ -2,6 +2,7 @@
 //  story_tracks.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Kept the player whose write last changed each key in the store, so a run after a restart still finds it
 //      Paulinchen  2026-11-11: Took a sync without a level as an unknown level, so a save loaded is never moved on by the level of the save before
 //      Paulinchen  2026-11-08: Kept the route lock and the part checkpoints of the keyed story a world's track starts from
 //      Paulinchen  2026-11-07: Put every run that gave or used up a found item on every other player's own track, keyed runs too
@@ -401,9 +402,10 @@ class Draft {
  * @property {() => Promise<object | undefined>} getMeta Reads the world's summary, undefined before its story started.
  * @property {(track: string) => Promise<[string, string][]>} getKeys Reads a track's keys.
  * @property {(track: string) => Promise<object[]>} getRuns Reads a track's run entries, oldest first.
+ * @property {(track: string) => Promise<[string, string][]>} getMarks Reads the player whose write last changed each key of a track, by key, until a run of theirs named it.
  * @property {(player: string) => Promise<object | undefined>} getPlayer Reads a player's record.
  * @property {(part: string) => Promise<[string, string][] | undefined>} getCheckpoint Reads a part's checkpoint.
- * @property {(commit: {meta?: object, keys?: {track: string, drop?: boolean, set: [string, string][]}[], runs?: {track: string, drop?: boolean, add: object[]}[], players?: object[], checkpoint?: {part: string, keys: [string, string][]}}) => Promise<void>} commit Keeps a batch whole or not at all: the summary, keys per track (a dropped track loses every key first), run entries per track (a dropped track loses every entry first), player records and a checkpoint.
+ * @property {(commit: {meta?: object, keys?: {track: string, drop?: boolean, set: [string, string][]}[], runs?: {track: string, drop?: boolean, add: object[]}[], marks?: {track: string, drop?: boolean, set?: [string, string][], remove?: string[]}[], players?: object[], checkpoint?: {part: string, keys: [string, string][]}}) => Promise<void>} commit Keeps a batch whole or not at all: the summary, keys per track (a dropped track loses every key first), run entries per track (a dropped track loses every entry first), the last writers per track (a dropped track loses every one first, then they are set, then removed), player records and a checkpoint.
  * @property {() => Promise<void>} remove Deletes everything of the world.
  */
 
@@ -446,7 +448,7 @@ export class StoryTracks {
     this.tracks = new Map();
     /** The tracks' run entries read so far, by track, oldest first. */
     this.runs = new Map();
-    /** The player whose write last changed each key, by track, until a run entry of theirs names the key. */
+    /** The player whose write last changed each key, by track, until a run entry of theirs names the key, read from the store so far. */
     this.marks = new Map();
     /** The games in the world room that play on tracks, by player id: seat, whether synced, level. */
     this.online = new Map();
@@ -708,6 +710,7 @@ export class StoryTracks {
     const id = record.track.id;
     commit.keys = [...(commit.keys ?? []), { track: id, drop: true, set: [] }];
     commit.runs = [...(commit.runs ?? []), { track: id, drop: true, add: [] }];
+    commit.marks = [...(commit.marks ?? []), { track: id, drop: true }];
     this.tracks.delete(id);
     this.runs.delete(id);
     this.marks.delete(id);
@@ -898,10 +901,10 @@ export class StoryTracks {
       record.chests[key] = value;
     }
 
-    this.mark(WORLD_TRACK, worldChanged, record.player);
+    await this.mark(WORLD_TRACK, worldChanged, record.player, commit);
 
     if (ownChanged) {
-      this.mark(record.track.id, ownChanged, record.player);
+      await this.mark(record.track.id, ownChanged, record.player, commit);
     }
 
     const track = record.track?.id ?? WORLD_TRACK;
@@ -930,19 +933,23 @@ export class StoryTracks {
   }
 
   /**
-   * Notes the player whose write changed keys of a track.
+   * Notes the player whose write changed keys of a track, kept with the commit, so a run entry
+   * after a restart of the relay still finds them.
    *
    * @param {string} track The track.
    * @param {Map<string, string>} changed The keys the write changed.
    * @param {string} player The writing player's id.
+   * @param {object} commit The commit, which takes the marks.
+   * @returns {Promise<void>} Completes once noted.
    */
-  mark(track, changed, player) {
+  async mark(track, changed, player, commit) {
     if (changed.size === 0) {
       return;
     }
 
-    const marks = this.marks.get(track) ?? this.marks.set(track, new Map()).get(track);
+    const marks = await this.trackMarks(track);
     changed.forEach((_value, key) => marks.set(key, player));
+    commit.marks = [...(commit.marks ?? []), { track, set: [...changed.keys()].map((key) => [key, player]) }];
   }
 
   /**
@@ -959,9 +966,14 @@ export class StoryTracks {
    * @returns {Promise<{track: string, entry: object}[]>} Each entry as kept, with its number `n`, by track; none when the run changed nothing of the track.
    */
   async keepRun(player, track, run, commit) {
-    const marks = this.marks.get(track) ?? new Map();
+    const marks = await this.trackMarks(track);
     const changed = run.keys.filter((key) => marks.get(key) === player);
     changed.forEach((key) => marks.delete(key));
+
+    if (changed.length > 0) {
+      commit.marks = [...(commit.marks ?? []), { track, remove: changed }];
+    }
+
     const targets = changed.length === 0 ? [] : [track];
     if (run.found) {
       const own = [...this.players.values()].map((record) => record.track?.id).filter((id) => id && id !== track);
@@ -1474,9 +1486,10 @@ export class StoryTracks {
       const before = { ...this.meta };
       const checkpoint = this.advanceWorld(draft, { route: running !== ROUTE.none ? running : this.meta.route }, admin);
       this.meta = { ...this.meta, rev: before.rev + 1, at: this.clock() };
-      await this.store.commit({ meta: this.meta, keys: [{ track: WORLD_TRACK, set: [...changed] }], ...(checkpoint ? { checkpoint } : {}) });
+      const commit = { meta: this.meta, keys: [{ track: WORLD_TRACK, set: [...changed] }], ...(checkpoint ? { checkpoint } : {}) };
+      await this.mark(WORLD_TRACK, changed, admin, commit);
+      await this.store.commit(commit);
       changed.forEach((value, key) => this.world.set(key, value));
-      this.mark(WORLD_TRACK, changed, admin);
       this.pushWorld(before.rev, changed, summaryChanged(before, this.meta));
 
       if (this.meta.part !== before.part) {
@@ -1878,6 +1891,20 @@ export class StoryTracks {
     }
 
     return this.tracks.get(track);
+  }
+
+  /**
+   * Reads the last writers of a track's keys, once.
+   *
+   * @param {string} track The track.
+   * @returns {Promise<Map<string, string>>} The writing player's id by key.
+   */
+  async trackMarks(track) {
+    if (!this.marks.has(track)) {
+      this.marks.set(track, new Map(await this.store.getMarks(track)));
+    }
+
+    return this.marks.get(track);
   }
 
   /**

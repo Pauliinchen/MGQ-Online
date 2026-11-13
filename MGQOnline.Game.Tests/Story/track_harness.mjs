@@ -2,6 +2,8 @@
 //  track_harness.mjs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Restarted the relay's tracks over the same store, as a relay restart does
+//                            - Kept the last writer of each key
 //      Paulinchen  2026-11-06: Moved next to its test with the mapping written out
 //      Paulinchen  2026-10-31: Kept the tracks' run entries
 //      Paulinchen  2026-10-23: Created
@@ -11,7 +13,8 @@
 // Runs one Raid World's story tracks of the relay (Relay/core/story_tracks.js) in memory for a
 // test of another language, which plays the games: each line read is a JSON step, `{"op":
 // "enter", "player", "seat"}`, `{"op": "frame", "player", "text"}` (a `track <JSON>` frame of
-// that player's game) or `{"op": "leave", "player"}`; each frame the relay sends a game is written
+// that player's game), `{"op": "leave", "player"}` or `{"op": "restart"}` (the relay starts again
+// over the same store, with no game in the world room); each frame the relay sends a game is written
 // as a line `{"player", "text"}`, and every step ends with a line `{"done": true}`.
 //
 //   node MGQOnline.Game.Tests/Story/track_harness.mjs
@@ -63,16 +66,18 @@ const mapping = {
  * @returns {import("../../Relay/core/story_tracks.js").TrackStore} The store.
  */
 function memoryStore() {
-  const kept = { meta: undefined, keys: new Map(), runs: new Map(), players: new Map(), checkpoints: new Map() };
+  const kept = { meta: undefined, keys: new Map(), runs: new Map(), marks: new Map(), players: new Map(), checkpoints: new Map() };
   const keysOf = (track) => kept.keys.get(track) ?? kept.keys.set(track, new Map()).get(track);
+  const marksOf = (track) => kept.marks.get(track) ?? kept.marks.set(track, new Map()).get(track);
 
   return {
     getMeta: async () => structuredClone(kept.meta),
     getKeys: async (track) => [...keysOf(track)],
     getRuns: async (track) => structuredClone(kept.runs.get(track) ?? []),
+    getMarks: async (track) => [...marksOf(track)],
     getPlayer: async (player) => structuredClone(kept.players.get(player)),
     getCheckpoint: async (part) => structuredClone(kept.checkpoints.get(part)),
-    commit: async ({ meta, keys = [], runs = [], players = [], checkpoint }) => {
+    commit: async ({ meta, keys = [], runs = [], marks = [], players = [], checkpoint }) => {
       kept.meta = meta ? structuredClone(meta) : kept.meta;
 
       for (const { track, drop, set } of keys) {
@@ -90,6 +95,15 @@ function memoryStore() {
         kept.runs.set(track, [...list, ...structuredClone(add)].filter((entry) => entry.n >= before));
       }
 
+      for (const { track, drop, set = [], remove = [] } of marks) {
+        if (drop) {
+          kept.marks.delete(track);
+        }
+
+        set.forEach(([key, player]) => marksOf(track).set(key, player));
+        remove.forEach((key) => marksOf(track).delete(key));
+      }
+
       for (const record of players) {
         kept.players.set(record.player, structuredClone(record));
       }
@@ -102,10 +116,21 @@ function memoryStore() {
   };
 }
 
-const tracks = new StoryTracks(memoryStore(), {
-  mapping: async () => mapping,
-  send: (player, text) => process.stdout.write(`${JSON.stringify({ player, text })}\n`),
-});
+const store = memoryStore();
+
+/**
+ * Starts the relay's tracks over the store, as a relay that starts does.
+ *
+ * @returns {StoryTracks} The tracks.
+ */
+function start() {
+  return new StoryTracks(store, {
+    mapping: async () => mapping,
+    send: (player, text) => process.stdout.write(`${JSON.stringify({ player, text })}\n`),
+  });
+}
+
+let tracks = start();
 
 const lines = createInterface({ input: process.stdin });
 
@@ -122,6 +147,8 @@ for await (const line of lines) {
     await tracks.frame(step.player, step.text);
   } else if (step.op === "leave") {
     await tracks.leave(step.player);
+  } else if (step.op === "restart") {
+    tracks = start();
   }
 
   process.stdout.write(`${JSON.stringify({ done: true })}\n`);

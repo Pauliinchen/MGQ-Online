@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Walked the track as it hands each entry on at once
+//                            - Checked that a run reaches the other game though the relay restarted between its writes and its entry
 //      Paulinchen  2026-11-11: Told the level after entering, as the catch-up's look does
 //      Paulinchen  2026-11-06: Ran the harness next to it
 //      Paulinchen  2026-11-05: Checked the keys and values one game's scripts hand over reaching the other game's scripts as the same values, in the track and in a run
@@ -129,9 +130,6 @@ public sealed class StoryTrackRelayTests : IDisposable
         Assert.SkipWhen(relay is null, "Node is not installed.");
         StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
         StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
-        StoryKey.TryParse("v1001", out StoryKey key);
-        ReplayEntry Run(string id) => new(id, ReplaySite.Page(7, 39, 0), "story", StoryScope.World, null, new Dictionary<StoryKey, string> { [key] = "n5" },
-            new RunPlace([5, 0, 0, 0]), new Dictionary<StoryKey, string>(), [], false);
 
         alice.Write([new StoryWrite("v1001", "n6", "map:7:39:1")]);
         alice.Hand(Run("gift"), "Ana");
@@ -147,6 +145,27 @@ public sealed class StoryTrackRelayTests : IDisposable
         Assert.Equal("gift", own?.Id);
         Assert.Null(after);
         Assert.Contains(games["b2"].Host.Received, frame => frame.Contains("\"id\":\"again\",\"n\":null", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Asserts that a run whose writes the relay kept before it restarted still reaches the other
+    /// game once both games joined the relay again and the run's entry came.
+    /// </summary>
+    [Fact]
+    public void TwoGames_HandARunOverThoughTheRelayRestartedBetweenItsWritesAndItsEntry()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+
+        alice.Write([new StoryWrite("v1001", "n6", "map:7:39:1")]);
+        Pump();
+        Restart();
+        alice.Hand(Run("gift"), "Ana");
+        Pump();
+        ReplayEntry? received = bob.NextRun();
+
+        Assert.Equal(("gift", "Ana"), (received?.Id, received?.Opener));
     }
 
     /// <summary>
@@ -212,6 +231,18 @@ public sealed class StoryTrackRelayTests : IDisposable
     }
 
     /// <summary>
+    /// Makes the entry of a run of map 7's event 39 that changed variable 1001 from 5.
+    /// </summary>
+    /// <param name="id">The run's id.</param>
+    /// <returns>The entry.</returns>
+    private static ReplayEntry Run(string id)
+    {
+        StoryKey.TryParse("v1001", out StoryKey key);
+        return new(id, ReplaySite.Page(7, 39, 0), "story", StoryScope.World, null, new Dictionary<StoryKey, string> { [key] = "n5" },
+            new RunPlace([5, 0, 0, 0]), new Dictionary<StoryKey, string>(), [], false);
+    }
+
+    /// <summary>
     /// Orders rows by what they hold, as the relay may push them in another order.
     /// </summary>
     /// <param name="rows">The rows.</param>
@@ -240,6 +271,23 @@ public sealed class StoryTrackRelayTests : IDisposable
         track.Seed(seed);
         Pump();
         return track;
+    }
+
+    /// <summary>
+    /// Restarts the relay over its store: every game joins its world room again and syncs.
+    /// </summary>
+    private void Restart()
+    {
+        Step(new { op = "restart" });
+        int seat = 0;
+        foreach ((string player, (StoryTrack track, Game _)) in games)
+        {
+            Step(new { op = "enter", player, seat = seat++ });
+            track.Connection(false);
+            track.Connection(true);
+        }
+
+        Pump();
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 //  raid_admin.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Kept no last writers in the tracks' store
 //      Paulinchen  2026-11-08: Started the world's tracks from what the keyed story hands them
 //      Paulinchen  2026-11-06: Dropped the tests of the keyed story's admin writes, route lock and pushes
 //      Paulinchen  2026-11-05: Kept the stories the tests start from as older games wrote them, as games write no story over HTTP
@@ -56,6 +57,7 @@ function memoryTrackStore() {
     getMeta: async () => structuredClone(kept.meta),
     getKeys: async (track) => [...keysOf(track)],
     getRuns: async () => [],
+    getMarks: async () => [],
     getPlayer: async (player) => structuredClone(kept.players.get(player)),
     getCheckpoint: async (part) => structuredClone(kept.checkpoints.get(part)),
     commit: async ({ meta, keys = [], players = [], checkpoint }) => {

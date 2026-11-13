@@ -2,6 +2,7 @@
 //  story_tracks.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Kept the last writer of each key in the tracks' store
 //      Paulinchen  2026-11-11: Checked that a sync without a level keeps the gate shut whatever level the game named before
 //      Paulinchen  2026-11-08: Checked that a world's track keeps the route lock and the part checkpoints of the keyed story it starts from
 //      Paulinchen  2026-11-07: Checked that a found item's run that changed keys reaches a player behind on their own track at once
@@ -79,16 +80,18 @@ const MAPPING = Object.freeze({
  * @returns {import("./story_tracks.js").TrackStore} The store.
  */
 function memoryStore() {
-  const kept = { meta: undefined, keys: new Map(), runs: new Map(), players: new Map(), checkpoints: new Map() };
+  const kept = { meta: undefined, keys: new Map(), runs: new Map(), marks: new Map(), players: new Map(), checkpoints: new Map() };
   const keysOf = (track) => kept.keys.get(track) ?? kept.keys.set(track, new Map()).get(track);
+  const marksOf = (track) => kept.marks.get(track) ?? kept.marks.set(track, new Map()).get(track);
 
   return {
     getMeta: async () => structuredClone(kept.meta),
     getKeys: async (track) => [...keysOf(track)],
     getRuns: async (track) => structuredClone(kept.runs.get(track) ?? []),
+    getMarks: async (track) => [...marksOf(track)],
     getPlayer: async (player) => structuredClone(kept.players.get(player)),
     getCheckpoint: async (part) => structuredClone(kept.checkpoints.get(part)),
-    commit: async ({ meta, keys = [], runs = [], players = [], checkpoint }) => {
+    commit: async ({ meta, keys = [], runs = [], marks = [], players = [], checkpoint }) => {
       kept.meta = meta ? structuredClone(meta) : kept.meta;
 
       for (const { track, drop, set } of keys) {
@@ -104,6 +107,15 @@ function memoryStore() {
         kept.runs.set(track, [...list, ...structuredClone(add)]);
       }
 
+      for (const { track, drop, set = [], remove = [] } of marks) {
+        if (drop) {
+          kept.marks.delete(track);
+        }
+
+        set.forEach(([key, player]) => marksOf(track).set(key, player));
+        remove.forEach((key) => marksOf(track).delete(key));
+      }
+
       players.forEach((record) => kept.players.set(record.player, structuredClone(record)));
 
       if (checkpoint) {
@@ -114,6 +126,7 @@ function memoryStore() {
       kept.meta = undefined;
       kept.keys.clear();
       kept.runs.clear();
+      kept.marks.clear();
       kept.players.clear();
       kept.checkpoints.clear();
     },

@@ -2,6 +2,7 @@
 //  sqlite_store.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Kept the player whose write last changed each key of a story track
 //      Paulinchen  2026-11-08: Dropped the mod catalog's store and left its tables in the database for a rollback
 //      Paulinchen  2026-10-31: Kept the run entries of each story track one row each
 //      Paulinchen  2026-10-23: Kept the story mapping, its revision, each row's last changes and the derived index
@@ -207,6 +208,12 @@ function trackStores(db) {
   const putRun = db.prepare("INSERT OR REPLACE INTO track_runs (world, track, n, entry) VALUES (?, ?, ?, ?)");
   const dropRuns = db.prepare("DELETE FROM track_runs WHERE world = ? AND track = ?");
   const dropWorldRuns = db.prepare("DELETE FROM track_runs WHERE world = ?");
+  db.exec("CREATE TABLE IF NOT EXISTS track_marks (world TEXT NOT NULL, track TEXT NOT NULL, key TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (world, track, key))");
+  const marksOf = db.prepare("SELECT key, player FROM track_marks WHERE world = ? AND track = ?");
+  const putMark = db.prepare("INSERT OR REPLACE INTO track_marks (world, track, key, player) VALUES (?, ?, ?, ?)");
+  const removeMark = db.prepare("DELETE FROM track_marks WHERE world = ? AND track = ? AND key = ?");
+  const dropMarks = db.prepare("DELETE FROM track_marks WHERE world = ? AND track = ?");
+  const dropWorldMarks = db.prepare("DELETE FROM track_marks WHERE world = ?");
   // A world id is hexadecimal, so its prefix holds none of the characters LIKE reads.
   const dropPlayers = db.prepare("DELETE FROM track_players WHERE id LIKE ?");
   const dropCheckpoints = db.prepare("DELETE FROM track_checkpoints WHERE id LIKE ?");
@@ -215,9 +222,10 @@ function trackStores(db) {
     getMeta: async () => meta.get(id),
     getKeys: async (track) => keysOf.all(id, track).map((row) => [row.key, row.value]),
     getRuns: async (track) => runsOf.all(id, track).map((row) => JSON.parse(row.entry)),
+    getMarks: async (track) => marksOf.all(id, track).map((row) => [row.key, row.player]),
     getPlayer: async (player) => players.get(`${id}:${player}`),
     getCheckpoint: async (part) => checkpoints.get(`${id}:${part}`),
-    commit: async ({ meta: summary, keys = [], runs = [], players: records = [], checkpoint }) => transaction(db, () => {
+    commit: async ({ meta: summary, keys = [], runs = [], marks = [], players: records = [], checkpoint }) => transaction(db, () => {
       if (summary) {
         meta.put(id, summary);
       }
@@ -238,6 +246,15 @@ function trackStores(db) {
         add.forEach((entry) => putRun.run(id, track, entry.n, JSON.stringify(entry)));
       }
 
+      for (const { track, drop, set = [], remove = [] } of marks) {
+        if (drop) {
+          dropMarks.run(id, track);
+        }
+
+        set.forEach(([key, player]) => putMark.run(id, track, key, player));
+        remove.forEach((key) => removeMark.run(id, track, key));
+      }
+
       records.forEach((record) => players.put(`${id}:${record.player}`, record));
 
       if (checkpoint) {
@@ -248,6 +265,7 @@ function trackStores(db) {
       meta.remove(id);
       dropWorld.run(id);
       dropWorldRuns.run(id);
+      dropWorldMarks.run(id);
       dropPlayers.run(`${id}:%`);
       dropCheckpoints.run(`${id}:%`);
     }),
