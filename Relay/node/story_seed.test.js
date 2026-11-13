@@ -2,6 +2,7 @@
 //  story_seed.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Expected the rows each table took as added, changed and removed
 //      Paulinchen  2026-11-06: Ran over SQLite stores in memory
 //      Paulinchen  2026-10-28: Counted the seeded rules by the rules the relay knows
 //                            - Seeded the reviewed rows of every story table and kept a table the admins emptied empty
@@ -39,8 +40,8 @@ test("the seed files hold the hand-kept rules and the reviewed rows of story tab
 
   const done = await seedStoryTables(mapping, { info: (line) => lines.push(line) });
   assert.equal(done.rev, 1);
-  assert.deepEqual(done.seeded, Object.fromEntries(Object.entries(seeds).map(([table, rows]) => [table, rows.length])));
-  assert.ok(lines[0].startsWith("seeded the story tables to rev 1: "));
+  assert.deepEqual(done.seeded, Object.fromEntries(Object.entries(seeds).map(([table, rows]) => [table, { added: rows.length, changed: 0, removed: 0 }])));
+  assert.ok(lines[0].startsWith("the story tables took the seed's rows at rev 1: "));
 
   const read = (await mapping.forGames(null)).body;
   assert.deepEqual(read.tables.counts.map((row) => row.variable), [1353, 1354]);
@@ -69,7 +70,7 @@ test("a seed file is a list of rows or a list of edits adding them, and anything
 
     writeFileSync(join(folder, "makina.json"), JSON.stringify([{ op: "add", table: "makina", row: { item: 700, level: 6, site: "map:215:23:1" } }]));
     const mapping = makeMapping();
-    assert.deepEqual(await seedStoryTables(mapping, { info: () => {} }, folder), { rev: 1, seeded: { makina: 1 } }, "the reviewed rows seed as edits, as an admin would add them");
+    assert.deepEqual(await seedStoryTables(mapping, { info: () => {} }, folder), { rev: 1, seeded: { makina: { added: 1, changed: 0, removed: 0 } } }, "the reviewed rows seed as edits, as an admin would add them");
     assert.deepEqual((await mapping.forGames(null)).body.tables.makina, [{ item: 700, level: 6, site: "map:215:23:1" }]);
   } finally {
     rmSync(folder, { recursive: true, force: true });

@@ -2,6 +2,7 @@
 //  story_mapping.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Replaced the rows the shipped seed wrote with the seed of each release, keeping every row an admin added, changed or removed
 //      Paulinchen  2026-11-06: Took an admin's key from the X-MGQ-Player header only
 //                            - Ran one piece of work at a time through one shared queue
 //                            - Dropped the admin routes of the derived index, which nothing calls
@@ -605,6 +606,61 @@ function refusal(status, error, code, edit) {
 }
 
 /**
+ * Reads the seed's rows of a table, each as an admin would add it.
+ *
+ * @param {string} name The table's name.
+ * @param {TableSpec} spec The table.
+ * @param {object[]} rows The rows.
+ * @returns {object[]} The rows, read.
+ * @throws {Error} A row does not read, or a keyed table's rows name a key twice.
+ */
+function readSeedRows(name, spec, rows) {
+  const keys = new Set();
+
+  return rows.map((raw, index) => {
+    const read = readRow(spec, raw);
+
+    if (read.error) {
+      throw new Error(`seed row ${index} of ${name}: ${read.error}`);
+    }
+
+    if (spec.key && keys.has(spec.key(read.row))) {
+      throw new Error(`the seed rows of ${name} name ${spec.key(read.row)} twice`);
+    }
+
+    keys.add(spec.key?.(read.row));
+    return read.row;
+  });
+}
+
+/**
+ * Puts a seed's row in a table's commit, with the change from the row before when there was one.
+ *
+ * @param {{spec: TableSpec, by: string, rev: number, time: number, commit: object}} table The table, the seed's author, the revision and time, and the commit.
+ * @param {string} id The row's id.
+ * @param {object} row The row.
+ * @param {object | null} before The row before, null for none.
+ */
+function seedPut({ spec, by, rev, time, commit }, id, row, before) {
+  commit.puts.push({ table: spec.store, entry: { id, row, note: "", author: by, time, rev } });
+
+  if (before) {
+    commit.changes.push({ table: spec.store, id, change: { rev, op: "change", before, after: row, note: "", author: by, time } });
+  }
+}
+
+/**
+ * Removes a row the seed wrote from a table's commit, with its change.
+ *
+ * @param {{spec: TableSpec, by: string, rev: number, time: number, commit: object}} table The table, the seed's author, the revision and time, and the commit.
+ * @param {{id: string, row: object, note: string}} entry The row's entry.
+ */
+function seedRemove({ spec, by, rev, time, commit }, entry) {
+  commit.removes.push({ table: spec.store, id: entry.id });
+  commit.changes.push({ table: spec.store, id: entry.id, change: { rev, op: "remove", before: entry.row, after: null, note: entry.note, author: by, time } });
+}
+
+/**
  * Where the story mapping lives: the revision with the next number of each table whose rows the
  * relay numbers, each table's entries, each row's last changes and the derived index.
  *
@@ -915,14 +971,16 @@ export class StoryMapping {
   }
 
   /**
-   * Fills the tables that hold no rows yet with seed rows, all in one revision, as the relay's
-   * start fills the catch-up's tables from its seed files (Relay/seed/story). The rows keep no
-   * history, as nothing was there before them. A table the seeding filled or found with rows is
-   * named in the meta's `seeded` and never seeded again, so a table the admins emptied stays empty.
+   * Makes the rows the seed wrote those of the seed files the relay's start reads (Relay/seed/story),
+   * all in one revision, so each release's fixes of the tables reach a running relay. Every row an
+   * admin added, changed or removed stays as the admin left it: a keyed table by its key, a table
+   * the relay numbers by the row's content, where a seed row like one an admin changed or removed
+   * comes no more. A row added where none was keeps no history; a row the seed changed or removed
+   * keeps the change, by the seed.
    *
    * @param {Object<string, object[]>} seeds The rows by table, as an admin would add them.
    * @param {string} [by] Who the rows name as their author, SEED_AUTHOR unless given.
-   * @returns {Promise<{rev: number, seeded: Object<string, number>}>} The revision and how many rows each table took; the revision as it was when none did.
+   * @returns {Promise<{rev: number, seeded: Object<string, {added: number, changed: number, removed: number}>}>} The revision and what changed in each table that changed; the revision as it was when none did.
    * @throws {Error} A table is unknown or a row does not read, since the seeds are the relay's own files.
    */
   async seed(seeds, by = SEED_AUTHOR) {
@@ -931,9 +989,8 @@ export class StoryMapping {
       const next = { ...meta.next };
       const rev = meta.rev + 1;
       const time = this.clock();
-      const puts = [];
+      const commit = { puts: [], removes: [], changes: [] };
       const seeded = {};
-      const done = { ...meta.seeded };
 
       for (const [name, rows] of Object.entries(seeds)) {
         const spec = this.tableOf(name);
@@ -942,50 +999,144 @@ export class StoryMapping {
           throw new Error(`the seed of ${name} must be a list of rows of a table: the tables are ${Object.keys(this.tables).join(", ")}`);
         }
 
-        if (rows.length === 0 || done[name] !== undefined) {
-          continue;
+        const wanted = readSeedRows(name, spec, rows);
+        const table = { name, spec, by, rev, time, next, commit };
+        const counts = spec.key ? await this.seedKeyed(table, wanted) : await this.seedNumbered(table, wanted);
+
+        if (counts.added + counts.changed + counts.removed > 0) {
+          seeded[name] = counts;
         }
-
-        if ((await this.store.all(spec.store)).length > 0) {
-          done[name] = meta.rev;
-          continue;
-        }
-
-        const ids = new Set();
-
-        for (const [index, raw] of rows.entries()) {
-          const read = readRow(spec, raw);
-
-          if (read.error) {
-            throw new Error(`seed row ${index} of ${name}: ${read.error}`);
-          }
-
-          const id = spec.key ? spec.key(read.row) : String((next[name] = (next[name] ?? 0) + 1));
-
-          if (ids.has(id)) {
-            throw new Error(`the seed rows of ${name} name ${id} twice`);
-          }
-
-          ids.add(id);
-          puts.push({ table: spec.store, entry: { id, row: read.row, note: "", author: by, time, rev } });
-        }
-
-        seeded[name] = rows.length;
-        done[name] = rev;
       }
 
-      if (puts.length === 0) {
-        if (Object.keys(done).length > Object.keys(meta.seeded ?? {}).length) {
-          await this.store.commit({ meta: { ...meta, seeded: done }, puts: [], removes: [], changes: [] }, this.limits.history);
-        }
-
+      if (Object.keys(seeded).length === 0) {
         return { rev: meta.rev, seeded };
       }
 
-      await this.store.commit({ meta: { ...meta, rev, rowsRev: rev, next, seeded: done }, puts, removes: [], changes: [] }, this.limits.history);
+      await this.store.commit({ meta: { ...meta, rev, rowsRev: rev, next }, ...commit }, this.limits.history);
       this.gameView = null;
       return { rev, seeded };
     });
+  }
+
+  /**
+   * Makes the seed's rows of a keyed table those of the seed files: a row the seed wrote takes the
+   * seed's row of its key, or goes when the seed has none; a key the seed adds goes in unless an
+   * admin removed it last. Called inside exclusive.
+   *
+   * @param {{name: string, spec: TableSpec, by: string, rev: number, time: number, commit: object}} table The table, the seed's author, the revision and time, and the commit.
+   * @param {object[]} wanted The seed's rows, read.
+   * @returns {Promise<{added: number, changed: number, removed: number}>} What changed.
+   */
+  async seedKeyed(table, wanted) {
+    const { spec, by } = table;
+    const stored = new Map((await this.store.all(spec.store)).map((entry) => [entry.id, entry]));
+    const counts = { added: 0, changed: 0, removed: 0 };
+    const keys = new Set();
+
+    for (const row of wanted) {
+      const id = spec.key(row);
+      const kept = stored.get(id);
+      keys.add(id);
+
+      if (kept) {
+        if (kept.author === by && JSON.stringify(kept.row) !== JSON.stringify(row)) {
+          seedPut(table, id, row, kept.row);
+          counts.changed++;
+        }
+
+        continue;
+      }
+
+      const [last] = await this.store.history(spec.store, id);
+
+      if (last?.op !== "remove" || last.author === by) {
+        seedPut(table, id, row, null);
+        counts.added++;
+      }
+    }
+
+    for (const entry of stored.values()) {
+      if (entry.author === by && !keys.has(entry.id)) {
+        seedRemove(table, entry);
+        counts.removed++;
+      }
+    }
+
+    return counts;
+  }
+
+  /**
+   * Makes the seed's rows of a table the relay numbers those of the seed files: a row the seed wrote
+   * stays while the seed holds a row like it and goes otherwise, and each seed row left goes in under
+   * a new number unless an admin's row is like it, or was before the admin changed or removed it.
+   * Called inside exclusive.
+   *
+   * @param {{name: string, spec: TableSpec, by: string, rev: number, time: number, next: Object<string, number>, commit: object}} table The table, the seed's author, the revision and time, the next numbers, and the commit.
+   * @param {object[]} wanted The seed's rows, read.
+   * @returns {Promise<{added: number, changed: number, removed: number}>} What changed.
+   */
+  async seedNumbered(table, wanted) {
+    const { name, spec, by, next } = table;
+    const entries = await this.store.all(spec.store);
+    const left = new Map();
+    wanted.forEach((row) => left.set(JSON.stringify(row), [...(left.get(JSON.stringify(row)) ?? []), row]));
+    const counts = { added: 0, changed: 0, removed: 0 };
+    const going = [];
+
+    for (const entry of entries.filter((each) => each.author === by)) {
+      const same = left.get(JSON.stringify(entry.row));
+
+      if (same?.length > 0) {
+        same.pop();
+      } else {
+        going.push(entry);
+      }
+    }
+
+    const adding = [...left.values()].flat();
+
+    if (going.length === 0 && adding.length === 0) {
+      return counts;
+    }
+
+    const admins = await this.adminRows(spec, entries, next[name] ?? 0, by);
+    going.forEach((entry) => seedRemove(table, entry));
+    counts.removed = going.length;
+
+    for (const row of adding.filter((each) => !admins.has(JSON.stringify(each)))) {
+      next[name] = (next[name] ?? 0) + 1;
+      seedPut(table, String(next[name]), row, null);
+      counts.added++;
+    }
+
+    return counts;
+  }
+
+  /**
+   * Lists the rows of a table the relay numbers that an admin holds or held: each row an admin
+   * wrote, and each row an admin changed or removed, as it was before.
+   *
+   * @param {TableSpec} spec The table.
+   * @param {object[]} entries The table's entries.
+   * @param {number} last The highest number the relay gave a row of the table.
+   * @param {string} by The seed's author.
+   * @returns {Promise<Set<string>>} The rows as JSON.
+   */
+  async adminRows(spec, entries, last, by) {
+    const rows = new Set();
+    const stored = new Set(entries.map((entry) => entry.id));
+    const ids = [...stored, ...Array.from({ length: last }, (_, index) => String(index + 1)).filter((id) => !stored.has(id))];
+
+    for (const id of ids) {
+      for (const change of await this.store.history(spec.store, id)) {
+        if (change.author !== by) {
+          [change.before, change.after].filter(Boolean).forEach((row) => rows.add(JSON.stringify(row)));
+        }
+      }
+    }
+
+    entries.filter((entry) => entry.author !== by).forEach((entry) => rows.add(JSON.stringify(entry.row)));
+    return rows;
   }
 
   /**

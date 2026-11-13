@@ -12,8 +12,9 @@ left for the user to decide.
 - Each `<table>.json` is the list of edits an admin sends to `POST /v1/admin/story/edit`, each an
   `add` of the file's table. The rules, counts and companion values are kept by hand in
   `make_seed.rb` as `{source, rows}` instead.
-- At its start the relay fills each table that holds no rows from its file, once. A table it
-  filled or found with rows is never seeded again, so a table the admins emptied stays empty.
+- At each start the relay makes the rows its seed wrote those of the files, so each release's
+  fixes reach a running relay (user decision 2026-11-13). Every row an admin added, changed or
+  removed stays as the admin left it, so a table the admins emptied stays empty.
 - The admin route takes at most 2,000 edits per request, so an admin sends the larger files in
   slices. The seeding has no such limit.
 - Seeding leaves the edits' `note` out; an admin who applies the files keeps them.
@@ -881,8 +882,8 @@ and Marshal stubs.
 | Candidates | 166 |
 | Written (Relay/seed/story/key_items.json) | 153 |
 | Confirmed in bulk | 137 |
-| Checked by hand | 29 (20 kept unchanged at 19 sites, 5 fixed, 4 dropped) |
-| Fixed | 5 |
+| Checked by hand | 31 (20 kept unchanged at 19 sites, 7 fixed, 4 dropped) |
+| Fixed | 7 |
 | Dropped | 13 (9 by the user's decision) |
 | Added | 0 |
 
@@ -944,6 +945,15 @@ The same checks as the rewards review (see the [rewards](#rewards) section), wit
 - **Eternal Pledge Ring taken (map 1994 event 25): the mark on 1402 removed.** The ring goes to
   whichever companion the player picks; 1402 names that companion, so "1402 at least 9" is no
   proof. 1401 at 2 (the ring given) is, and it still comes after the row that gives the ring.
+- **Item 555 taken (map 131 event 76 page 1): moved from Part 1 step 13 to Part 2 step 31, marks
+  1001 at 31 and 1083 at 5, order 885 (2026-11-13).** The page needs 1083 at 4, which common event
+  355 sets where it gives the item at Part 2 step 31 (order 880), and sets 1083 to 5 as it takes
+  the item. At step 13 the take came before the give, so the catch-up took the item back before
+  the story had given it. Held against the shipped events database.
+- **Item 590 taken (map 1041 event 28 page 1): moved from Monster Realm step 44 to step 46, marks
+  1142 at 46 and 1149 at 5, order 1245 (2026-11-13).** Map 1128 event 127 gives the item and sets
+  1149 to 4 at step 46 (order 1240); the take sets 1149 to 5 right before it takes the item. At
+  step 44 the take came before the give. Held against the shipped events database.
 
 ### Dropped
 
@@ -968,7 +978,7 @@ item from the world's story.
 
 ### Notes
 
-- 5 edits carry a `note` with the reason of their fix.
+- 7 edits carry a `note` with the reason of their fix.
 ### Validation
 
 - Every edit has the shape `{"op":"add","table":"key_items","row":{...}}`, and every row passes

@@ -2,6 +2,7 @@
 //  story_mapping.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Checked that a release's seed replaces the rows the seed wrote and keeps every row an admin added, changed or removed
 //      Paulinchen  2026-11-06: Ran over SQLite stores in memory
 //                            - Kept the derived index through the relay's own call
 //      Paulinchen  2026-11-01: Covered the shared self switches the whole world keeps
@@ -16,6 +17,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openSqliteStores } from "../node/sqlite_store.js";
+import { STORY_TABLES } from "./story_catchup.js";
 import { playerIdOf } from "./directory.js";
 import { BATTLE_SERVER_AUTHOR, MAPPING_LIMITS, MAPPING_REFUSAL, SEED_AUTHOR, StoryMapping, handleMappingAdminRequest, handleMappingGameRequest } from "./story_mapping.js";
 
@@ -205,23 +207,33 @@ test("the battle server's index keeps its common events and the game's names, wh
   assert.equal((await ask("GET", "/names")).body.names.stale, true);
 });
 
-test("seeds fill only the tables that hold no rows, in one revision without history and only once, and a seed row that does not read stops the seeding", async () => {
+test("each release's seed replaces the rows the seed wrote and keeps every row an admin added, changed or removed, and a seed row that does not read stops the seeding", async () => {
   const { mapping, ask } = makeMapping();
+  const keyed = [{ key: "v1001", kind: "one_way" }, { key: "s2029", kind: "scene" }, { key: "v50", kind: "shared" }, { key: "v60", kind: "shared" }];
+  const numbered = [{ item: 502, amount: 1, site: "map:6:33:1", part: "1", step: 5, side: null, marks: [["v", 1001, 5]], ran: true, order: 10 }];
+  const later = [{ ...numbered[0], step: 6, marks: [["v", 1001, 6]] }];
   await ask("POST", "/edit", { edits: [add("events", { key: "ss0.*.F", share: "shared" })] });
 
-  const seeded = await mapping.seed({ keys: [{ key: "v1001", kind: "one_way" }, { key: "s2029", kind: "scene" }], events: [{ key: "ce154.*", share: "shared" }] });
-  assert.deepEqual(seeded, { rev: 2, seeded: { keys: 2 } });
+  assert.deepEqual(await mapping.seed({ keys: keyed, events: [] }), { rev: 2, seeded: { keys: { added: 4, changed: 0, removed: 0 } } });
+  assert.deepEqual((await ask("GET", "/keys/v1001/history")).body.history, [], "a row added where none was keeps no history");
+  assert.deepEqual(await mapping.seed({ keys: keyed, events: [] }), { rev: 2, seeded: {} }, "the same seed changes nothing");
+  await ask("POST", "/edit", { edits: [{ table: "keys", op: "change", id: "s2029", row: { key: "s2029", kind: "shared" } }, { table: "keys", op: "remove", id: "v50" }] });
 
+  const release = [{ key: "v1001", kind: "shared" }, { key: "s2029", kind: "personal" }, { key: "v50", kind: "one_way" }, { key: "v1141", kind: "one_way" }];
+  assert.deepEqual(await mapping.seed({ keys: release, events: [] }), { rev: 4, seeded: { keys: { added: 1, changed: 1, removed: 1 } } });
   const read = (await handleMappingGameRequest(mapping, "GET", new URL("https://relay/v1/story-mapping"))).body;
-  assert.deepEqual([read.rev, read.tables.keys.map((row) => row.key), read.tables.events.map((row) => row.key)], [2, ["s2029", "v1001"], ["ss0.*.F"]]);
-  assert.deepEqual((await ask("GET", "/keys")).body.rows.map((row) => [row.author, row.rev]), [[SEED_AUTHOR, 2], [SEED_AUTHOR, 2]]);
-  assert.deepEqual((await ask("GET", "/keys/v1001/history")).body.history, []);
-  assert.deepEqual(await mapping.seed({ keys: [{ key: "v1141", kind: "one_way" }], events: [] }), { rev: 2, seeded: {} }, "a table with rows is left as it is");
+  assert.deepEqual(read.tables.keys.map((row) => `${row.key} ${row.kind}`), ["s2029 shared", "v1001 shared", "v1141 one_way"],
+    "the seed's rows take the release's, the admin's changed and removed rows stay as the admin left them, and a row the release dropped goes");
+  assert.deepEqual(read.tables.events.map((row) => row.key), ["ss0.*.F"], "an admin's row of a table the seed names none of stays");
+  assert.deepEqual((await ask("GET", "/keys/v1001/history")).body.history.map((change) => [change.op, change.author]), [["change", SEED_AUTHOR]]);
 
-  await ask("POST", "/edit", { edits: [{ table: "keys", op: "remove", id: "v1001" }, { table: "keys", op: "remove", id: "s2029" }] });
-  await ask("POST", "/edit", { edits: [{ table: "events", op: "remove", id: "ss0.*.F" }] });
-  assert.deepEqual(await mapping.seed({ keys: [{ key: "v1141", kind: "one_way" }], events: [{ key: "ce154.*", share: "shared" }] }), { rev: 4, seeded: {} },
-    "a table the seeding filled or found with rows stays empty once the admins emptied it");
+  const items = new StoryMapping(openSqliteStores(":memory:").mapping, { tables: STORY_TABLES });
+  await items.seed({ key_items: numbered });
+  await items.edit({ edits: [{ table: "key_items", op: "add", row: { ...numbered[0], item: 503 } }] }, ADMIN);
+  assert.deepEqual((await items.seed({ key_items: later })).seeded, { key_items: { added: 1, changed: 0, removed: 1 } }, "a numbered table's changed seed row goes in anew under a number of its own");
+  assert.deepEqual((await items.forGames(null)).body.tables.key_items.map((row) => [row.item, row.step]), [[503, 5], [502, 6]]);
+  await items.edit({ edits: [{ table: "key_items", op: "remove", id: "3" }] }, ADMIN);
+  assert.deepEqual((await items.seed({ key_items: later })).seeded, {}, "a seed row an admin removed comes no more");
 
   await assert.rejects(mapping.seed({ parts: [{ id: "1" }] }), /seed of parts must be a list of rows of a table/);
   const { mapping: empty } = makeMapping();

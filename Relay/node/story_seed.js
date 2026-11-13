@@ -2,14 +2,16 @@
 //  story_seed.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Made the rows the seed wrote those of the seed files at every start, and logged what each table took
 //      Paulinchen  2026-10-28: Created
 //
 //----------------------------------------------------------------
 
 // The seed rows of the story tables: one JSON file per table under seed/story, holding either
 // `rows` (each as an admin would add it) and `source` (where they came from), or the list of edits
-// an admin would send to POST /v1/admin/story/edit, each an `add` of the file's table. The relay's
-// start fills every table that holds no rows yet from them, once, see StoryMapping.seed in
+// an admin would send to POST /v1/admin/story/edit, each an `add` of the file's table. Each start
+// makes the rows the seed wrote those of the files, so a release's fixes reach a running relay, and
+// keeps every row an admin added, changed or removed, see StoryMapping.seed in
 // core/story_mapping.js; a relay installed without the folder seeds nothing.
 
 import { readFile, readdir } from "node:fs/promises";
@@ -91,13 +93,13 @@ export async function readStorySeeds(folder = STORY_SEED_FOLDER) {
 }
 
 /**
- * Fills the story tables that hold no rows yet from the seed files and logs what they took, or
- * that there is no seed folder.
+ * Makes the rows the seed wrote those of the seed files and logs what each table took, or that
+ * there is no seed folder.
  *
  * @param {import("../core/story_mapping.js").StoryMapping} mapping The story mapping.
  * @param {{info: (line: string) => void}} log The log.
  * @param {string} [folder] The folder of the seed files, STORY_SEED_FOLDER unless given.
- * @returns {Promise<{rev: number, seeded: Object<string, number>}>} See StoryMapping.seed.
+ * @returns {Promise<{rev: number, seeded: Object<string, {added: number, changed: number, removed: number}>}>} See StoryMapping.seed.
  */
 export async function seedStoryTables(mapping, log, folder = STORY_SEED_FOLDER) {
   const seeds = await readStorySeeds(folder);
@@ -111,7 +113,7 @@ export async function seedStoryTables(mapping, log, folder = STORY_SEED_FOLDER) 
   const tables = Object.entries(done.seeded);
 
   if (tables.length > 0) {
-    log.info(`seeded the story tables to rev ${done.rev}: ${tables.map(([table, count]) => `${table} ${count}`).join(", ")}`);
+    log.info(`the story tables took the seed's rows at rev ${done.rev}: ${tables.map(([table, { added, changed, removed }]) => `${table} ${added} added, ${changed} changed, ${removed} removed`).join("; ")}`);
   }
 
   return done;
