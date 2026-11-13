@@ -2,7 +2,10 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Gave up at once a run whose replay could not start, logging why
+//      Paulinchen  2026-11-13: Dropped from the bag check a key item a run of the player's own used up, also one handed to no stream
+//                            - Named the key items a replay handed back keeps alone with the change it keeps of each
+//                            - Handed back at quiet moments the run that gave a key item the bag lacks, for a replay that gives back only what is missing, counted as a repair and given up after three tries
+//                            - Gave up at once a run whose replay could not start, logging why
 //                            - Handed the story's batches the loaded save kept to the track, and answered them for the save
 //                            - Answered at each replay's end how many runs were given up since the game started
 //                            - Told how the runs handed to the player stand: how many wait, the oldest wait, how many were given up and repaired
@@ -144,9 +147,11 @@ internal sealed partial class StoryTopics
     /// with {"do"=>"done"}, {"do"=>"pending", "why"}, {"do"=>"replay", "page" (from 1, nil for a
     /// common event), "sibling", "inputs" (the entry's, less the answers of the choices that are the
     /// receiver's, whom the replay asks them), "recorded" (the entry's every input, those an earlier
-    /// release named by their place among the kept commands named anew)} or {"do"=>"gain", "items"
-    /// ([[item, count], ...] of another player's battle drops)}. A run that cannot be decided yet
-    /// waits in the log and the next is answered.
+    /// release named by their place among the kept commands named anew), "only" ([[item, 1 or -1],
+    /// ...] the key items the replay keeps alone, given or taken, and nothing else: those the bag
+    /// lacks of a run handed back for them; missing for any other run)} or {"do"=>"gain", "items"
+    /// ([[item, count], ...] of another player's battle drops)}. A run
+    /// that cannot be decided yet waits in the log and the next is answered.
     /// </summary>
     public const string ReplayNextTopic = "story.replay_next";
 
@@ -156,14 +161,16 @@ internal sealed partial class StoryTopics
     /// step's writes), "failed" (whether it stopped at the scripts' time limit or by a script error),
     /// "before" (the rows of the value the replay found of each key of the step), "reads" (the rows
     /// of the player's own things it read), "had" and "has" (what the player held before and after:
-    /// [[key, amount, name, sum], ...])}. Answers {"notice"} (nil for none).
+    /// [[key, amount, name, sum], ...]), "found" ([[item, change], ...] of the found items the kept
+    /// replay gave or used up, nil for none)}. Answers {"notice"} (nil for none).
     /// </summary>
     public const string ReplayDoneTopic = "story.replay_done";
 
     /// <summary>
-    /// The topic that takes the waiting runs one of whose reads changed: {"values" (rows)}.
-    /// Answers [entry, ...] to take again first, or {"needs"=>[[kind, key], ...]} to a request
-    /// without values.
+    /// The topic of a quiet moment's look at the runs that wait: {"values" (rows)}. Takes the waiting
+    /// runs one of whose reads changed, and the runs that gave key items the bag lacks (the bag check,
+    /// see <see cref="RunLog.RepairKeyItems"/>). Answers [entry, ...] to take again first, or
+    /// {"needs"=>[[kind, key], ...]} to a request without values.
     /// </summary>
     public const string ReplayDueTopic = "story.replay_due";
 
@@ -253,6 +260,11 @@ internal sealed partial class StoryTopics
     /// answers, so the catch-up looks again once one more was given up.
     /// </summary>
     private int _givenUp;
+
+    /// <summary>
+    /// How many key items replays handed back by the bag check gave back since the game started.
+    /// </summary>
+    private int _keyItemRepairs;
 
     /// <summary>
     /// Gets or sets how many runs given up the catch-up repaired, see
@@ -537,14 +549,17 @@ internal sealed partial class StoryTopics
     /// that gave or used up a found item is handed over too, one that changed no shared key into a
     /// Raid World's story or a Classic party's stream (user decision 2026-11-04). The entry is in a
     /// party's stream at once, and in a story's when the player owns it. A Raid World's run of a page
-    /// no player hands over leaves no step, since no entry ever asks for it.
+    /// no player hands over leaves no step, since no entry ever asks for it. A key item any run used
+    /// up leaves the bag check, see <see cref="RunLog.UsedUp"/>, also one not handed over.
     /// </summary>
     /// <param name="request">The run.</param>
     /// <returns>The entry, nil, or {"unknown"=>true}.</returns>
     private RubyValue ReplayRan(RubyHash request)
     {
         ReplaySite site = ReplaySite.Of(request["site"]);
-        if (ScopesOf(request["party"] is RubyBool { Flag: true }) is not { } scopes)
+        bool classic = request["party"] is RubyBool { Flag: true };
+        _log.UsedUp(FoundChanges(request["found"], classic).Where(change => change.Value < 0).Select(change => change.Key));
+        if (ScopesOf(classic) is not { } scopes)
         {
             Log.Write($"replay: the run of {site} is not logged, the story key list has not come yet");
             return new RubyHash { { "unknown", true } };
@@ -566,7 +581,6 @@ internal sealed partial class StoryTopics
             }
         }
 
-        bool classic = request["party"] is RubyBool { Flag: true };
         int[] found = [.. FoundOf(request["found"], classic)];
         if (keys.Count == 0 && found.Length == 0)
         {
@@ -605,6 +619,11 @@ internal sealed partial class StoryTopics
             Found = found.Length > 0,
         };
         Log.Write($"replay: the run of {site} goes to {stream} as entry {id}, its step {(keys.Count == 0 ? "none" : string.Join(", ", keys.Keys))}{(found.Length > 0 ? $", the found items {string.Join(", ", found)}" : string.Empty)}");
+        if (!classic)
+        {
+            _log.KeyItems(entry, FoundChanges(request["found"], classic));
+        }
+
         return entry.Write();
     }
 
@@ -746,6 +765,7 @@ internal sealed partial class StoryTopics
             else
             {
                 _log.Taken(entry);
+                EndRepair(entry, [], $"it is not replayed: {(answer["why"] is RubyString { Text: var why } ? why : outcome)}");
             }
 
             _refusals.Remove(entry.Id);
@@ -767,7 +787,8 @@ internal sealed partial class StoryTopics
     /// <returns>The answer.</returns>
     private RubyHash Decide(ReplayEntry entry, IReadOnlyDictionary<string, string> values)
     {
-        if (_log.Claims(entry))
+        IReadOnlyList<int>? repair = _log.RepairOf(entry.Id);
+        if (repair is null && _log.Claims(entry))
         {
             Log.Write($"replay: entry {entry.Id} of {entry.Site} in {entry.Stream} is done already");
             return new RubyHash { { "do", "done" } };
@@ -779,7 +800,7 @@ internal sealed partial class StoryTopics
             return new RubyHash { { "do", "done" } };
         }
 
-        if (_log.Pending.Any(run => run.Entry.Id == entry.Id))
+        if (repair is null && _log.Pending.Any(run => run.Entry.Id == entry.Id))
         {
             string waits = _log.GivenUp(entry.Id) ? $"its replay failed {RunLog.FailuresAllowed} times" : "it waits until one of the player's own things it read changes";
             return new RubyHash { { "do", "pending" }, { "why", waits } };
@@ -832,15 +853,26 @@ internal sealed partial class StoryTopics
                 return new RubyHash { { "unknown", true } };
             }
 
-            Log.Write($"replay: entry {entry.Id} of {entry.Site} replays {(entry.Site.IsCommon ? "its common event" : $"page {pick.PageNo + 1}")}");
-            return new RubyHash
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} replays {(entry.Site.IsCommon ? "its common event" : $"page {pick.PageNo + 1}")}{(repair is null ? string.Empty : $" to give back the key items {string.Join(", ", repair)}")}");
+            var replay = new RubyHash
             {
                 { "do", "replay" }, { "page", entry.Site.IsCommon ? RubyNil.Value : pick.PageNo + 1 }, { "sibling", pick.Result == PickResult.Sibling },
                 { "inputs", ReplayEntry.InputsArray(inputs) }, { "recorded", ReplayEntry.InputsArray(recorded) },
             };
+            if (repair is not null)
+            {
+                replay["only"] = new RubyArray(repair.Select(item => (RubyValue)new RubyArray { item, 1 }));
+            }
+
+            return replay;
         }
 
         string why = pick.Result == PickResult.NoPage ? "no page of its event shows" : $"page {pick.PageNo + 1} shows, which writes none of its step";
+        if (repair is not null)
+        {
+            return new RubyHash { { "do", "done" }, { "why", why } };
+        }
+
         _log.Pend(entry, own.Reads);
         Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {why}");
         return new RubyHash { { "do", "pending" }, { "why", why } };
@@ -968,7 +1000,15 @@ internal sealed partial class StoryTopics
             return DoneAnswer(null);
         }
 
+        ReplayEntry queued = _log.Queued.FirstOrDefault(waiting => waiting.Id == entry.Id) ?? entry;
         _log.Taken(entry);
+        if (_log.RepairOf(entry.Id) is not null)
+        {
+            bool kept = request["reached"] is RubyBool { Flag: true };
+            EndRepair(queued, kept ? [.. FoundChanges(request["found"], false)] : [], kept ? "its replay kept nothing of it" : "its replay did not reach its step");
+            return DoneAnswer(null);
+        }
+
         if (request["unplayable"] is RubyString { Text: var why })
         {
             _log.GiveUp(entry);
@@ -1003,9 +1043,42 @@ internal sealed partial class StoryTopics
 
         Dictionary<StoryKey, string> found = ReplayEntry.KeysOf(request["before"]);
         _log.Replayed(entry, entry.Keys.ToDictionary(pair => pair.Key, pair => found.GetValueOrDefault(pair.Key, pair.Value)));
+        if (StoryTrack.IsTrackStream(entry.Stream) && !entry.Site.IsDrop)
+        {
+            _log.KeyItems(queued, FoundChanges(request["found"], false));
+        }
+
         string? notice = ReplayNotice.Text(entry, ReplayNotice.Read(request["had"]), ReplayNotice.Read(request["has"]));
         Log.Write($"replay: entry {entry.Id} of {entry.Site} replayed{(notice is null ? string.Empty : $": {notice}")}");
         return DoneAnswer(notice);
+    }
+
+    /// <summary>
+    /// Ends the replay of a run the bag check handed back, see <see cref="RunLog.EndRepair"/>: counts
+    /// and logs each key item it gave back, and logs each it did not, the run given up for it once it
+    /// failed <see cref="RunLog.FailuresAllowed"/> times.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="changes">The key items the replay gave or used up.</param>
+    /// <param name="why">Why an item did not come back.</param>
+    private void EndRepair(ReplayEntry entry, IReadOnlyCollection<KeyValuePair<int, int>> changes, string why)
+    {
+        foreach (KeyItemRepair end in _log.EndRepair(entry, changes))
+        {
+            if (end.GaveBack)
+            {
+                _keyItemRepairs++;
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} gave the key item {end.Item} back to the bag");
+            }
+            else if (end.GivenUp)
+            {
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} did not give the key item {end.Item} back in {end.Tries} replays, the last as {why}, so the bag check gives it up");
+            }
+            else
+            {
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} did not give the key item {end.Item} back ({end.Tries} of {RunLog.FailuresAllowed} tries), {why}");
+            }
+        }
     }
 
     /// <summary>
@@ -1032,7 +1105,8 @@ internal sealed partial class StoryTopics
     private RubyValue ReplayDue(RubyHash request)
     {
         Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
-        string[] lacking = [.. _log.PendingReads().Where(name => !values.ContainsKey(name))];
+        IEnumerable<string> bag = _log.KeyItemGifts.Where(gift => gift.Tries < RunLog.FailuresAllowed).Select(gift => StoryPlain.BagOf(gift.Item));
+        string[] lacking = [.. _log.PendingReads().Concat(bag).Where(name => !values.ContainsKey(name))];
         if (lacking.Length > 0 && values.Count == 0)
         {
             return NeedsOf(lacking);
@@ -1044,7 +1118,13 @@ internal sealed partial class StoryTopics
             Log.Write($"replay: entry {entry.Id} of {entry.Site} waited, and what it read changed");
         }
 
-        return new RubyArray(due.Select(entry => (RubyValue)entry.Write()));
+        var repairs = _log.RepairKeyItems(item => values.TryGetValue(StoryPlain.BagOf(item), out string? held) && long.TryParse(held, NumberStyles.Integer, CultureInfo.InvariantCulture, out long count) ? count : null);
+        foreach ((ReplayEntry entry, IReadOnlyList<KeyItemGift> items) in repairs)
+        {
+            Log.Write($"replay: the bag lacks the key items {string.Join(", ", items.Select(gift => $"{gift.Item} (try {gift.Tries} of {RunLog.FailuresAllowed})"))}, which entry {entry.Id} of {entry.Site} gave, so its run is replayed again");
+        }
+
+        return new RubyArray(repairs.Select(repair => repair.Entry).Concat(due).Select(entry => (RubyValue)entry.Write()));
     }
 
     /// <summary>
@@ -1068,7 +1148,7 @@ internal sealed partial class StoryTopics
 
         int givenUp = _log.Pending.Count(run => _log.GivenUp(run.Entry.Id));
         string oldest = waiting.Count == 0 ? string.Empty : $", the oldest for {(now - _waitingSince.Values.Min()) / SummaryFrames} min";
-        return $"{waiting.Count} replays waiting{oldest}, {givenUp} given up, {Repairs()} repaired";
+        return $"{waiting.Count} replays waiting{oldest}, {givenUp} given up, {Repairs() + _keyItemRepairs} repaired";
     }
 
     /// <summary>

@@ -2,7 +2,10 @@
 #  story_replay_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Checked that the game's snapshot at a battle's start keeps none of the story's writes
+#      Paulinchen  2026-11-13: Checked that a replay that gave a found item has the next quiet moment look at the bag at once
+#                            - Checked that the game's snapshot at a battle's start keeps none of the story's writes
+#                            - Checked that a replay handed back for a key item keeps that item alone, without experience, skills, companions or switches, and asks nothing, and that one for a used-up key item takes it alone
+#                            - Checked that a replay the DLL hands back for a key item the bag lacks gives back that item alone, and tells the DLL the found items it gave
 #                            - Checked that a replay parks the vehicle the event boards the player on where the event leaves it, and boards no one (F82)
 #                            - Checked that a replay of an event the game lacks tells the DLL why it cannot start
 #                            - Checked that the save keeps the story's unanswered writes and a loaded save hands them back
@@ -195,10 +198,12 @@ class Game_Party
   def item_number(id); @items[id]; end
   def in_battle; false; end
 end
-# Stands in for a companion: their id, level, affection and what a present raises it by.
+# Stands in for a companion: their id, level, affection, experience, skills and what a present raises
+# affection by.
 class Game_Actor
-  attr_accessor :love
-  def initialize(id); @id = id; @love = 0; end
+  attr_accessor :love, :exp
+  def initialize(id); @id = id; @love = 0; @exp = 0; end
+  def skills; @skills ||= []; end
   def id; @id; end
   def base_level; 10; end
   def present_loveup(_item_id); 5; end
@@ -745,6 +750,41 @@ check("a choice the record lacks is asked with its labels and the label its canc
 asked[3].call(1)
 check("the receiver's own answer plays on", [$game_self_switches[[215, 23, "A"]], $game_variables[300], $notices.size], [true, 0, 1])
 
+# The bag lost the Silver Key a gift gave (36:30: a choice, then the key, a flower, gold, Luka's
+# experience and a skill, a companion, the player's own switch and the event's A): the DLL hands
+# the gift's run back for the key alone, so the replay answers the choice without asking, gives the
+# key back and keeps nothing else, and tells the DLL the found item it gave, which it counts as
+# given back.
+decide(fake) { |_request| { "do" => "replay", "page" => 1, "only" => [[511, 1]] } }
+page(36, 30, [c(102, ["Take", "Leave"], 0), c(402, 0, "Take"), c(126, 511, 0, 0, 1, indent: 1), c(404), c(126, 700, 0, 0, 1), c(125, 0, 0, 500),
+              c(355, "$game_actors[1].exp += 300; $game_actors[1].skills << 9; add_actor_ex(45)"), c(121, 2046, 2046, 0), c(123, "A", 0)])
+new_game
+$asked = nil
+lacked = MGQ_MpStoryReplay.own_value("bag", 511)
+MGQ_MpStoryReplay.receive(entry.merge("id" => "g1", "site" => ["map", 36, 30, 1], "keys" => [[2, [36, 30, "A"], false]], "inputs" => []))
+MGQ_MpStoryReplay.update
+check("a replay handed back for a key item the bag lacks gives back that item alone and names it to the DLL",
+      [lacked, MGQ_MpStoryReplay.own_value("bag", 511), $game_party.item_number(700), $game_party.gold, done.last["reached"], done.last["found"], $asked],
+      [0, 1, 0, 0, true, [[511, 1]], nil])
+check("and keeps no experience, skill, companion, switch or self switch of the same page",
+      [$game_actors[1].exp, $game_actors[1].skills, $game_party.exist_party_actor_id?(45), $game_switches[2046], $game_self_switches[[36, 30, "A"]]],
+      [0, [], false, false, false])
+looks = 0
+fake.answer("story.replay_due") { |_request| looks += 1; [] }
+MGQ_MpStoryReplay.update
+check("the next quiet moment looks at the bag at once, before the player can sell or store the item", looks, 1)
+
+# A save the old restock gave a used-up key item back to: the replay of the event that used it up
+# (36:31, which also pays gold) takes the item alone.
+decide(fake) { |_request| { "do" => "replay", "page" => 1, "only" => [[511, -1]] } }
+page(36, 31, [c(126, 511, 1, 0, 1), c(125, 0, 0, 500)])
+new_game
+$game_party.gain_item($data_items[511], 1)
+MGQ_MpStoryReplay.receive(entry.merge("id" => "g2", "site" => ["map", 36, 31, 1], "keys" => [], "inputs" => []))
+MGQ_MpStoryReplay.update
+check("a replay that keeps only a used-up key item takes it and nothing else",
+      [$game_party.item_number(511), $game_party.gold, done.last["found"]], [0, 0, [[511, -1]]])
+
 # A choice without cancel hands none, and one with its own cancel branch hands the place after its
 # labels, whose answer it adds last.
 replay = MGQ_MpStoryReplay::Replay.allocate
@@ -797,6 +837,7 @@ fake.answer("story.replay_due") { |request| request["values"].any? { |kind, _key
 MGQ_MpStoryReplay.instance_variable_set(:@due_at, -MGQ_MpStoryReplay::DUE_FRAMES)
 MGQ_MpStoryReplay.update
 check("a run that waits leaves the queue, and is replayed once the DLL names it due", [waited, $game_party.item_number(606)], [[0, []], 1])
+fake.answer("story.replay_due") { |_request| [] }
 
 # A lost raid boss battle's undo holds every run handed to the player, as it puts back what its
 # battle's event set: no run is asked for until it ended.

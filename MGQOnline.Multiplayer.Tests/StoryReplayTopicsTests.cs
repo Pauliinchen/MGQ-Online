@@ -2,7 +2,10 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Covered a run whose replay asks while another waits for the answer being held until it came
+//      Paulinchen  2026-11-13: Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
+//                            - Expected the key items a replay handed back keeps alone with the change it keeps
+//                            - Covered a key item lost from the bag coming back through a replay of the world's run that gave it, and the bag check giving up after three tries
+//                            - Covered a run whose replay asks while another waits for the answer being held until it came
 //                            - Covered a run whose replay cannot start being given up at once
 //                            - Checked that the end of the replay that gives a run up answers one more run given up
 //                            - Checked that the sync summary counts a run given up apart from those that wait
@@ -643,6 +646,91 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
+    /// Asserts that a key item a run of the world's track gave that never arrived in the bag comes
+    /// back through a replay of that run at a quiet look, after a save and load too: the look asks how
+    /// many the bag holds, hands the run back first with that item alone to give back, without a
+    /// notice, and counts it as a repair; a bag that holds the item hands nothing back.
+    /// </summary>
+    [Fact]
+    public void Due_ReplaysTheRunThatGaveAKeyItemThatNeverArrived()
+    {
+        RubyHash entry = WorldGift();
+        Assert.Equal("replay", Take(entry, [])["do"].AsText());
+        Done(entry, true, [new RubyArray { 613, 1 }]);
+        Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value) }, { "place", RubyNil.Value } });
+
+        RubyValue asked = Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray() } });
+        RubyValue lacking = Bag(0);
+        RubyHash repair = Next();
+        RubyHash done = Done(entry, true, [new RubyArray { 613, 1 }]);
+
+        Assert.Equal(new RubyHash { { "needs", new RubyArray { new RubyArray { "bag", 613 } } } }, asked);
+        Assert.Equal(new RubyArray { entry }, lacking);
+        Assert.Equal(("replay", new RubyArray { new RubyArray { 613, 1 } }), (repair["do"].AsText(), repair["only"]));
+        Assert.True(done["notice"].IsNil);
+        Assert.Equal("0 replays waiting, 0 given up, 1 repaired", Call(StoryTopics.SyncTopic, RubyNil.Value).AsText());
+        Assert.Equal(new RubyArray(), Bag(1));
+    }
+
+    /// <summary>
+    /// Asserts that a key item a run of the world's track gave, which a look found in the bag, never
+    /// comes back once the player sold it, after a save and load too: the loss is the player's own.
+    /// </summary>
+    [Fact]
+    public void Due_NeverGivesBackAKeyItemThePlayerSoldAfterItArrived()
+    {
+        RubyHash entry = WorldGift();
+        Take(entry, []);
+        Done(entry, true, [new RubyArray { 613, 1 }]);
+
+        RubyValue arrived = Bag(1);
+        RubyValue sold = Bag(0);
+        Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value) }, { "place", RubyNil.Value } });
+
+        Assert.Equal((new RubyArray(), new RubyArray()), (arrived, sold));
+        Assert.Equal(new RubyArray(), Bag(0));
+    }
+
+    /// <summary>
+    /// Asserts that a key item a run of the player's own used up before the relay placed them on a
+    /// track, which hands that run to no stream, is not given back by the bag check.
+    /// </summary>
+    [Fact]
+    public void Due_NeverGivesBackAKeyItemAnOwnRunUsedUpBeforeTheTrackWasKnown()
+    {
+        RubyHash entry = WorldGift();
+        Take(entry, []);
+        Done(entry, true, [new RubyArray { 613, 1 }]);
+
+        RubyValue unsent = RaidRan([new RubyArray { 613, -1 }], track: null);
+
+        Assert.True(unsent.IsNil);
+        Assert.Equal(new RubyArray(), Bag(0));
+    }
+
+    /// <summary>
+    /// Asserts that the bag check gives a key item up once three replays of the run that gave it did
+    /// not give it back, so a run that cannot give it again is not replayed for good.
+    /// </summary>
+    [Fact]
+    public void Due_GivesUpAKeyItemAfterThreeReplaysGaveNothingBack()
+    {
+        RubyHash entry = WorldGift();
+        Take(entry, []);
+        Done(entry, true, [new RubyArray { 613, 1 }]);
+
+        for (int tries = 0; tries < 3; tries++)
+        {
+            Assert.Equal(new RubyArray { entry }, Bag(0));
+            Assert.Equal("replay", Next()["do"].AsText());
+            Done(entry, false, [], failed: true);
+        }
+
+        Assert.Equal(new RubyArray(), Bag(0));
+        Assert.Equal("0 replays waiting, 0 given up, 0 repaired", Call(StoryTopics.SyncTopic, RubyNil.Value).AsText());
+    }
+
+    /// <summary>
     /// Asserts that a run whose replay cannot start, its list missing from the player's game, is
     /// given up at once, as it read nothing that could wake it: the replay's end answers one more run
     /// given up, the sync summary counts it given up, not waiting, and it is never taken again.
@@ -864,6 +952,45 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
+    /// Makes the entry of a run of the world's track in a Raid World that turned the world's 300 on
+    /// and gave a key item.
+    /// </summary>
+    /// <returns>The entry.</returns>
+    private static RubyHash WorldGift() => new()
+    {
+        { "id", "w5" }, { "site", Page(1, 8, 1) }, { "stream", "raid:w1:world" }, { "scope", "world" }, { "opener", "Ana" },
+        { "keys", new RubyArray { Row(Switch(300), false) } }, { "place", new RubyArray { 5, 0, 0, 0 } }, { "start", new RubyArray() }, { "inputs", new RubyArray() },
+        { "derived", false }, { "found", true },
+    };
+
+    /// <summary>
+    /// Takes the run due now of the save's log, without values.
+    /// </summary>
+    /// <returns>The answer.</returns>
+    private RubyHash Next() => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } }).AsHash();
+
+    /// <summary>
+    /// Ends a replay, its holdings left out.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="reached">Whether it reached its step and kept what it did.</param>
+    /// <param name="found">The found items it gave or used up: [[item, change], ...].</param>
+    /// <param name="failed">Whether it failed.</param>
+    /// <returns>The answer.</returns>
+    private RubyHash Done(RubyHash entry, bool reached, RubyArray found, bool failed = false) => Call(StoryTopics.ReplayDoneTopic, new RubyHash
+    {
+        { "entry", entry }, { "reached", reached }, { "failed", failed }, { "before", new RubyArray() }, { "reads", new RubyArray() },
+        { "had", new RubyArray() }, { "has", new RubyArray() }, { "found", found },
+    }).AsHash();
+
+    /// <summary>
+    /// Has a quiet moment look at the runs that wait with how many of the key item 613 the bag holds.
+    /// </summary>
+    /// <param name="count">How many it holds.</param>
+    /// <returns>The entries handed back.</returns>
+    private RubyValue Bag(int count) => Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { new RubyArray { "bag", 613, count } } } });
+
+    /// <summary>
     /// Makes the entry of a run another member's game made of the chest.
     /// </summary>
     /// <returns>The entry.</returns>
@@ -895,11 +1022,11 @@ public sealed class StoryReplayTopicsTests
     /// </summary>
     /// <param name="found">The found items it gave: [[item, change], ...].</param>
     /// <param name="changed">The keys it changed, see <see cref="Change"/>.</param>
-    /// <param name="track">The track the player plays.</param>
+    /// <param name="track">The track the player plays, <see langword="null"/> before the relay placed them.</param>
     /// <returns>The answer.</returns>
-    private RubyValue RaidRan(RubyArray found, RubyArray? changed = null, string track = "t2") => Call(StoryTopics.ReplayRanTopic, new RubyHash
+    private RubyValue RaidRan(RubyArray found, RubyArray? changed = null, string? track = "t2") => Call(StoryTopics.ReplayRanTopic, new RubyHash
     {
-        { "site", Page(1, 9, 1) }, { "party", false }, { "stream", track }, { "party_stream", RubyNil.Value }, { "owner", false }, { "changed", changed ?? [] },
+        { "site", Page(1, 9, 1) }, { "party", false }, { "stream", track is null ? RubyNil.Value : track }, { "party_stream", RubyNil.Value }, { "owner", false }, { "changed", changed ?? [] },
         { "found", found }, { "start", new RubyArray() }, { "place", new RubyArray { 5, 0, 0, 0 } }, { "inputs", new RubyArray() }, { "opener", "Ana" },
     });
 

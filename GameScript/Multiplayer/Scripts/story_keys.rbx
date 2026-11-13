@@ -4,7 +4,8 @@
 #  Changelog:
 #      Paulinchen  2026-11-18: Sent each write at its own value, as a frozen fight holds nothing of the shared story
 #                            - Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
-#      Paulinchen  2026-11-13: Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
+#      Paulinchen  2026-11-13: Had the next quiet moment look at the bag once a run gave or used up a found item
+#                            - Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
 #                            - Dropped a lost battle's run's writes only where the defeat's undo puts its raid boss fight back to be fought again
 #                            - Held a Raid World run's writes in the DLL until the run ends, a battle's with the run of the map's event
 #                            - Dropped the writes of a run a lost battle cut off but the whole world's, unless the game's retry puts the event back
@@ -1405,6 +1406,7 @@ module MGQ_MpStoryKeys
       MGQ_MpCoopStory.keep_own(kind, key, value_of(kind, key)) if defined?(MGQ_MpCoopStory) && MGQ_MpCoopStory.guest?
     end
     answer = MGQ_Multiplayer::Bridge.call(RAN_TOPIC, request)
+    MGQ_MpStoryReplay.look_soon if request["found"] && defined?(MGQ_MpStoryReplay)
     return @unsent << [MGQ_Multiplayer::Bridge.frame_number, request] if answer.is_a?(Hash) && answer["unknown"]
 
     log("the run of #{run.site} changed #{request['changed'].size} shared keys#{request['found'] ? " and #{request['found'].size} found items" : ''}#{answer.is_a?(Hash) ? ", its entry #{answer['id']} goes to #{answer['stream']}" : ''}")

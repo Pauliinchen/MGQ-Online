@@ -2,6 +2,7 @@
 //  StoryPlain.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Named how many of a key item the bag holds, which the bag check reads
 //      Paulinchen  2026-11-12: Dropped the read of an item the player holds
 //                            - Dropped the read of everything the player holds
 //      Paulinchen  2026-11-11: Left a whole track's keys and held keys out of a take, which the DLL lays itself
@@ -68,6 +69,11 @@ public static class StoryPlain
     /// The kind of a companion a replay reads.
     /// </summary>
     public const string ActorKind = "actor";
+
+    /// <summary>
+    /// The kind of how many of an item the bag holds, which the bag check of key items reads.
+    /// </summary>
+    public const string BagKind = "bag";
 
     /// <summary>
     /// How a switch or self switch that is on is written.
@@ -468,17 +474,27 @@ public static class StoryPlain
         TryParsePlace(text, out string site, out int code, out long number) && SiteOf(site) is RubyArray list ? new RubyArray { list, code, number } : RubyNil.Value;
 
     /// <summary>
+    /// Names how many of an item the bag holds as the save's log names a thing.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <returns>Such as "bag613".</returns>
+    public static string BagOf(int item) => string.Create(CultureInfo.InvariantCulture, $"{BagKind}{item}");
+
+    /// <summary>
     /// Writes a thing a replay reads of the player's own as the scripts name it.
     /// </summary>
-    /// <param name="name">The thing as the save's log names it: a key's name or <c>actor&lt;id&gt;</c>.</param>
+    /// <param name="name">The thing as the save's log names it: a key's name, <c>actor&lt;id&gt;</c> or <c>bag&lt;id&gt;</c>.</param>
     /// <returns><c>[kind, key]</c>, see <see cref="StoryPlain"/>.</returns>
     /// <exception cref="RubyValueException">The name is no such thing.</exception>
     public static RubyArray ThingOf(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (name.StartsWith(ActorKind, StringComparison.Ordinal) && int.TryParse(name.AsSpan(ActorKind.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int id))
+        foreach (string kind in (string[])[ActorKind, BagKind])
         {
-            return [ActorKind, id];
+            if (name.StartsWith(kind, StringComparison.Ordinal) && int.TryParse(name.AsSpan(kind.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int id))
+            {
+                return [kind, id];
+            }
         }
 
         return StoryKey.TryParse(name, out StoryKey key) ? Plain(key) : throw new RubyValueException($"{name} is nothing a replay reads.");
@@ -490,7 +506,7 @@ public static class StoryPlain
     /// </summary>
     /// <param name="rows"><c>[[kind, key, value], ...]</c>, nil for none.</param>
     /// <returns>Each thing's value by its name: a key's as the tracks write it, a companion's
-    /// <see cref="OnText"/> or <see cref="OffText"/>.</returns>
+    /// <see cref="OnText"/> or <see cref="OffText"/>, a bag's count of an item as a whole number.</returns>
     /// <exception cref="RubyValueException">A row is no such thing.</exception>
     public static Dictionary<string, string> ThingTextsOf(RubyValue rows)
     {
@@ -503,6 +519,9 @@ public static class StoryPlain
             {
                 case RubyString kind when kind.AsText() == ActorKind:
                     texts[string.Create(CultureInfo.InvariantCulture, $"{ActorKind}{fields[1].AsInt()}")] = fields[2] is RubyBool { Flag: true } ? OnText : OffText;
+                    break;
+                case RubyString kind when kind.AsText() == BagKind:
+                    texts[BagOf(fields[1].AsInt())] = fields[2].AsLong().ToString(CultureInfo.InvariantCulture);
                     break;
                 default:
                     StoryKey key = KeyOf(fields[0], fields[1]);

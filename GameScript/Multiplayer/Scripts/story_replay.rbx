@@ -2,7 +2,10 @@
 #  story_replay.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
+#      Paulinchen  2026-11-13: Looked at the bag at the next quiet moment once a run or replay gave or used up a found item
+#                            - Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
+#                            - Kept of a replay handed back for key items those items alone, without its experience, companions, skills, gold or key writes, and never asked the player in it
+#                            - Replayed a run the DLL hands back for key items the bag lacks giving back only those, told the DLL the found items a replay gave, and read how many of a key item the bag holds
 #                            - Parked the vehicle an event boards the player on where the event leaves it, without the boarding, and kept the airship's music it sets
 #                            - Told the DLL why a replay could not start, which gives its run up at once
 #                            - Kept the story's writes the relay has not answered in the save and handed a loaded save's to the DLL
@@ -261,7 +264,8 @@ module MGQ_MpStoryReplay
   #   called with the replay and a block that keeps what it did, to measure what changed; :holdings,
   #   a block that reads what the receiver holds, which each run of the replay notes at its start
   #   (Replay#had); :recorded, the opener's whole record when "inputs" lacks the answers asked of the
-  #   receiver.
+  #   receiver; :only, [[item id, 1 or -1], ...] the key items a replay keeps alone, see
+  #   Replay#keep_only_items.
   # @return [Replay, nil] The replay: done, asking or failed; nil for a site the game does not have.
   def self.play(entry, options = {})
     return refuse("a replay asked for #{entry['site']} while #{@current.site} runs") if @current
@@ -468,7 +472,7 @@ module MGQ_MpStoryReplay
   def self.take(answer)
     return unless answer.is_a?(Hash) && (entry = answer["entry"])
 
-    start(answer["inputs"] ? entry.merge("inputs" => answer["inputs"]) : entry, answer["page"], answer["recorded"]) if answer["do"] == "replay"
+    start(answer["inputs"] ? entry.merge("inputs" => answer["inputs"]) : entry, answer["page"], answer["recorded"], answer["only"]) if answer["do"] == "replay"
     gain(entry, answer["items"]) if answer["do"] == "gain"
   end
 
@@ -535,11 +539,13 @@ module MGQ_MpStoryReplay
   # @param page [Integer, nil] The page, from 1; nil for a common event.
   # @param recorded [Array<Array>, nil] The opener's whole record, before the DLL left out the
   #   choices asked of the player; nil when the entry holds it.
-  def self.start(entry, page, recorded = nil)
+  # @param only [Array<Array>, nil] The key items the replay keeps alone, each [item id, 1 to give or
+  #   -1 to take], nil for a replay that keeps what it did.
+  def self.start(entry, page, recorded = nil, only = nil)
     state = { :entry => entry }
     @refused = nil
     replay = play(entry, :view => view_test, :own_write => own_write, :page => page, :recorded => recorded, :holdings => lambda { holdings },
-                         :around_commit => lambda { |kept, keep| committing(state, kept, keep) })
+                         :only => only, :around_commit => lambda { |kept, keep| committing(state, kept, keep) })
     unless replay
       log("entry #{entry['id']} of #{entry['site']} could not be replayed")
       return done("entry" => entry, "reached" => false, "unplayable" => @refused.to_s, "before" => [], "reads" => [], "had" => [], "has" => [])
@@ -575,8 +581,10 @@ module MGQ_MpStoryReplay
     replay = state[:replay]
     reads = replay.reads.map { |(kind, key), value| [kind, key, value] }
     reads.concat(replay.actors_read.map { |id| ["actor", id, own_value("actor", id)] })
+    found = replay.found
     answer = done("entry" => state[:entry], "reached" => replay.committed?, "failed" => replay.state == :failed,
-                   "before" => state[:before] || [], "reads" => reads, "had" => state[:had] || [], "has" => state[:has] || [])
+                   "before" => state[:before] || [], "reads" => reads, "had" => state[:had] || [], "has" => state[:has] || [], "found" => found)
+    look_soon unless found.empty?
     notice(answer, state[:had])
   end
 
@@ -644,6 +652,13 @@ module MGQ_MpStoryReplay
     log("#{answer.size} waiting runs are due again") if answer.is_a?(Array) && !answer.empty?
   end
 
+  # Has the next quiet moment ask at once, once a run or replay gave or used up a found item: the
+  # bag check takes a gift its look finds in the bag as arrived, so the look must come before the
+  # player can sell, use or store the item.
+  def self.look_soon
+    @due_at = -DUE_FRAMES
+  end
+
   # Tells whether a key is read at the run's start value in a replay, by who keeps it; nil while the
   # DLL named no scopes, so the replay reads the open world's kept keys.
   #
@@ -671,14 +686,16 @@ module MGQ_MpStoryReplay
   end
 
   # Reads one of the player's own things as the DLL names it (StoryPlain in the DLL): a key's value,
-  # or whether the player has a companion in the party ("actor").
+  # whether the player has a companion in the party ("actor"), or how many of an item the bag holds
+  # ("bag").
   #
-  # @param kind [Integer, String] The key's kind, or "actor".
+  # @param kind [Integer, String] The key's kind, "actor" or "bag".
   # @param key [Integer, Array] The key or id.
   # @return [Object] Its value.
   def self.own_value(kind, key)
     case kind
     when "actor" then $game_party.members.any? { |actor| actor.id == key.to_i }
+    when "bag" then (item = $data_items[key.to_i]) ? $game_party.item_number(item) : 0
     else MGQ_MpStoryKeys.plain_of(kind, MGQ_MpStoryKeys.value_of(kind, key))
     end
   end
@@ -1629,6 +1646,7 @@ module MGQ_MpStoryReplay
       @own_write = options[:own_write]
       @around_commit = options[:around_commit]
       @holdings = options[:holdings]
+      @only = options[:only] ? Hash[options[:only].map { |id, sign| [id.to_i, sign.to_i] }] : nil
       @drawn = []
       @answers = Record.new([])
       @held = []
@@ -1862,10 +1880,36 @@ module MGQ_MpStoryReplay
     # @param amount [Integer] The change, below 0 for a loss.
     # @return [Integer] The change to make.
     def kept_change(what, amount)
+      return amount if @applying
+      return only_change(what, amount) if @only
+
       gained = @gained[what].to_i
       change = amount >= 0 || used_up?(what) ? amount : -[-amount, gained].min
       @gained[what] = gained + change
       change
+    end
+
+    # Tells how much of a change a replay that keeps only some key items makes while it runs: the
+    # first change of one of those items the way it is kept (a gain or a loss), and nothing else.
+    #
+    # @param what [Object] What changes: :gold, or the item.
+    # @param amount [Integer] The change, below 0 for a loss.
+    # @return [Integer] The change to make.
+    def only_change(what, amount)
+      sign = defined?(RPG::Item) && what.is_a?(RPG::Item) ? @only[what.id] : nil
+      change = sign && amount * sign > 0 && @gained[what].to_i == 0 ? amount : 0
+      @gained[what] = @gained[what].to_i + change
+      change
+    end
+
+    # Lists the found items the replay's last run gave or used up (MGQ_MpStoryKeys.found_item?), those
+    # keep_only_items kept for a replay that keeps only some, which the DLL keeps for the bag check.
+    #
+    # @return [Array<Array>] Each [item id, change].
+    def found
+      return [] unless defined?(MGQ_MpStoryKeys)
+
+      @gained.select { |what, change| change != 0 && MGQ_MpStoryKeys.found_item?(what) }.map { |item, change| [item.id, change] }
     end
 
     # Reports whether a loss of what the receiver holds uses it up for every player: a found item
@@ -2025,10 +2069,12 @@ module MGQ_MpStoryReplay
 
     # Reports whether the replay finished and wrote one of its step's keys, finished a run that names
     # none, or finished after the receiver answered a question other than the opener, whose own way
-    # it is done with.
+    # it is done with; a replay that keeps only some key items, whether it finished and changed one.
     #
     # @return [Boolean] Whether it did.
     def reached?
+      return @state == :done && @gained.values.any? { |change| change != 0 } if @only
+
       @state == :done && (@keys.empty? || @own_way || @writes.any? { |kind, key, _value, _viewed| step_key?(kind, key) })
     end
 
@@ -2046,10 +2092,37 @@ module MGQ_MpStoryReplay
     # Takes the companions held back out of the party and applies the own keys' changes to the
     # receiver's objects.
     def keep_changes
+      return keep_only_items if @only
+
       take_back_held
       @keeping = true
       @journal.each { |change| keep_change(*change) }
       $game_map.need_refresh = true unless @writes.empty?
+    end
+
+    # Keeps of a replay that keeps only some key items those items alone: the receiver's holdings go
+    # back as the run began, so no experience, companion, skill, gold or other item stays, and none
+    # of its key writes is kept; then each item comes or goes as the run moved it, a gain only while
+    # the bag lacks the item and a loss only while it holds it, so a replay that came meanwhile
+    # counts. The changes made are what found tells the DLL.
+    def keep_only_items
+      @keeping = true
+      moved = @gained.select { |_item, change| change != 0 }
+      @snapshot.restore
+      @medals.clear
+      @gained = {}
+      @applying = true
+      moved.each do |item, change|
+        held = $game_party.item_number(item)
+        made = change > 0 ? (held > 0 ? 0 : change) : -[held, -change].min
+        next if made == 0
+
+        $game_party.gain_item(item, made)
+        @gained[item] = made
+      end
+      $game_map.need_refresh = true unless @gained.empty?
+    ensure
+      @applying = false
     end
 
     # Takes the companions held back (hold_back) out of the party, and puts back in their places the
@@ -2214,6 +2287,7 @@ module MGQ_MpStoryReplay
       if value.nil?
         value = kind == "choice" ? answered(at) : drawn(at, kind, window_start(at, kind, message))
       end
+      value = first_choice(at, message) if value.nil? && @only
       return ask(at, message, lines) if value.nil?
 
       apply(kind, message, value)
@@ -2234,6 +2308,22 @@ module MGQ_MpStoryReplay
         value = [[$game_variables[message.num_input_variable_id].to_i, 0].max, 10**message.num_input_digits_max - 1].min
       end
       MGQ_MpStoryReplay.log("the replay of #{@site} answers the #{kind} at #{at} with #{value}, as the game's window starts: the record holds none")
+      value
+    end
+
+    # Answers a choice the record lacks in a replay that keeps only some key items, which plays
+    # silently and never asks the player: the opener's answer where their whole record holds one,
+    # else the first. A path that misses the item fails the replay, which the DLL counts.
+    #
+    # @param at [String] The choice.
+    # @param message [Game_Message] The message.
+    # @return [Object] The answer.
+    def first_choice(at, message)
+      value = @opener.take(at, "choice")
+      return value unless value.nil?
+
+      value = choices_of(message)[1].first
+      MGQ_MpStoryReplay.log("the replay of #{@site} answers the choice at #{at} with #{value}, its first: it plays silently")
       value
     end
 

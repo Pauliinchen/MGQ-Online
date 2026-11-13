@@ -2,7 +2,9 @@
 //  RunLog.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Gave up at once a run whose replay cannot start
+//      Paulinchen  2026-11-13: Forgot a key item once a look found it in the bag, and one a run of the player's own used up though handed to no stream, so the bag check never gives back a loss of the player's own
+//                            - Kept which run gave each key item the bag should hold, and handed it back for a replay when the bag lacks it, up to three times
+//                            - Gave up at once a run whose replay cannot start
 //                            - Named the sites of the runs of a Raid World's tracks given up
 //                            - Picked the one run due now past those a replay plays or that cannot be decided yet, and kept a run until its replay ended
 //      Paulinchen  2026-11-12: Tried a waiting run of an older save that read an item the player held once more
@@ -102,6 +104,24 @@ public sealed record RunStep(ReplaySite Site, IReadOnlyDictionary<StoryKey, stri
 }
 
 /// <summary>
+/// A key item a run of a Raid World's tracks gave the player, which no later run used up and no
+/// look at the bag found there yet, so the bag should hold it.
+/// </summary>
+/// <param name="Item">The item.</param>
+/// <param name="Entry">The entry of the run that gave it last.</param>
+/// <param name="Tries">How many replays of the run were handed back to give it back since it last gave it.</param>
+public sealed record KeyItemGift(int Item, ReplayEntry Entry, int Tries);
+
+/// <summary>
+/// How a replay handed back to give a key item back ended for that item.
+/// </summary>
+/// <param name="Item">The item.</param>
+/// <param name="GaveBack">Whether the replay gave it back.</param>
+/// <param name="GivenUp">Whether the run is given up for it, as its last try failed.</param>
+/// <param name="Tries">How many replays were handed back for it.</param>
+public sealed record KeyItemRepair(int Item, bool GaveBack, bool GivenUp, int Tries);
+
+/// <summary>
 /// What a run that waits to be taken but cannot be decided yet waits for, outside the save.
 /// </summary>
 public enum RunHold
@@ -193,6 +213,17 @@ public sealed class RunLog
     private readonly Dictionary<string, RunHold> _held = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// The key items the bag should hold, by item, see <see cref="KeyItemGift"/>.
+    /// </summary>
+    private readonly SortedDictionary<int, KeyItemGift> _gifts = [];
+
+    /// <summary>
+    /// The runs handed back to give key items back, by entry id, with those items; not saved, so a
+    /// save made meanwhile takes the run as done and the next bag check hands it back again.
+    /// </summary>
+    private readonly Dictionary<string, int[]> _repairs = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Initializes a log.
     /// </summary>
     /// <param name="start">The save's start place, see <see cref="StartPlace"/>.</param>
@@ -224,6 +255,11 @@ public sealed class RunLog
     /// track hands this save its entries from.
     /// </summary>
     public IReadOnlyDictionary<string, long> Cursors => _cursors;
+
+    /// <summary>
+    /// Gets the key items the bag should hold, see <see cref="KeyItemGift"/>.
+    /// </summary>
+    public IEnumerable<KeyItemGift> KeyItemGifts => _gifts.Values;
 
     /// <summary>
     /// Begins the empty log of a save at its first load.
@@ -496,6 +532,115 @@ public sealed class RunLog
     }
 
     /// <summary>
+    /// Notes the key items a run of a Raid World's tracks gave or used up, the player's own or a
+    /// replay: one it gave the bag should hold from now on, one it used up no more.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="changes">Each key item with how many the run gave, below 0 for used up.</param>
+    public void KeyItems(ReplayEntry entry, IEnumerable<KeyValuePair<int, int>> changes)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(changes);
+        foreach ((int item, int change) in changes)
+        {
+            if (change > 0)
+            {
+                _gifts[item] = new KeyItemGift(item, entry, 0);
+            }
+            else if (change < 0)
+            {
+                _gifts.Remove(item);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Notes key items a run of the player's own used up, also one handed to no stream: the bag
+    /// should hold them no more.
+    /// </summary>
+    /// <param name="items">The items.</param>
+    public void UsedUp(IEnumerable<int> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        foreach (int item in items)
+        {
+            _gifts.Remove(item);
+        }
+    }
+
+    /// <summary>
+    /// Forgets each key item the bag holds, and hands back for a replay, first in the queue, each run
+    /// that gave key items the bag lacks, once for all of them, and counts the try; a run tried
+    /// <see cref="FailuresAllowed"/> times for an item, one that waits and one handed back already
+    /// are left out.
+    /// </summary>
+    /// <remarks>
+    /// Once a look found the item in the bag, the gift arrived, so any later loss is the player's own,
+    /// such as a sale, a use, a present or the storehouse, which no run notes and a replay must not undo.
+    /// </remarks>
+    /// <param name="held">Reads how many of a key item the bag holds, <see langword="null"/> while unknown.</param>
+    /// <returns>Each run's entry with the key items it is handed back for, their tries counted.</returns>
+    public IReadOnlyList<(ReplayEntry Entry, IReadOnlyList<KeyItemGift> Items)> RepairKeyItems(Func<int, long?> held)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        foreach (KeyItemGift arrived in _gifts.Values.Where(gift => !_repairs.ContainsKey(gift.Entry.Id) && held(gift.Item) > 0).ToList())
+        {
+            _gifts.Remove(arrived.Item);
+        }
+
+        var repairs = new List<(ReplayEntry, IReadOnlyList<KeyItemGift>)>();
+        List<IGrouping<string, KeyItemGift>> lacking = [.. _gifts.Values
+            .Where(gift => gift.Tries < FailuresAllowed && !Waits(gift.Entry.Id) && !_repairs.ContainsKey(gift.Entry.Id) && held(gift.Item) == 0)
+            .GroupBy(gift => gift.Entry.Id)];
+        foreach (IGrouping<string, KeyItemGift> run in lacking)
+        {
+            KeyItemGift[] tried = [.. run.Select(gift => gift with { Tries = gift.Tries + 1 })];
+            Array.ForEach(tried, gift => _gifts[gift.Item] = gift);
+            ReplayEntry entry = tried[0].Entry;
+            _repairs[entry.Id] = [.. tried.Select(gift => gift.Item)];
+            _queued.RemoveAll(queued => queued.Id == entry.Id);
+            _queued.Insert(0, entry);
+            repairs.Add((entry, tried));
+        }
+
+        return repairs;
+    }
+
+    /// <summary>
+    /// Names the key items a run is handed back to give back, see <see cref="RepairKeyItems"/>.
+    /// </summary>
+    /// <param name="id">The run's entry id.</param>
+    /// <returns>The items, <see langword="null"/> for a run not handed back so.</returns>
+    public IReadOnlyList<int>? RepairOf(string id) => _repairs.GetValueOrDefault(id);
+
+    /// <summary>
+    /// Ends the replay of a run handed back to give key items back: notes the key items it gave or
+    /// used up, see <see cref="KeyItems"/>, and tells for each item it was handed back for whether it
+    /// came back, else whether the run is given up for it.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="changes">Each key item with how many the replay gave; none for a replay that kept nothing.</param>
+    /// <returns>How it ended for each item; none for a run not handed back so.</returns>
+    public IReadOnlyList<KeyItemRepair> EndRepair(ReplayEntry entry, IReadOnlyCollection<KeyValuePair<int, int>> changes)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(changes);
+        if (!_repairs.Remove(entry.Id, out int[]? items))
+        {
+            return [];
+        }
+
+        HashSet<int> gaveBack = [.. changes.Where(change => change.Value > 0).Select(change => change.Key)];
+        KeyItemRepair[] ends = [.. items.Select(item =>
+        {
+            int tries = _gifts.TryGetValue(item, out KeyItemGift? gift) ? gift.Tries : FailuresAllowed;
+            return new KeyItemRepair(item, gaveBack.Contains(item), !gaveBack.Contains(item) && tries >= FailuresAllowed, tries);
+        })];
+        KeyItems(entry, changes);
+        return ends;
+    }
+
+    /// <summary>
     /// Takes a reset in a run of the save: it ends each step and drops each waiting run whose keys it
     /// moves back, and a story marker it moves back lowers the start place.
     /// </summary>
@@ -504,6 +649,11 @@ public sealed class RunLog
     {
         ArgumentNullException.ThrowIfNull(reset);
         _steps.RemoveAll(step => step.Before.Any(key => reset.MovesBack(key.Key, key.Value)));
+        foreach (KeyItemGift undone in _gifts.Values.Where(gift => gift.Entry.Keys.Any(key => reset.MovesBack(key.Key, key.Value))).ToList())
+        {
+            _gifts.Remove(undone.Item);
+        }
+
         foreach (PendingRun dropped in _pending.FindAll(run => run.Entry.Keys.Any(key => reset.MovesBack(key.Key, key.Value))))
         {
             _pending.Remove(dropped);
@@ -539,7 +689,7 @@ public sealed class RunLog
     /// <summary>
     /// Writes the log as the save keeps it.
     /// </summary>
-    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count})}.</returns>
+    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...])}.</returns>
     public RubyHash Write() => new()
     {
         { "version", Version },
@@ -549,11 +699,12 @@ public sealed class RunLog
         { "queued", new RubyArray(_queued.Select(entry => (RubyValue)entry.Write())) },
         { "cursors", CursorsHash() },
         { "failures", NumbersHash(_failures.ToDictionary(pair => pair.Key, pair => (long)pair.Value, StringComparer.Ordinal)) },
+        { "key_items", new RubyArray(_gifts.Values.Select(gift => (RubyValue)new RubyArray { gift.Item, gift.Entry.Write(), gift.Tries })) },
     };
 
     /// <summary>
     /// Reads a log as the save keeps it, see <see cref="Write"/>; a step a save kept without track
-    /// numbers reads with none, a log kept without counts of failed replays with none, and a run that
+    /// numbers reads with none, a log kept without counts of failed replays or key items with none, and a run that
     /// waited on everything the player held or on an item they held waits to be taken once more.
     /// </summary>
     /// <param name="value">The log.</param>
@@ -606,6 +757,15 @@ public sealed class RunLog
             foreach ((string id, long count) in NumbersOf(saved["failures"]))
             {
                 log._failures[id] = (int)count;
+            }
+        }
+
+        if (!saved["key_items"].IsNil)
+        {
+            foreach (RubyValue gift in saved["key_items"].AsArray())
+            {
+                RubyArray fields = gift.AsArray();
+                log._gifts[fields[0].AsInt()] = new KeyItemGift(fields[0].AsInt(), ReplayEntry.Read(fields[1]), fields[2].AsInt());
             }
         }
 
