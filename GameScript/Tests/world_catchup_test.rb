@@ -2,6 +2,7 @@
 #  world_catchup_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Checked that the catch-up gives an enchanted armor at the rarity its event gives it at
 #      Paulinchen  2026-11-13: Checked that a quiet look asks the DLL again once a replay gave a run up
 #                            - Dropped the replay's waiting runs from its stand-in
 #                            - Stood in for the replay's quiet moment by the map's quiet
@@ -543,6 +544,19 @@ check("nothing the relay hands is written and the DLL is asked nothing while a l
 $holding = false
 frames(40)
 check("but once it ended", [$game_variables[1001], answers.asked("catchup.check").size > seen], [30, true])
+
+# An enchanted armor, which the game makes at the rarity variable 150 holds, as the event that gives
+# it sets it (the Chaos Pillar of ce:148 at 18000; at 0 the game finds no enchantments and fails):
+# the catch-up gives it at that rarity and puts the variable back.
+module NWConst; module Var; ENCHANT_RARELITY_ID = 150; end; end unless defined?(NWConst::Var::ENCHANT_RARELITY_ID)
+$data_armors[9] = Struct.new(:id, :name) { def need_enchant?; true; end }.new(9, "Chaos Pillar")
+$game_variables[150] = 0
+made = []
+$game_party.define_singleton_method(:gain_item) { |item, amount| made << [item.id, amount, $game_variables[150]] }
+answers.queue("catchup.check", "actions" => [["give", "a", 9, 1, "g:ce:148:a9", true, 18000]])
+catchup.level_up
+frames(40)
+check("an enchanted armor is given at the rarity its event gives it at, and the variable is put back", [made, $game_variables[150]], [[[9, 1, 18000]], 0])
 
 # Classic worlds have no catch-up.
 $raid = false

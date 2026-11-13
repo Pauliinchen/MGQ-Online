@@ -6,6 +6,7 @@
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
 //      Paulinchen  2026-11-14: Told the catch-up whether the save was seen holding a key item by the gift of a step, and took the gift steps its look found in the bag
+//                            - Handed the catch-up the rarity of each weapon and armor an event gives
 //                            - Told the catch-up the key items the save was seen holding, and took those its look found in the bag
 //      Paulinchen  2026-11-13: Kept the story values a watched teller's scene lays over the player's as a view, put back once the telling ended unless the world took them
 //                            - Told the catch-up the key items whose silent history run the player's replay gave up
@@ -226,8 +227,8 @@ internal sealed partial class StoryTopics : IStoryTrackHost
 
     /// <summary>
     /// Gets the catch-up's tables the story mapping came with, with the items an event of the game
-    /// takes away and those unlocking a job or race from the events database; <see langword="null"/>
-    /// before the mapping came.
+    /// takes away, those unlocking a job or race and the rarity of each weapon and armor an event
+    /// gives from the events database; <see langword="null"/> before the mapping came.
     /// </summary>
     internal CatchupTables? Catchup
     {
@@ -238,10 +239,11 @@ internal sealed partial class StoryTopics : IStoryTrackHost
                 return null;
             }
 
-            if ((tables.TakenItems.Count == 0 || tables.UnlockItems.Count == 0) && Events().Store is { IsUsable: true } store)
+            if ((tables.TakenItems.Count == 0 || tables.UnlockItems.Count == 0 || !tables.RaritiesNoted) && Events().Store is { IsUsable: true } store)
             {
                 tables.NoteItemsTaken(store.ItemsTaken());
                 tables.NoteUnlockItems(store.UnlockItems());
+                tables.NoteRarities(store.GiftValues(CatchupTables.RarityVariable));
             }
 
             return tables;

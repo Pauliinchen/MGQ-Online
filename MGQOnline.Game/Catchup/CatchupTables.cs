@@ -2,7 +2,8 @@
 //  CatchupTables.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-14: Kept which keys a Raid World's story carries, from the story mapping
+//      Paulinchen  2026-11-14: Kept the rarity each weapon and armor an event gives is made with, from the events database
+//                            - Kept which keys a Raid World's story carries, from the story mapping
 //      Paulinchen  2026-11-11: Kept the items unlocking a job or race, as the events database lists them
 //      Paulinchen  2026-11-05: Dropped the counts of prizes, which the story replay hands over after the log
 //                            - Kept the items an event of the game takes away, which the reward repair never gives back
@@ -39,6 +40,12 @@ public sealed class CatchupTables
     /// The tables while no mapping came, every one empty.
     /// </summary>
     public static readonly CatchupTables Empty = new();
+
+    /// <summary>
+    /// The game's variable an enchanted weapon or armor takes its rarity from as the game makes it
+    /// (NWConst::Var::ENCHANT_RARELITY_ID).
+    /// </summary>
+    public const int RarityVariable = 150;
 
     /// <summary>
     /// The names the relay's rows give a side.
@@ -123,6 +130,17 @@ public sealed class CatchupTables
     /// (<see cref="NoteUnlockItems"/>).
     /// </summary>
     public IReadOnlySet<long> UnlockItems { get; private set; } = new HashSet<long>();
+
+    /// <summary>
+    /// Gets the rarity each weapon and armor an event gives is made with, by "w" or "a" and its id,
+    /// from the events database (<see cref="NoteRarities"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, long> Rarities { get; private set; } = new Dictionary<string, long>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets a value indicating whether the rarities were noted.
+    /// </summary>
+    public bool RaritiesNoted { get; private set; }
 
     /// <summary>
     /// Gets the least a variable holds once a companion is in the roster.
@@ -242,6 +260,20 @@ public sealed class CatchupTables
         if (UnlockItems.Count == 0)
         {
             UnlockItems = new HashSet<long>(items.Select(id => (long)id));
+        }
+    }
+
+    /// <summary>
+    /// Keeps the rarity each weapon and armor an event gives is made with, as the events database
+    /// lists them, once.
+    /// </summary>
+    /// <param name="rarities">The rarities, see <see cref="Rarities"/>.</param>
+    public void NoteRarities(IReadOnlyDictionary<string, long> rarities)
+    {
+        if (!RaritiesNoted)
+        {
+            Rarities = rarities;
+            RaritiesNoted = true;
         }
     }
 

@@ -2,6 +2,7 @@
 #  world_catchup.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Gave an enchanted weapon or armor at the rarity its event gives it at
 #      Paulinchen  2026-11-13: Left a vehicle only the world's log gave where its replay parked it, off the map too
 #                            - Looked at the player's story only at the quiet moment the replay waits for too
 #                            - Looked again once a replay gave a run up, whose rewards and joins the look gives
@@ -757,7 +758,7 @@ module MGQ_MpWorldCatchup
   # @return [String, nil] What it gave, as shown, for the next tell of gifts.
   def self.act(action)
     case action[0]
-    when "give" then return give_row(action[1], action[2], action[3], action[4], action[5])
+    when "give" then return give_row(action[1], action[2], action[3], action[4], action[5], action[6])
     when "learn" then return learn(action[1], action[2])
     when "teach" then return teach(action[1], action[2])
     when "class" then return give_class(action[1], action[2], action[3])
@@ -784,9 +785,10 @@ module MGQ_MpWorldCatchup
   # @param amount [Integer] How many, below 0 to take.
   # @param key [String] The row, for the log.
   # @param gift [Boolean] Whether it counts among the gifts the next tell lists.
+  # @param rarity [Integer, nil] The rarity its event makes a weapon or armor at, nil for none.
   # @return [String, nil] What was given, as shown.
-  def self.give_row(kind, id, amount, key, gift)
-    given = give(kind == "skill" ? :skill : kind, id, amount, key)
+  def self.give_row(kind, id, amount, key, gift, rarity = nil)
+    given = give(kind == "skill" ? :skill : kind, id, amount, key, rarity)
     gift ? given : nil
   end
 
@@ -1008,8 +1010,9 @@ module MGQ_MpWorldCatchup
   # @param id [Integer] The skill or item.
   # @param amount [Integer] How many, below 0 to take.
   # @param key [String] The row, for the log.
+  # @param rarity [Integer, nil] The rarity its event makes a weapon or armor at, nil for none.
   # @return [String, nil] What was given, as shown, nil for nothing.
-  def self.give(kind, id, amount, key)
+  def self.give(kind, id, amount, key, rarity = nil)
     if kind == :skill
       name = MGQ_MpStoryState.learn(id)
       return name.is_a?(String) ? name : nil
@@ -1026,9 +1029,28 @@ module MGQ_MpWorldCatchup
       log("took #{item.name} x#{-amount} (#{key})")
       return nil
     end
-    MGQ_MpCoopEvents.granting { $game_party.gain_item(item, amount) }
+    at_rarity(item, rarity) { MGQ_MpCoopEvents.granting { $game_party.gain_item(item, amount) } }
     log("gave #{item.name} x#{amount} (#{key})")
     amount > 1 ? "#{item.name} x#{amount}" : item.name
+  end
+
+  # Gives an enchanted weapon or armor at the rarity its event sets before giving it, which the game
+  # reads as it makes the item: at any other the game finds no enchantments for it and fails.
+  #
+  # @param item [RPG::BaseItem] The item.
+  # @param rarity [Integer, nil] The rarity, nil for none.
+  # @yield Gives the item.
+  def self.at_rarity(item, rarity)
+    variable = defined?(NWConst::Var::ENCHANT_RARELITY_ID) ? NWConst::Var::ENCHANT_RARELITY_ID : nil
+    return yield unless rarity && variable && item.respond_to?(:need_enchant?) && item.need_enchant?
+
+    before = $game_variables[variable]
+    MGQ_MpStoryKeys.applying { $game_variables[variable] = rarity }
+    begin
+      yield
+    ensure
+      MGQ_MpStoryKeys.applying { $game_variables[variable] = before }
+    end
   end
 
   # Lists what the catch-up hands out by level that the world already unlocked, for the World

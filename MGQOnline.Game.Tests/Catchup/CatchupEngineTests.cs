@@ -5,6 +5,7 @@
 //      Paulinchen  2026-11-14: Checked that a key item gift behind the player's own self switch is left to its event
 //                            - Noted the key items of the history the save was seen holding by their gift steps
 //                            - Checked that the key item rows are judged by the keys the world's story carries
+//                            - Checked that the catch-up gives an enchanted armor with the rarity its event gives it at
 //                            - Checked that a key item of the history the save was seen holding never comes back
 //      Paulinchen  2026-11-13: Checked that a run of the world's log whose replay was given up pays the rows of its site once
 //                            - Checked that Galda is left to the replay for a player whose world's log holds its step, unless that replay was given up
@@ -114,6 +115,27 @@ public sealed class CatchupEngineTests
         Assert.Contains(given, action => action.Equals(new RubyArray { "replay", new RubyHash { { "chest", new RubyArray { 0, 2719 } } }, "c:s2719" }));
         Assert.DoesNotContain(given, action => action.AsArray()[0].AsText() is "give" or "switch");
         Assert.DoesNotContain(Actions(true), action => action.AsArray()[0].AsText() is "replay");
+    }
+
+    /// <summary>
+    /// Asserts that the catch-up gives an armor an event gives at a rarity with that rarity, which the
+    /// game needs to make an enchanted one (the Chaos Pillar of ce:148, which failed at every move-on
+    /// without it), and an item without one.
+    /// </summary>
+    [Fact]
+    public void Give_HandsTheRarityItsEventGivesAnEnchantedArmorAt()
+    {
+        CatchupTables tables = Read("""
+            {"rewards": [{"kind": "armor", "id": 3690, "amount": 1, "site": "ce:148", "part": null, "step": null, "side": null, "marks": [["v", 87, 9]], "ran": true},
+                         {"kind": "item", "id": 600, "amount": 1, "site": "ce:148", "part": null, "step": null, "side": null, "marks": [["v", 87, 1]], "ran": true}]}
+            """);
+        tables.NoteRarities(new Dictionary<string, long>(StringComparer.Ordinal) { ["a3690"] = 18000 });
+        var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } }, GivenUp = () => ["ce:148"] };
+
+        RubyArray actions = engine.Check(tables, Request(new RubyArray()))["actions"].AsArray();
+
+        Assert.Contains(actions, action => action.Equals(new RubyArray { "give", "a", 3690, 1, "g:ce:148:a3690", true, 18000 }));
+        Assert.Contains(actions, action => action.Equals(new RubyArray { "give", "i", 600, 1, "g:ce:148:i600", true }));
     }
 
     /// <summary>

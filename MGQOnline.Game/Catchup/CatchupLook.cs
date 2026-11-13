@@ -6,6 +6,7 @@
 //                            - Judged the world's story past a key item gift by all its marks again, so a silent run never leaves its event open to give the item twice
 //                            - Judged the world's story past a key item row by the keys it carries alone
 //                            - Held back a key item of the history only when the save was seen holding it by the gift of its last step, so a gift after a use still comes
+//                            - Handed a weapon or armor to give with the rarity its event makes it at
 //                            - Brought back no key item of the history the save was seen holding, and noted those the bag holds
 //                            - Logged a key item of the history from the tables as given up at its run's first failure
 //      Paulinchen  2026-11-13: Brought the bag to the key items of the history before the world's log by silent runs of their events, by the tables once a run was given up
@@ -1765,7 +1766,8 @@ internal sealed class CatchupLook
     }
 
     /// <summary>
-    /// Gives or takes what a row names, and counts it in the working copy.
+    /// Gives or takes what a row names, and counts it in the working copy. A weapon or armor an event
+    /// gives at a rarity comes with it, which the game needs to make an enchanted one.
     /// </summary>
     /// <param name="kind">"skill", "i", "w" or "a".</param>
     /// <param name="id">The skill or item.</param>
@@ -1774,7 +1776,15 @@ internal sealed class CatchupLook
     /// <param name="gift">Whether it counts among the gifts the next tell lists.</param>
     private void Give(string kind, long id, long amount, string key, bool gift = true)
     {
-        Act("give", kind, id, amount, key, gift);
+        if (amount > 0 && _tables.Rarities.TryGetValue(kind + id, out long rarity))
+        {
+            Act("give", kind, id, amount, key, gift, rarity);
+        }
+        else
+        {
+            Act("give", kind, id, amount, key, gift);
+        }
+
         string item = kind + id;
         if (kind == "skill" || !_items.TryGetValue(item, out long count))
         {

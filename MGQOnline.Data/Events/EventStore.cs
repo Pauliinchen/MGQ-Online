@@ -2,6 +2,7 @@
 //  EventStore.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Listed the value a variable holds as an event gives a weapon or an armor
 //      Paulinchen  2026-11-11: Listed the items that unlock a job or a race
 //      Paulinchen  2026-11-05: Listed the items, weapons and armors an event takes away
 //                            - Read the variable of the extended choices' answers from the meta table
@@ -488,6 +489,40 @@ public sealed class EventStore : IDisposable
     public IReadOnlyList<string> ItemsTaken() =>
         [.. Ids("SELECT DISTINCT (code - 126) * 1000000 + p0 FROM commands WHERE code BETWEEN 126 AND 128 AND p1 = 1 AND p2 = 0 ORDER BY 1")
             .Select(code => string.Create(CultureInfo.InvariantCulture, $"{"iwa"[code / 1000000]}{code % 1000000}"))];
+
+    /// <summary>
+    /// Lists the value a variable holds as an event gives a weapon or an armor: the constant its list
+    /// sets the variable to last before the Change Weapons or Change Armors command, such as the
+    /// rarity the game makes an enchanted weapon or armor with.
+    /// </summary>
+    /// <param name="variable">The variable.</param>
+    /// <returns>Each weapon and armor given after a value above 0, as "w" or "a" and its id, such as "a3690", with the value; none for a foreign store.</returns>
+    public IReadOnlyDictionary<string, long> GiftValues(int variable)
+    {
+        string sql = string.Create(CultureInfo.InvariantCulture, $"""
+            SELECT code, id, value FROM (
+              SELECT g.code AS code, g.p0 AS id, (SELECT p.p4 FROM commands p WHERE p.list_id = g.list_id AND p.ord < g.ord AND p.code = 122
+                AND p.p0 <= {variable} AND p.p1 >= {variable} AND p.p2 = 0 AND p.p3 = 0 ORDER BY p.ord DESC LIMIT 1) AS value
+              FROM commands g WHERE g.code IN (127, 128) AND g.p1 = 0 AND g.p2 = 0)
+            WHERE value > 0 ORDER BY code, id
+            """);
+        lock (_gate)
+        {
+            var values = new Dictionary<string, long>(StringComparer.Ordinal);
+            if (_connection is null)
+            {
+                return values;
+            }
+
+            using SqliteStatement select = _connection.Prepare(sql);
+            while (select.Step())
+            {
+                values.TryAdd(string.Create(CultureInfo.InvariantCulture, $"{(select.Int64(0) == 127 ? "w" : "a")}{select.Int64(1)}"), select.Int64(2));
+            }
+
+            return values;
+        }
+    }
 
     /// <summary>
     /// Lists the items that unlock a job or a race when used.
