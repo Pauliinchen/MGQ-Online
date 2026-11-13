@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Named the game's session in a story batch
+//                            - Checked that a minute's refused story batches, keys and boss reports of a world are logged as one line of ids
 //      Paulinchen  2026-11-12: Named 0.7.1 as the version of the games and the lowest version served while the setting names none
 //      Paulinchen  2026-11-08: Tested the update refusal on every route of the retired mod catalog in place of its routes
 //      Paulinchen  2026-11-06: Tested that a 0.6.9.2 game asking for a PvP room gets the update refusal
@@ -838,6 +839,12 @@ test("every game plays a Raid World's story over the world room: writes reach ev
 
   teller.say({ t: "write", session: "g1", seq: 1, track: "world", writes: [["v77", "n2", "map:7:39:1"], ["v1001", "n1", "map:7:39:1"]] });
   assert.deepEqual((await teller.hears((frame) => frame.t === "answer")).keys, { v1001: { code: "one_way", value: "n3" } });
+  teller.say({ t: "write", session: "g1", seq: 1, track: "world", writes: [["v77", "n4", "map:7:39:1"]] });
+  assert.equal((await teller.hears((frame) => frame.t === "answer")).code, "seen");
+  relay.tally.flush();
+  const tallied = logged.info.find((line) => line.includes(`world ${room} in the last`));
+  assert.match(tallied, /: key one_way 1 \([0-9a-f]{32} v1001\); write seen 1 \([0-9a-f]{32}\)$/, "a minute's refused keys and batches of the world are logged as one line");
+  assert.ok(!tallied.includes(playerKey(71)), "the line names the player's id, never their key");
   assert.deepEqual(await viewer.hears((frame) => frame.t === "push").then((push) => [push.rev, push.prev, push.keys]), [2, 1, { v77: "n2" }]);
 
   teller.say({ t: "tell", telling: "e1", map: 7, event: "map:7:39:1" });
@@ -926,6 +933,9 @@ test("a Raid World's players wear its boss pools down over HTTP, every game hear
   assert.equal((await report("Queen Harpy#1", { battle: "b1", seq: 1, delta: 0.25, max: 5_000_000 }).then((answer) => answer.json())).repeat, true);
   assert.equal((await report("Queen Harpy#1", { battle: "b1", dealt: 0.25 })).status, 400, "a report in kills is refused");
   assert.equal((await bosses("/Queen%20Harpy%231/report", { method: "POST", body: "x".repeat(BOSS_LIMITS.maxBodyLength + 10) })).status, 413);
+  relay.tally.flush();
+  assert.match(logged.info.find((line) => line.includes(`world ${room} in the last`)), /boss repeat 1 \(Queen Harpy#1\); boss status 400 1 \(Queen Harpy#1\); boss status 413 1 \(Queen Harpy#1\)$/,
+    "a minute's refused and repeated reports of the world are logged as one line");
 
   const killed = await report("Lilith", { battle: "b3", seq: 1, delta: 0, max: 900, killed: true }, playerKey(57));
   assert.deepEqual(await killed.json().then((body) => [body.boss.defeated, body.boss.by]), [true, "Watcher"]);

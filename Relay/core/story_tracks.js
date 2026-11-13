@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-11-13: Kept the player whose write last changed each key in the store, so a run after a restart still finds it
 //                            - Numbered each batch by the game's session and refused a batch of an older save the player played past
+//                            - Told the relay's log of every batch, key and run it refused, dropped or took already
 //      Paulinchen  2026-11-11: Took a sync without a level as an unknown level, so a save loaded is never moved on by the level of the save before
 //      Paulinchen  2026-11-08: Kept the route lock and the part checkpoints of the keyed story a world's track starts from
 //      Paulinchen  2026-11-07: Put every run that gave or used up a found item on every other player's own track, keyed runs too
@@ -118,6 +119,12 @@ export const TRACK_CODE = Object.freeze({
   // or a count an admin sets.
   mapping: "mapping",
 });
+
+/**
+ * The codes of a key the relay refused as written, which the log counts; the others only tell
+ * where the key is kept.
+ */
+const REFUSED_KEYS = new Set([TRACK_CODE.pinned, TRACK_CODE.oneWay, TRACK_CODE.held, TRACK_CODE.route, TRACK_CODE.finished, TRACK_CODE.closed, TRACK_CODE.ended]);
 
 /**
  * The kinds a key of the story has on the tracks: the story mapping's, and `freeze` for a frozen
@@ -436,9 +443,9 @@ export class StoryTracks {
    * Makes the tracks.
    *
    * @param {TrackStore} store Where they live.
-   * @param {{mapping: () => Promise<object>, pins?: () => Promise<{pinOf: (key: string) => string | undefined, keys: string[]}>, story?: () => Promise<{keys: Map<string, string>, route: string, checkpoints: Map<string, Map<string, string>>} | undefined>, send: (player: string, text: string) => void, limits?: typeof TRACK_LIMITS, clock?: () => number}} options The story mapping as games read it; the pins an admin set (the keyed story's, story.js pinOf, which also reads the ranges an older relay pinned at off) with the keys pinned one by one; the world's keyed story (story.js trackStart), which a world without tracks starts them from; how a frame reaches a player's game; the limits; the clock.
+   * @param {{mapping: () => Promise<object>, pins?: () => Promise<{pinOf: (key: string) => string | undefined, keys: string[]}>, story?: () => Promise<{keys: Map<string, string>, route: string, checkpoints: Map<string, Map<string, string>>} | undefined>, send: (player: string, text: string) => void, note?: (what: string, why: string, id: string) => void, limits?: typeof TRACK_LIMITS, clock?: () => number}} options The story mapping as games read it; the pins an admin set (the keyed story's, story.js pinOf, which also reads the ranges an older relay pinned at off) with the keys pinned one by one; the world's keyed story (story.js trackStart), which a world without tracks starts them from; how a frame reaches a player's game; what counts each batch (`write` or `run`), key (`key`) and run (`run`) the tracks refused, dropped or took already, with the code and the id it names, see SyncTally; the limits; the clock.
    */
-  constructor(store, { mapping, pins = async () => ({ pinOf: () => undefined, keys: [] }), story = async () => undefined, send, limits = TRACK_LIMITS, clock = Date.now }) {
+  constructor(store, { mapping, pins = async () => ({ pinOf: () => undefined, keys: [] }), story = async () => undefined, send, note = () => {}, limits = TRACK_LIMITS, clock = Date.now }) {
     /** The store. */
     this.store = store;
     /** Reads the story mapping. */
@@ -449,6 +456,8 @@ export class StoryTracks {
     this.story = story;
     /** Sends a frame to a player's game. */
     this.send = send;
+    /** Counts what the tracks refused, dropped or took already. */
+    this.note = note;
     /** The limits. */
     this.limits = limits;
     /** The clock, which dates each revision of the world's track. */
@@ -820,7 +829,10 @@ export class StoryTracks {
       return;
     }
 
-    const answer = (fields) => this.reply(player, { t: "answer", seq, session, ...fields });
+    const answer = (fields) => {
+      this.note(frame.run === undefined ? "write" : "run", fields.code, player);
+      this.reply(player, { t: "answer", seq, session, ...fields });
+    };
 
     if (!this.online.get(player).synced) {
       answer({ code: TRACK_CODE.sync });
@@ -942,6 +954,12 @@ export class StoryTracks {
     await this.store.commit(commit);
     worldChanged.forEach((value, key) => this.world.set(key, value));
     ownChanged?.forEach((value, key) => own.keys.set(key, value));
+
+    Object.entries(outcomes).filter(([, outcome]) => REFUSED_KEYS.has(outcome.code)).forEach(([key, outcome]) => this.note("key", outcome.code, `${record.player} ${key}`));
+
+    if (run && !kept.some((one) => one.track === track)) {
+      this.note("run", "dropped", run.id);
+    }
 
     this.reply(record.player, { t: "answer", seq, session, revs: this.revsOf(record), mapping: this.rules.rev, keys: outcomes, ...(run ? { run: { id: run.id, n: kept.find((one) => one.track === track)?.entry.n ?? null } } : {}) });
 

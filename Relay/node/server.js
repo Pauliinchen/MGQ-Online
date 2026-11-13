@@ -2,6 +2,7 @@
 //  server.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Logged per world each minute what the story tracks refused, dropped or took already, and each refused boss pool report
 //      Paulinchen  2026-11-11: Logged every served boss report the relay drops or refuses, and every pool defeat
 //      Paulinchen  2026-11-08: Dropped the mod catalog and the check of its links, whose routes answer the update refusal
 //                            - Started a world's tracks from its keyed story's route lock and part checkpoints too
@@ -123,6 +124,7 @@ import { STORY_LIMITS, WorldStory, handleStoryRequest, noRaidWorld, pinOf, story
 import { STORY_TABLES } from "../core/story_catchup.js";
 import { BATTLE_SERVER_AUTHOR, MAPPING_ADMIN_ROUTE, MAPPING_GAME_ROUTE, MAPPING_REFUSAL, StoryMapping, handleMappingGameRequest } from "../core/story_mapping.js";
 import { StoryTracks, TRACK_FRAME } from "../core/story_tracks.js";
+import { SyncTally } from "../core/sync_tally.js";
 import { seedStoryTables } from "./story_seed.js";
 import { openSqliteStores } from "./sqlite_store.js";
 import { openSqliteDesignStore } from "./design_store_sqlite.js";
@@ -132,6 +134,12 @@ import {
   AUTH_HEADER, CHAT_SLOW, CLOSE, FEATURES_HEADER, IN, LIMITS, OUT, PING, PLAYER_HEADER, PONG, chatLineOf, chatText, newPeer, newWorldPeer,
   parseRoute, presenceOf, replacedBy, routeWorldMessage, seatChangeText, seatText, takeChatLine, takeMessage, takeSeat, worldOverdue,
 } from "../core/relay.js";
+
+/**
+ * How often the relay writes what it refused, dropped or took already of the games' story writes
+ * and boss pool reports, see SyncTally.
+ */
+const TALLY_EVERY_MS = 60 * 1000;
 
 /**
  * How often the server looks for world room connections whose time is up.
@@ -479,7 +487,7 @@ function designerClientOf(request) {
  * Creates a relay server, not yet listening.
  *
  * @param {{limits?: typeof LIMITS, clock?: () => number, checkEveryMs?: number, sweepEveryMs?: number, stores?: ReturnType<typeof openStores>, directory?: Directory, trades?: TradeBook, stories?: (id: string) => import("../core/story.js").StoryStore, storyLimits?: typeof STORY_LIMITS, bosses?: (id: string) => import("../core/bosses.js").BossStore, bossLimits?: typeof BOSS_LIMITS, log?: typeof consoleLog, reports?: ReportDesk, minVersion?: string, release?: ReleaseControl, releases?: ReleaseWatch | null, mapping?: StoryMapping, designs?: DesignBook, designerReleaseEveryMs?: number}} [options] Limits, clock, check and sweep intervals, the stores every part not given keeps its data in, a SQLite database in memory unless given, directory, trades, the Raid Worlds' story stores, the stories' limits, the Raid Worlds' boss pool stores, the pools' limits, log, the bug report desk, off unless given, the lowest game version served while no admin set one, DEFAULT_MIN_VERSION unless given, which tests change, the release control, loaded, an empty one over minVersion unless given, the watch of the mod's releases, off unless given, the story mapping with the catch-up tables, an empty one unless given, the Raid Worlds' story track stores, the Raid designs, and how often the designer releases are checked when the designs serve them.
- * @returns {{server: http.Server, directory: Directory, trades: TradeBook, designs: DesignBook, storyOf: (id: string) => WorldStory, bossesOf: (id: string) => WorldBosses, tracksOf: (id: string) => StoryTracks, mapping: StoryMapping, check: () => void, sweep: () => Promise<void>, checkRelease: () => Promise<{version: string | null, worlds: number}>, checkDesignerRelease: () => Promise<string | null>, pingDesigners: () => void, deriveStoryIndex: () => Promise<void>, stop: () => Promise<void>}} The HTTP server to listen with, what it serves, the Raid designs, a world's story, a world's boss pools, a world's story tracks, the story mapping, a look at the deadlines, a sweep of what is kept too long, a check of the mod's releases, a check of the designer releases, a ping of the designer sockets, a request for the derived story index, and a way to stop everything.
+ * @returns {{server: http.Server, directory: Directory, trades: TradeBook, designs: DesignBook, storyOf: (id: string) => WorldStory, bossesOf: (id: string) => WorldBosses, tracksOf: (id: string) => StoryTracks, mapping: StoryMapping, tally: SyncTally, check: () => void, sweep: () => Promise<void>, checkRelease: () => Promise<{version: string | null, worlds: number}>, checkDesignerRelease: () => Promise<string | null>, pingDesigners: () => void, deriveStoryIndex: () => Promise<void>, stop: () => Promise<void>}} The HTTP server to listen with, what it serves, the Raid designs, a world's story, a world's boss pools, a world's story tracks, the story mapping, a look at the deadlines, a sweep of what is kept too long, a check of the mod's releases, a check of the designer releases, a ping of the designer sockets, a request for the derived story index, and a way to stop everything.
  */
 export function createRelay({
   limits = NODE_LIMITS, clock = Date.now, checkEveryMs = CHECK_EVERY_MS, sweepEveryMs = SWEEP_EVERY_MS, stores = openStores(), directory = new Directory(stores.directory, { clock }),
@@ -496,6 +504,7 @@ export function createRelay({
   const worldBosses = new Map();
   /** @type {Map<string, StoryTracks>} */
   const worldTracks = new Map();
+  const tally = new SyncTally(log, clock);
   /** @type {Map<string, {socket: import("ws").WebSocket, record: object}[]>} */
   const worlds = new Map();
   const battles = new BattleTable({ clock, limits: battleLimits });
@@ -1279,6 +1288,7 @@ export function createRelay({
 
     const answer = await bossesOf(world).report(link.starter, line.key, line.report, link.starterName);
     await tidyDeleted(world);
+    tallyBossReport(world, line.key, answer);
     link.server.write(`${bossLine(line.key, answer.status === 200 ? answer.body.boss : null, true)}\n`);
 
     if (answer.status !== 200) {
@@ -1288,6 +1298,36 @@ export function createRelay({
     if (answer.boss) {
       noteDefeat(world, answer.boss, link.starterName, battle);
       tellBosses(world, answer.boss, link);
+    }
+  }
+
+  /**
+   * Counts a boss pool report the relay refused, one it counted already, and one that met a pool
+   * already empty.
+   *
+   * @param {string} world The world.
+   * @param {string} key The boss's key as the report named it.
+   * @param {{status: number, body: object, boss?: object}} answer The report's answer.
+   */
+  function tallyBossReport(world, key, answer) {
+    const why = answer.status !== 200 ? (answer.body?.code ?? `status ${answer.status}`) : answer.body?.repeat ? "repeat" : !answer.boss && answer.body?.boss?.defeated ? "defeated" : null;
+
+    if (why) {
+      tally.note(world, "boss", why, decodedKey(String(key)));
+    }
+  }
+
+  /**
+   * Reads a boss's key as an address names it, as it is when it cannot be read.
+   *
+   * @param {string} key The key.
+   * @returns {string} The key, decoded.
+   */
+  function decodedKey(key) {
+    try {
+      return decodeURIComponent(key);
+    } catch {
+      return key;
     }
   }
 
@@ -1382,6 +1422,10 @@ export function createRelay({
 
     const answer = await handleBossRequest(bossesOf(route.id), request.method, route.rest, () => readText(request, bossLimits.maxBodyLength), access.player, access.name);
     await tidyDeleted(route.id);
+
+    if (request.method === "POST" && route.rest[1] === "report") {
+      tallyBossReport(route.id, route.rest[0], answer);
+    }
 
     if (answer.boss) {
       noteDefeat(route.id, answer.boss, access.name);
@@ -1489,6 +1533,7 @@ export function createRelay({
         },
         story: () => storyOf(id).trackStart(),
         send: (player, text) => tellWorld(id, text, (peer) => peer.tracks && peer.record.player === player),
+        note: (what, why, named) => tally.note(id, what, why, named),
         clock,
       }));
     }
@@ -1976,6 +2021,8 @@ export function createRelay({
   designerPingTimer.unref();
   const presenceTimer = setInterval(() => designs.presence.expire(), DESIGN_SOCKET.expireEveryMs);
   presenceTimer.unref();
+  const tallyTimer = setInterval(() => tally.flush(), TALLY_EVERY_MS);
+  tallyTimer.unref();
   // The build is live by then, so a failed notice is logged, not answered.
   designs.worldTeller = (notice) => noticeWorlds(notice).catch((error) => log.error(errorLine(new Date(), "notice of the live design", error)));
   const designerReleaseTimer = designs.releases
@@ -1999,6 +2046,8 @@ export function createRelay({
     clearInterval(designerPingTimer);
     clearInterval(presenceTimer);
     clearInterval(designerReleaseTimer);
+    clearInterval(tallyTimer);
+    tally.flush();
 
     for (const link of [...battleLinks.values()]) {
       endBattle(link.world, link.battle, BATTLE_END.server);
@@ -2027,7 +2076,7 @@ export function createRelay({
     return new Promise((resolve) => server.close(() => resolve()));
   }
 
-  return { server, directory, trades, designs, storyOf, bossesOf, tracksOf, mapping, battles, check, sweep, sweepBattles, checkRelease, checkDesignerRelease, pingDesigners, deriveStoryIndex, stop };
+  return { server, directory, trades, designs, storyOf, bossesOf, tracksOf, mapping, tally, battles, check, sweep, sweepBattles, checkRelease, checkDesignerRelease, pingDesigners, deriveStoryIndex, stop };
 }
 
 /**
