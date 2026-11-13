@@ -2,6 +2,7 @@
 #  world_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
 #      Paulinchen  2026-11-11: Left laying the relay's take over the player's story to the DLL, which also keeps joining what waits while the opening runs
 #                            - Left telling the relay the player's level to the DLL's catch-up, which leaves visiting companions out as its own gates do
 #      Paulinchen  2026-11-08: Read the transfer map and the warp ban from the story ids
@@ -90,8 +91,8 @@
 # transfer runs. Nothing is merged; the keys the mapping keeps no row of are the player's own.
 #
 # The runs of the player's own events that changed the story go to their track after their writes,
-# and the track's runs reach the replay (story_replay.rbx) one at a time, in their order, while the
-# player stands free; the DLL walks the track from the player's cursor.
+# and the DLL walks the track from the player's cursor into the save's log, whose runs the replay
+# (story_replay.rbx) takes one at a time at quiet moments.
 #
 # The Great Decision: the first route a write takes is the world's; the game's own choice offers
 # only the routes the world may still take, and a player the world's story carries past the
@@ -133,7 +134,6 @@ module MGQ_MpWorldStory
   TAKE_TOPIC = "story.take"
   LAY_TOPIC = "story.lay"
   HAND_TOPIC = "story.hand_entry"
-  STREAM_TOPIC = "story.stream"
 
   # The topic that has the DLL fetch the story mapping of a Classic world's relay, see StoryTopics.
   MAPPING_TOPIC = "story.mapping"
@@ -433,7 +433,6 @@ module MGQ_MpWorldStory
     note_teller
     take_pending if quiet?
     play_queued
-    walk_stream
     if MGQ_Multiplayer::Bridge.frame_number - @checked >= CHECK_FRAMES
       @checked = MGQ_Multiplayer::Bridge.frame_number
       restore if quiet?
@@ -917,16 +916,6 @@ module MGQ_MpWorldStory
   rescue => e
     log_once([:hand_entry, e.class], "handing a run over failed: #{e.class}: #{e.message}")
     false
-  end
-
-  # Hands the replay the next run of the player's track, which the DLL gives once the replay took
-  # the one before and while the player stands free.
-  def self.walk_stream
-    return unless defined?(MGQ_MpStoryReplay)
-
-    waiting = MGQ_MpStoryReplay.waiting.map { |entry| entry["id"] }
-    entry = MGQ_Multiplayer::Bridge.call(STREAM_TOPIC, "free" => MGQ_MpStoryReplay.free?, "waiting" => waiting)
-    MGQ_MpStoryReplay.receive(entry) if entry.is_a?(Hash)
   end
 
   # Tells the player that the world took another route before theirs reached the relay, and takes

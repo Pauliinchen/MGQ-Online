@@ -2,6 +2,7 @@
 #  ui_bug_report.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Added how the runs handed to the player stand to the public facts
 #      Paulinchen  2026-11-07: Asked the Mod Framework alone whether a scene is a mod's menu scene, dropping the way of older versions
 #      Paulinchen  2026-11-06: Named each member's base level, as the game keeps every kind of level in one Hash
 #                            - Drew the form through the UI layer, its refusals on its help line and the focus on the field they name
@@ -134,6 +135,9 @@ module MGQ_MpBugReport
 
   # The DLL's topic of the form closing, with why.
   CLOSED_TOPIC = "report.closed"
+
+  # The DLL's topic of how the runs handed to the player stand, see StoryTopics.SyncTopic.
+  SYNC_TOPIC = "story.sync"
 
   # The DLL's event of a sound to play, by its name after Sound.play_.
   SOUND_EVENT = "report.sound"
@@ -327,10 +331,13 @@ module MGQ_MpBugReport
   #
   # @param scene [Scene_Base] The scene in front.
   # @return [Array<Array(String, String)>] The game's version, the world's type, where the player is,
-  #   and whether the DLL is a development build when it is one; the DLL puts the mod's version first.
+  #   whether the DLL is a development build when it is one, and how the runs handed to the player
+  #   stand ("Sync") when the DLL tells it; the DLL puts the mod's version first.
   def self.facts(scene)
     facts = [["Game", safely { game_text }], ["World", safely { world_type }], ["Where", safely { where_text(scene) }]]
     facts << ["Development build", "yes"] if safely { MGQ_MpWorld.dev_build? } == true
+    sync = safely { MGQ_Multiplayer::Bridge.call(SYNC_TOPIC) }
+    facts << ["Sync", sync] if sync.is_a?(String) && sync != "unknown"
     facts
   end
 

@@ -2,6 +2,7 @@
 //  StoryTrackTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Checked that a value the relay answered is never asked again, a frozen fight's hold laid as a view
 //      Paulinchen  2026-11-11: Expected the sync on entering without a level, and the later syncs with the level the catch-up told
 //      Paulinchen  2026-10-31: Checked the routes the Great Decision offers
 //                            - Checked the place where the world's log starts
@@ -83,6 +84,41 @@ public sealed class StoryTrackTests
         Assert.Equal([new("v50", "n2")], during!.Keys);
         Assert.Equal([new("v1001", "n14")], after!.Keys);
         Assert.Equal(new StoryRefusal("v1001", "one_way", "n14"), track.TakeRefusals().Single());
+    }
+
+    /// <summary>
+    /// Asserts that a value the relay answered is never asked again: affection a frozen fight holds
+    /// below the player's own, as high as the relay's, is laid as the fight's view without asking,
+    /// and a higher own value the relay refused is asked once, though every take lays it again.
+    /// </summary>
+    [Fact]
+    public void Lay_NeverAsksTheRelayAgainForAValueItAnswered()
+    {
+        var host = new Host();
+        StoryTrack track = Synced(host);
+        track.Take();
+        track.Receive("""{"t":"answer","seq":1,"keys":{}}""");
+        byte[] variables = new byte[3227];
+        variables[3226] = (byte)(StoryClass.Kept | StoryClass.OneWay | StoryClass.WholeWorld);
+        var table = new StoryTable(1, new byte[1], variables, new Dictionary<string, StoryClass>(), new HashSet<long>(), [], new Dictionary<string, int>());
+        var frozen = new Dictionary<StoryKey, string> { [StoryKey.Variable(3226)] = "n237" };
+        LaidTake Lay(int own)
+        {
+            LaidTake laid = TakeLay.Lay(track.Take()!, table, new Dictionary<StoryKey, string?> { [StoryKey.Variable(3226)] = $"n{own}" }, frozen, 1, null, new HashSet<int>());
+            track.AskAgain(laid.Requests);
+            return laid;
+        }
+
+        track.Receive("""{"t":"push","track":"world","rev":6,"prev":5,"keys":{"v3226":"n249"}}""");
+        LaidTake view = Lay(249);
+        track.Receive("""{"t":"push","track":"world","rev":7,"prev":6,"keys":{"v3226":"n249"}}""");
+        Lay(300);
+        track.Receive("""{"t":"answer","seq":2,"keys":{"v3226":{"code":"one_way","value":"n249"}}}""");
+        Lay(300);
+
+        Assert.Equal([new(StoryKey.Variable(3226), "n237")], view.Writes);
+        Assert.Empty(view.Requests);
+        Assert.Single(host.Sent, frame => frame.Contains("\"v3226\"", System.StringComparison.Ordinal));
     }
 
     /// <summary>

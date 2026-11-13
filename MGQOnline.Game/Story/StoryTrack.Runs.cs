@@ -2,6 +2,7 @@
 //  StoryTrack.Runs.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Handed each entry of the player's track on as it came, noted taken once the save's log holds it, without waiting for the game to take the one before
 //      Paulinchen  2026-11-09: Told which streams are a Raid World's tracks and which is the world's own
 //                            - Started the walk of another track from the save's cursor when the game took more of it than the relay knows
 //                            - Named a track's stream for the replay's own drops
@@ -23,7 +24,7 @@ namespace MGQOnline.Game.Story;
 /// <summary>
 /// The run entries of the player's story on tracks (Relay/README.md "Story tracks", "Run entries"):
 /// the player's own runs go to the relay after their writes, and the entries of the player's track
-/// are handed to the game one at a time, in their order, from the player's cursor.
+/// are handed to the save's log in their order, from the player's cursor.
 /// </summary>
 public sealed partial class StoryTrack
 {
@@ -80,11 +81,6 @@ public sealed partial class StoryTrack
     private bool runsAsked;
 
     /// <summary>
-    /// The entry handed to the game and not taken yet, <see langword="null"/> for none.
-    /// </summary>
-    private TrackRun? handedRun;
-
-    /// <summary>
     /// Hands over a run of the player's own game that changed the track's keys, or gave or used up
     /// a found item, which goes to the relay after the writes recorded before it.
     /// </summary>
@@ -103,41 +99,28 @@ public sealed partial class StoryTrack
     }
 
     /// <summary>
-    /// Walks the player's track: notes the entry handed before as taken once the game no longer
-    /// holds it waiting, which moves the player's cursor on the relay, and hands the next entry
-    /// while the player is free.
+    /// Walks the player's track: hands the next entry the pages handed, in order, and notes it taken,
+    /// which moves the player's cursor on the relay, as the save's log keeps it from here; asks for
+    /// the next page once the pages handed run out.
     /// </summary>
-    /// <param name="free">Whether the player stands free on the map: outside their own events, a battle, a transfer, PvP and any other scene.</param>
-    /// <param name="waiting">The ids of the entries the game holds waiting to be taken.</param>
+    /// <remarks>
+    /// The relay places a save's cursors where its log took the entries up to, so an entry the
+    /// game took but no save kept comes again after a load.
+    /// </remarks>
     /// <returns>The next entry, <see langword="null"/> while none is due.</returns>
-    public ReplayEntry? NextRun(bool free, IReadOnlyCollection<string> waiting)
+    public ReplayEntry? NextRun()
     {
-        ArgumentNullException.ThrowIfNull(waiting);
-        if (handedRun is { } handed)
-        {
-            if (handed.Entry is { } held && waiting.Contains(held.Id))
-            {
-                return null;
-            }
-
-            handedRun = null;
-            Took(handed.N);
-        }
-
-        while (free && runQueue.Count > 0 && runQueue.First() is { Key: long n, Value: TrackRun next } && n <= runsPaged)
+        while (runQueue.Count > 0 && runQueue.First() is { Key: long n, Value: TrackRun next } && n <= runsPaged)
         {
             runQueue.Remove(n);
-            if (next.Entry is null)
+            Took(n);
+            if (next.Entry is { } entry)
             {
-                Took(n);
-                continue;
+                return entry;
             }
-
-            handedRun = next;
-            return next.Entry;
         }
 
-        if (free && runsMore && !runsAsked && runsTrack is { } track && runQueue.Keys.All(n => n > runsPaged))
+        if (runsMore && !runsAsked && runsTrack is { } track && runQueue.Keys.All(n => n > runsPaged))
         {
             runsAsked = Send(writer =>
             {
@@ -206,7 +189,6 @@ public sealed partial class StoryTrack
         runsPaged = 0;
         runsMore = false;
         runsAsked = false;
-        handedRun = null;
     }
 
     /// <summary>
@@ -214,10 +196,6 @@ public sealed partial class StoryTrack
     /// of that track when the game took more of it; on the same track an entry the game took since
     /// stays taken. The relay hears of what the game took past its cursor.
     /// </summary>
-    /// <remarks>
-    /// An entry handed just before the player left its track is never noted as taken on it, though
-    /// the game still runs it.
-    /// </remarks>
     /// <param name="track">The track.</param>
     /// <param name="cursor">The player's cursor the relay keeps.</param>
     /// <param name="last">The number of the track's last entry.</param>
@@ -226,7 +204,6 @@ public sealed partial class StoryTrack
         if (track != runsTrack)
         {
             runQueue.Clear();
-            handedRun = null;
             runsTrack = track;
             runsTaken = Math.Max(cursor, host.Cursors().GetValueOrDefault(StreamOf(track)));
             if (runsTaken > cursor)
@@ -292,7 +269,7 @@ public sealed partial class StoryTrack
     }
 
     /// <summary>
-    /// Keeps an entry of the track to hand, unless the game took it or holds it already; one that
+    /// Keeps an entry of the track to hand, unless the game took it already; one that
     /// does not read is kept as none, so the walk goes past it.
     /// </summary>
     /// <param name="run">The entry as the relay keeps it.</param>
@@ -300,7 +277,7 @@ public sealed partial class StoryTrack
     private long Queue(JsonElement run)
     {
         long n = Number(run, "n");
-        if (n <= runsTaken || handedRun?.N == n || runQueue.ContainsKey(n))
+        if (n <= runsTaken || runQueue.ContainsKey(n))
         {
             return n;
         }

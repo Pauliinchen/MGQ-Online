@@ -2,7 +2,10 @@
 #  world_catchup_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Dropped the vehicle answer the DLL no longer gives for a vehicle only the world's log gave
+#      Paulinchen  2026-11-13: Checked that a quiet look asks the DLL again once a replay gave a run up
+#                            - Dropped the replay's waiting runs from its stand-in
+#                            - Stood in for the replay's quiet moment by the map's quiet
+#                            - Dropped the vehicle answer the DLL no longer gives for a vehicle only the world's log gave
 #      Paulinchen  2026-11-11: Handed the world's track with the keys the DLL lays at their defaults
 #                            - Expected no job or race items in the snapshot, which the DLL reads from the events database, and listed a job item among the key items
 #                            - Dropped the checks of the level the relay hears, which the DLL's catch-up tells it now
@@ -109,13 +112,15 @@ require_relative "catchup_support"
 $rule_answers.cases("story.part", { 7 => "1", 9 => "1", 18 => "1", 26 => "2", 30 => "2", 31 => "2", 33 => "2" }) { |request| request["p"] }
 
 # Stands in for story_replay.rbx: the pages the catch-up hands the player's game to play, in
-# $derived as [fields, why], with no run of the world's track waiting, and a command's name.
+# $derived as [fields, why], a command's name, the quiet moment as the map's quiet, and the runs
+# the replays gave up as $replays_given_up.
+$replays_given_up = 0
 module MGQ_MpStoryReplay
   def self.input_at(site, _list, index); "#{site}@#{index}"; end
   def self.derive(fields, why); ($derived ||= []) << [fields, why]; end
   def self.running?; false; end
-  def self.waiting; []; end
-  def self.free?; false; end
+  def self.quiet?; MGQ_MpWorldStory.quiet?; end
+  def self.given_up; $replays_given_up; end
 end
 
 story = MGQ_MpWorldStory
@@ -211,10 +216,13 @@ frames(40)
 seen = answers.asked("catchup.check").size
 frames(120)
 held = answers.asked("catchup.check").size - seen
+$replays_given_up = 1
+frames(40)
+after_give_up = answers.asked("catchup.check").size - seen
 $game_variables[1032] = 6
 frames(40)
-check("a look whose question a quiet look after the roster's growth answered, teaching a skill held, asks the DLL nothing; a story changed since asks again",
-      [held, answers.asked("catchup.check").size - seen], [0, 1])
+check("a look whose question a quiet look after the roster's growth answered, teaching a skill held, asks the DLL nothing; a run a replay gave up since asks again, and so does a story changed since",
+      [held, after_give_up, answers.asked("catchup.check").size - seen], [0, 1, 2])
 $game_variables[1032] = 5
 
 # The relay moves the player on by their level: the notice, the gate noted, and the world's story

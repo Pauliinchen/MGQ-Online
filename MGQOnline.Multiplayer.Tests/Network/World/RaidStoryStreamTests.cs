@@ -2,6 +2,7 @@
 //  RaidStoryStreamTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Asked the save's log for the run due now in place of the walk the scripts called
 //      Paulinchen  2026-11-11: Entered the story without a level, as the scripts now do
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-10-31: Created
@@ -25,8 +26,8 @@ namespace MGQOnline.Multiplayer.Tests.Network.World;
 public sealed class RaidStoryStreamTests
 {
     /// <summary>
-    /// Asserts that the scripts' entry of a run is taken without an answer, and that the walk hands
-    /// nothing before the relay placed the player.
+    /// Asserts that the scripts' entry of a run is taken without an answer, and that no run is due
+    /// before the relay placed the player.
     /// </summary>
     [Fact]
     public void Topics_TakeTheScriptsRunAndHandNothingBeforeThePlayerIsPlaced()
@@ -41,7 +42,8 @@ public sealed class RaidStoryStreamTests
 
         Call(context, StoryTopics.EnterTopic, new RubyHash { { "world", "w1" }, { "fresh", false } });
         RubyValue handed = Call(context, StoryTopics.HandEntryTopic, entry.Write());
-        RubyValue next = Call(context, StoryTopics.StreamTopic, new RubyHash { { "free", true }, { "waiting", new RubyArray() } });
+        context.Drain(1, new byte[64 * 1024]);
+        RubyValue next = Call(context, StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } });
 
         Assert.True(handed.IsNil);
         Assert.True(next.IsNil);

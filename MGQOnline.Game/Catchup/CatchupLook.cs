@@ -2,7 +2,8 @@
 //  CatchupLook.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Brought back a vehicle the story gave that stands on no map whether or not the world's log holds its row
+//      Paulinchen  2026-11-13: Gave the rewards and companion joins of each run of the world's log the player's replay gave up, once
+//                            - Brought back a vehicle the story gave that stands on no map whether or not the world's log holds its row
 //      Paulinchen  2026-11-11: Took the items unlocking a job or race from the events database instead of the snapshot
 //                            - Read the player's level as the relay's gates read it, visiting companions left out
 //      Paulinchen  2026-11-07: Gave a Classic member following a leader past the Great Decision the rows of the leader's side
@@ -359,6 +360,7 @@ internal sealed class CatchupLook
                 CheckVehicles(_own, PlayedWorldStory);
             }
 
+            PayGivenUp();
             GiveWaitingRewards();
             Review(_own, false);
             answer["ask_side"] = LostSide();
@@ -1430,6 +1432,52 @@ internal sealed class CatchupLook
         }
 
         Gifts();
+    }
+
+    /// <summary>
+    /// Gives the rows of each site of the world's log whose run the player's replay gave up, once a
+    /// site (user decision 2026-11-13): its rewards, and its companion joins waiting for their gate,
+    /// as a story laid over the player's carries them past those rows.
+    /// </summary>
+    /// <remarks>
+    /// A look noted the rows of those sites done long before, as the player's story passed them
+    /// while their run was still to be replayed, so only the save's notes of sites paid keep the
+    /// rows from being given twice.
+    /// </remarks>
+    private void PayGivenUp()
+    {
+        IReadOnlyCollection<string> sites = _engine.GivenUp?.Invoke() ?? [];
+        if (sites.Count == 0)
+        {
+            return;
+        }
+
+        if (Ledger()["given_up"] is not RubyHash paid)
+        {
+            Ledger()["given_up"] = paid = new RubyHash();
+        }
+
+        RubyHash done = Done();
+        foreach (string site in sites.Where(site => !Truthy(paid[site])))
+        {
+            paid[site] = true;
+            _engine.Repairs++;
+            CatchupReward[] rewards = [.. _tables.Rewards.Where(row => row.Place.Site == site && row.Ran && (_settings.MedalKingFromRows || !MedalKingGift.IsGift(row, _tables)))];
+            foreach (CatchupReward row in rewards)
+            {
+                done[KeyOf(row)] = true;
+                Give(KindOf(row), row.Id, row.Amount, KeyOf(row));
+            }
+
+            CatchupJoin[] joins = [.. _tables.Index.StoryJoins.Where(row => row.Place.Site == site && row.Ran && !InRoster(row.Actor) && Allowed(row.Actor)
+                && (_settings.ChoiceCompanionsFromRows || !ChoiceTable.ChoiceCompanions.Contains(row.Actor)))];
+            foreach (CatchupJoin row in joins)
+            {
+                done[KeyOf("j", row)] = "c";
+            }
+
+            Log($"gave {rewards.Length} reward(s) and {joins.Length} companion join(s) of {site} from the catch-up's tables: the replay of the world's run there was given up");
+        }
     }
 
     /// <summary>

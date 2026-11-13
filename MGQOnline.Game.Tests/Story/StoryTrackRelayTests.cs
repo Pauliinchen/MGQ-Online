@@ -2,6 +2,7 @@
 //  StoryTrackRelayTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Walked the track as it hands each entry on at once
 //      Paulinchen  2026-11-11: Told the level after entering, as the catch-up's look does
 //      Paulinchen  2026-11-06: Ran the harness next to it
 //      Paulinchen  2026-11-05: Checked the keys and values one game's scripts hand over reaching the other game's scripts as the same values, in the track and in a run
@@ -137,9 +138,9 @@ public sealed class StoryTrackRelayTests : IDisposable
         bob.Write([new StoryWrite("v1001", "n6", "map:7:39:1")]);
         bob.Hand(Run("again"), "Bo");
         Pump();
-        ReplayEntry? received = bob.NextRun(true, []);
-        ReplayEntry? own = alice.NextRun(true, []);
-        ReplayEntry? after = bob.NextRun(true, []);
+        ReplayEntry? received = bob.NextRun();
+        ReplayEntry? own = alice.NextRun();
+        ReplayEntry? after = bob.NextRun();
         Pump();
 
         Assert.Equal(("gift", "Ana", "raid:w1:world"), (received?.Id, received?.Opener, received?.Stream));
@@ -187,7 +188,7 @@ public sealed class StoryTrackRelayTests : IDisposable
         }), "Ana");
         Pump();
         RubyHash pushed = StoryPlain.TakeOf(bob.Take()!);
-        RubyHash run = bob.NextRun(true, [])!.Write();
+        RubyHash run = bob.NextRun()!.Write();
 
         Assert.Equal(Sorted(rows), Sorted(pushed["keys"].AsArray()));
         Assert.Equal((Sorted(before), start), (Sorted(run["keys"].AsArray()), run["start"]));

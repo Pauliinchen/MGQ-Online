@@ -2,6 +2,7 @@
 #  world_story_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Dropped the walk of the track's runs, which the DLL hands to the save's log
 #      Paulinchen  2026-11-11: Checked what the scripts hand the DLL to lay a take and that they write what it laid, and nothing of a take it did not lay
 #                            - Entered the world without a level and dropped the level check, which the DLL's catch-up tells the relay now
 #      Paulinchen  2026-11-06: Dropped the stand-in of the base form, which no screen builds
@@ -672,32 +673,13 @@ check("a loaded save or a new game asks the relay to place the player again, a n
       staged("story.enter").map { |entry| entry["fresh"] }, [false, true])
 check("and their story events wait for the world's story again", story.awaits_world?, true)
 
-# A run of the player's own goes to the relay after the writes recorded before it, and the runs of
-# their track reach the replay one at a time, only while the player stands free.
-# Stands in for the replay: the runs handed to it wait in $replay_waiting, and $free tells whether
-# the player stands free.
-module MGQ_MpStoryReplay
-  def self.waiting; $replay_waiting; end
-  def self.free?; $free; end
-  def self.receive(entry); $replay_waiting << entry; end
-end
-$replay_waiting = []
-$free = false
-$walks = []
+# A run of the player's own goes to the relay after the writes recorded before it.
 fake.answer("story.hand_entry") { |entry| $story_staged << ["story.hand_entry", entry]; nil }
-# The runs the DLL hands the replay, one per call, as each case sets them.
-$streamed = []
-fake.answer("story.stream") { |request| $walks << request; $streamed.shift }
 $story_staged.clear
 $game_variables[1001] = 43
 check("a run goes in a Raid World", story.hand_entry("id" => "mine"), true)
 frames(1)
 check("after the writes recorded before it", $story_staged.map { |topic, _| topic } & ["story.writes", "story.hand_entry"], ["story.writes", "story.hand_entry"])
-check("nothing reaches the replay while the player is not free", [$replay_waiting, $walks.last["free"]], [[], false])
-$free = true
-$streamed = [{ "id" => "gift" }]
-frames(2)
-check("once free, the next run the DLL hands reaches the replay, which the next call names waiting", [$replay_waiting, $walks.last["waiting"]], [[{ "id" => "gift" }], ["gift"]])
 
 # Closing the world: the frame's writes go to the DLL ahead of the close, as a world left for the
 # title screen closes its room before the frame ends.

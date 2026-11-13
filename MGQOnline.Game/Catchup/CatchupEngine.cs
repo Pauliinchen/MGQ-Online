@@ -2,6 +2,8 @@
 //  CatchupEngine.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Counted the runs given up a look repaired
+//                            - Read the sites of the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the player's level after each look to the one that hears it
 //      Paulinchen  2026-11-05: Answered the catch-up of a Classic party's member as one look in the Classic settings, with the closures of their own keys and the party chests that gave their key items
 //                            - Left out of what the scripts read the companion each side brings, which the side's rule answers
@@ -55,6 +57,17 @@ public sealed class CatchupEngine
     /// <see cref="Check"/>); <see langword="null"/> for none.
     /// </summary>
     public Action<StoryLevel>? LevelTaken { get; init; }
+
+    /// <summary>
+    /// Gets what reads the sites of the runs of the world's log the player's replay gave up, whose
+    /// rewards and companion joins a look gives instead; <see langword="null"/> for none.
+    /// </summary>
+    public Func<IReadOnlyCollection<string>>? GivenUp { get; init; }
+
+    /// <summary>
+    /// Gets how many sites of runs given up the looks repaired since the game started.
+    /// </summary>
+    public int Repairs { get; internal set; }
 
     /// <summary>
     /// Lists what the scripts hand the engine of the game: every switch, variable and self switch a

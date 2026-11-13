@@ -2,6 +2,7 @@
 //  StoryTrack.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Asked the relay again for each value the player kept over its lower one only once
 //      Paulinchen  2026-11-11: Told the whole track waiting to be taken
 //                            - Forgot the level on entering, so a sync after a save loads names none until the catch-up's look
 //      Paulinchen  2026-10-31: Read the routes the Great Decision offers from the world's summary
@@ -108,6 +109,11 @@ public sealed partial class StoryTrack : ITellingLock
     /// The requests the relay did not keep as written, since the scripts last read them.
     /// </summary>
     private readonly List<StoryRefusal> refusals = [];
+
+    /// <summary>
+    /// The value of each key the player kept over the relay's lower one and asked of the relay again.
+    /// </summary>
+    private readonly Dictionary<string, string> askedAgain = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether the player plays a Raid World's story now.
@@ -314,6 +320,7 @@ public sealed partial class StoryTrack : ITellingLock
         }
 
         queued.Clear();
+        askedAgain.Clear();
         ForgetRuns();
         world = worldId;
         Synced = false;
@@ -351,6 +358,7 @@ public sealed partial class StoryTrack : ITellingLock
         tellings.Clear();
         told.Clear();
         refusals.Clear();
+        askedAgain.Clear();
         ownTelling = null;
         TellingGranted = null;
         TellingHolder = null;
@@ -456,6 +464,29 @@ public sealed partial class StoryTrack : ITellingLock
 
         queued.AddRange(fitting);
         SendQueued();
+    }
+
+    /// <summary>
+    /// Asks the relay again for the values the player kept over its lower ones as a take was laid
+    /// (<see cref="LaidTake.Requests"/>), each value of a key once: the relay's answer to it is final.
+    /// </summary>
+    /// <param name="kept">The values kept.</param>
+    /// <returns>Those asked now, without the ones asked before.</returns>
+    public IReadOnlyList<StoryWrite> AskAgain(IReadOnlyList<StoryWrite> kept)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        StoryWrite[] asking = [.. kept.Where(write => askedAgain.GetValueOrDefault(write.Key) != write.Value)];
+        foreach (StoryWrite write in asking)
+        {
+            askedAgain[write.Key] = write.Value;
+        }
+
+        if (asking.Length > 0)
+        {
+            Write(asking);
+        }
+
+        return asking;
     }
 
     /// <summary>

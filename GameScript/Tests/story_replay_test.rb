@@ -2,7 +2,10 @@
 #  story_replay_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Checked that a run the DLL cannot decide yet holds back no later run
+#      Paulinchen  2026-11-13: Checked that a replay of an event the game lacks tells the DLL why it cannot start
+#                            - Took the runs handed to the player from a stand-in of the DLL's log, checked that the others go on while a replay asks, and left a run the DLL cannot decide yet to the C# tests
+#                            - Checked that a lost raid boss battle's undo holds the runs handed to the player
+#                            - Checked that a run the DLL cannot decide yet holds back no later run
 #      Paulinchen  2026-11-12: Checked that a replay undone after it changed the party's order and the gear a companion wears leaves both as they were
 #                            - Checked that a replay that asks runs again on its first run's draw, and that a join held back before it asks reaches the DLL once
 #                            - Checked that a replay logs its time split into its snapshot, run, commit and rollback
@@ -327,6 +330,7 @@ def new_game
   $game_library = Game_Library.new
   $played = []
   $scenes = []
+  $inbox = []
 end
 
 # The world keys of the tests: the switches 1500-1599, the variables from 1000 and map 588's self
@@ -651,10 +655,28 @@ check("it carries the start values of the world keys its event reads, and the ch
       [request["start"], request["inputs"]], [[[1, 1001, 5]], [[[["map", 215, 23, 1], 102, 0], 0, "choice", 0], [[["map", 215, 23, 1], 122, 0], 0, "rand", drawn - 1]]])
 check("its range of switches went to the DLL as a reset, and its entry to the party", [$resets, $handed.map { |entry| entry["id"] }], [[[0, 40, 45, false]], ["e1"]])
 
+# Stands in for the DLL's log of the runs handed to the player: they wait in $inbox, oldest first,
+# and the one due now is decided by the block given, which stands for rule 2, its request holding
+# the run's "entry"; a decided run leaves the log. Each request's "asking" is kept in $next_asks.
+def decide(fake, &rule)
+  fake.answer("story.replay_queue") { |queued_entry| $inbox << queued_entry; nil }
+  fake.answer("story.replay_next") do |request|
+    ($next_asks ||= []) << request["asking"]
+    entry = $inbox.first
+    next nil unless entry
+
+    answer = rule.call(request.merge("entry" => entry))
+    next answer unless answer.is_a?(Hash) && answer["do"]
+
+    $inbox.shift
+    answer.merge("entry" => entry)
+  end
+end
+
 # The receiver's game takes the chest's entry: it names the value the DLL asks for, replays the
 # page, and the DLL tells the notice from what the receiver held before and after.
 taken = []
-fake.answer("story.replay_take") do |request|
+decide(fake) do |request|
   taken << request["values"]
   request["values"].any? { |kind, key, _value| [kind, key] == [2, [215, 23, "A"]] } ? { "do" => "replay", "page" => 1 } : { "needs" => [[2, [215, 23, "A"]]] }
 end
@@ -671,17 +693,23 @@ check("a member's game asks for its own value the DLL lacks, then replays the ch
       [taken, $game_party.item_number(606), $game_switches[2045], $game_self_switches[[215, 23, "A"]], $game_variables[300]],
       [[[], [[2, [215, 23, "A"], false]]], 1, true, true, drawn])
 check("the replay reached the step and told the DLL what the member held after, which tells the one notice",
-      [done.last["reached"], done.last["before"], done.last["has"].assoc("i606"), $notices, MGQ_MpStoryReplay.waiting], 
+      [done.last["reached"], done.last["before"], done.last["has"].assoc("i606"), $notices, $inbox],
       [true, [[0, 2045, false], [2, [215, 23, "A"], false]], ["i606", 1, "Makina", false], ["Ana opened a chest for the party: Makina."], []])
 
-# An answer the record lacks is asked on the choices' screen; the stream waits for it.
+# An answer the record lacks is asked on the choices' screen; the run waits for it while the other
+# runs go on, a battle drop here.
+decide(fake) { |request| request["entry"]["id"] == "d2" ? { "do" => "gain", "items" => [[511, 1]] } : { "do" => "replay", "page" => 1 } }
 new_game
 $notices = []
 MGQ_MpStoryReplay.receive(entry.merge("inputs" => []))
 MGQ_MpStoryReplay.update
 asked = $asked
-check("a choice the record lacks is asked with its labels and the label its cancel answers, and the run waits",
-      [asked[0], asked[2], asked[4], $game_self_switches[[215, 23, "A"]]], ["Ana", ["Take", "Leave"], 0, false])
+MGQ_MpStoryReplay.receive("id" => "d2", "site" => ["game", "drop"], "stream" => "party:p1", "scope" => "party", "opener" => "Ana", "keys" => [], "place" => nil,
+                          "start" => [], "inputs" => [], "derived" => false, "found" => true, "drops" => [[511, 1]])
+MGQ_MpStoryReplay.update
+$notices.clear
+check("a choice the record lacks is asked with its labels and the label its cancel answers, and the run waits while the others go on",
+      [asked[0], asked[2], asked[4], $game_self_switches[[215, 23, "A"]], $game_party.item_number(511), $next_asks.last], ["Ana", ["Take", "Leave"], 0, false, 1, true])
 asked[3].call(1)
 check("the receiver's own answer plays on", [$game_self_switches[[215, 23, "A"]], $game_variables[300], $notices.size], [true, 0, 1])
 
@@ -700,7 +728,7 @@ check("a choice hands no cancel, or its own branch after the labels",
 # counts it and does not retry it on every change of what it read.
 MGQ_MpStoryReplay.send(:remove_const, :STEP_SECONDS)
 MGQ_MpStoryReplay.const_set(:STEP_SECONDS, 0.2)
-fake.answer("story.replay_take") { |_request| { "do" => "replay", "page" => 1 } }
+decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
 fake.answer("story.replay_done") { |request| done << request; { "notice" => nil } }
 page(624, 212, [c(126, 606, 0, 0, 1), c(121, 2046, 2046, 0), c(118, "Loop"), c(119, "Loop")])
 page(624, 213, [c(126, 606, 0, 0, 1), c(121, 2046, 2046, 0), c(355, "Fiber.yield until $game_switches[9]")])
@@ -720,34 +748,44 @@ new_game
 MGQ_MpStoryReplay.receive(entry.merge("id" => "e211", "site" => ["map", 624, 211, 1], "inputs" => []))
 MGQ_MpStoryReplay.update
 check("a replay that raises tells the DLL it failed", [done.last["reached"], done.last["failed"]], [false, true])
+MGQ_MpStoryReplay.receive(entry.merge("id" => "e299", "site" => ["map", 624, 299, 1], "inputs" => []))
+MGQ_MpStoryReplay.update
+check("a replay of an event the game lacks tells the DLL why it cannot start", [done.last["reached"], done.last["unplayable"]], [false, 'no list to replay at ["map", 624, 299, 1]'])
 fake.answer("story.replay_done") { |request| done << request; { "notice" => request["reached"] ? "Ana opened a chest for the party: Makina." : nil } }
 
-# A run that waits, as for a lock, is taken again once the DLL names it due.
+# A run that waits, as for a lock, is taken again once the DLL names it due, which puts it first in
+# its log.
 new_game
-fake.answer("story.replay_take") { |_request| { "do" => "pending", "why" => "page 2 shows" } }
+decide(fake) { |_request| { "do" => "pending", "why" => "page 2 shows" } }
 MGQ_MpStoryReplay.receive(entry)
 MGQ_MpStoryReplay.update
-waited = [$game_party.item_number(606), MGQ_MpStoryReplay.waiting]
-fake.answer("story.replay_take") { |_request| { "do" => "replay", "page" => 1 } }
-fake.answer("story.replay_due") { |request| request["values"].any? { |kind, _key, _value| kind == "actor" } ? [entry] : { "needs" => [["actor", 1]] } }
+waited = [$game_party.item_number(606), $inbox.dup]
+decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
+fake.answer("story.replay_due") { |request| request["values"].any? { |kind, _key, _value| kind == "actor" } ? $inbox.unshift(entry).first(1) : { "needs" => [["actor", 1]] } }
 MGQ_MpStoryReplay.instance_variable_set(:@due_at, -MGQ_MpStoryReplay::DUE_FRAMES)
 MGQ_MpStoryReplay.update
-check("a run that waits is dropped from the queue, and replayed once the DLL names it due", [waited, $game_party.item_number(606)], [[0, []], 1])
+check("a run that waits leaves the queue, and is replayed once the DLL names it due", [waited, $game_party.item_number(606)], [[0, []], 1])
 
-# A run the DLL cannot decide yet goes behind the runs after it, which are taken in their turn.
+# A lost raid boss battle's undo holds every run handed to the player, as it puts back what its
+# battle's event set: no run is asked for until it ended.
 new_game
-fake.answer("story.replay_take") { |request| request["entry"]["id"] == "stuck" ? { "needs" => [[0, 9]] } : { "do" => "replay", "page" => 1 } }
-MGQ_MpStoryReplay.receive(entry.merge("id" => "stuck"))
+module MGQ_MpRaidFreeze; def self.holding_writes?; $holding; end; end
+$holding = true
+asks = 0
+decide(fake) { |_request| asks += 1; { "do" => "replay", "page" => 1 } }
 MGQ_MpStoryReplay.receive(entry)
-2.times { MGQ_MpStoryReplay.update }
-check("a run the DLL cannot decide holds back no later run, and waits on to be tried again",
-      [$game_party.item_number(606), MGQ_MpStoryReplay.waiting.map { |waiting| waiting["id"] }], [1, ["stuck"]])
-MGQ_MpStoryReplay.waiting.clear
+MGQ_MpStoryReplay.update
+held = [asks, $game_party.item_number(606)]
+$holding = false
+MGQ_MpStoryReplay.update
+check("a run handed to the player waits while a lost raid boss battle's undo holds the story, and is taken once it ended",
+      [held, $game_party.item_number(606)], [[0, 0], 1])
+Object.send(:remove_const, :MGQ_MpRaidFreeze)
 
 # Issue 73's class: a chest that turns on a switch another event reads. The opener already had 2045,
 # so their run changed the chest's A alone; the member whose 2045 is off still gets the Makina and
 # 2045 by playing the chest in their own game, whatever the opener held.
-fake.answer("story.replay_take") { |_request| { "do" => "replay", "page" => 1 } }
+decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
 new_game
 $handed = []
 $game_map.map_id = 215
@@ -797,7 +835,7 @@ MGQ_MpStoryReplay.receive(entry.merge("id" => "e7", "site" => ["map", 51, 23, 1]
 MGQ_MpStoryReplay.update
 $asked[3].call(1)
 check("a receiver without the wrist whose record lacks the opener's check of it is asked the trade as if they held it, and is done with Decline",
-      [done.last["reached"], $game_party.item_number(610), $game_party.item_number(1734), $game_self_switches[[51, 23, "B"]], MGQ_MpStoryReplay.waiting],
+      [done.last["reached"], $game_party.item_number(610), $game_party.item_number(1734), $game_self_switches[[51, 23, "B"]], $inbox],
       [true, 0, 0, false, []])
 
 # A check whether a companion is in the party, as Rami's page 6:20:2 makes, is the one thing of
@@ -813,14 +851,14 @@ check("a replay that checks whether a companion missing from the party is in it 
 # check of their own that fails leaves the run waiting instead of done.
 page(51, 25, [c(102, ["Trade", "Decline"], 1), c(402, 0, "Trade"), c(111, 0, 900, 0, indent: 1), c(126, 612, 0, 0, 1, indent: 2), c(123, "B", 0, indent: 2),
               c(412, indent: 1), c(402, 1, "Decline"), c(404)])
-fake.answer("story.replay_take") { |request| { "do" => "replay", "page" => 1, "inputs" => [], "recorded" => request["entry"]["inputs"] } }
+decide(fake) { |request| { "do" => "replay", "page" => 1, "inputs" => [], "recorded" => request["entry"]["inputs"] } }
 new_game
 MGQ_MpStoryReplay.receive(entry.merge("id" => "e8", "site" => ["map", 51, 25, 1], "keys" => [[2, [51, 25, "B"], false]], "inputs" => [[[["map", 51, 25, 1], 102, 0], 0, "choice", 0]]))
 MGQ_MpStoryReplay.update
 $asked[3].call(0)
 check("a receiver who answers as the opener did and fails a later check of their own is not done",
       [done.last["reached"], $game_party.item_number(612), $game_self_switches[[51, 25, "B"]]], [false, 0, false])
-fake.answer("story.replay_take") { |_request| { "do" => "replay", "page" => 1 } }
+decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
 
 # A replay of a run that used up a key item takes the receiver's too, though a replay costs nothing
 # else (user decision 2026-11-04), so a later page that asks for the item, as the World Seed's for
@@ -859,24 +897,22 @@ MGQ_MpStoryReplay.loaded
 check("the save keeps the log, and a loaded save hands it back with its place",
       logs, [{ "log" => { "version" => 1, "steps" => [] }, "place" => [0, 0, 0, 0] }])
 
-# The runs that wait to be taken go into the save with the log: one handed over while the player is
-# not free waits with the DLL too, a loaded save takes back those its log holds, and a new game or a
-# world that closes forgets them.
+# A run handed over while the player is not free waits in the DLL's log, which nothing is asked of
+# meanwhile; a loaded save hands its log back, and a world that closes forgets it.
 queued = []
+nexts = 0
 fake.answer("story.replay_queue") { |waiting_entry| queued << waiting_entry["id"]; nil }
-fake.answer("story.replay_log") { |request| logs << request; request["log"] ? [entry] : [] }
+fake.answer("story.replay_next") { |_request| nexts += 1; nil }
+fake.answer("story.replay_log") { |request| logs << request; [] }
 def MGQ_MpOverworldSync.map_free?; false; end
 MGQ_MpStoryReplay.receive(entry)
 MGQ_MpStoryReplay.update
-held = [queued, MGQ_MpStoryReplay.waiting.map { |waiting_entry| waiting_entry["id"] }]
-MGQ_MpStoryReplay.new_game
-after_new_game = MGQ_MpStoryReplay.waiting.size
+held = [queued, nexts]
 $game_system.instance_variable_set(:@mgq_mp_replay_log, { "version" => 1 })
 MGQ_MpStoryReplay.loaded
-after_load = MGQ_MpStoryReplay.waiting.map { |waiting_entry| waiting_entry["id"] }
 MGQ_MpStoryReplay.forget
-check("a run that waits to be taken waits in the save's log too, comes back with a loaded save and is forgotten by a new game or a world that closes",
-      [held, after_new_game, after_load, MGQ_MpStoryReplay.waiting, logs.last], [[["e1"], ["e1"]], 0, ["e1"], [], { "log" => nil, "place" => nil }])
+check("a run handed over while the player is not free waits in the DLL's log, which a loaded save hands back and a world that closes forgets",
+      [held, logs.last(2)], [[["e1"], 0], [{ "log" => { "version" => 1 }, "place" => [0, 0, 0, 0] }, { "log" => nil, "place" => nil }]])
 def MGQ_MpOverworldSync.map_free?; true; end
 
 # A battle the opener's run fought is noted by the command that started it once the battle ended,
@@ -1026,7 +1062,7 @@ check("and their answer plays on", [waiting.state, $game_party.item_number(81), 
 
 # Another player's battle drop of a key item gives the receiver the item, with no event to replay,
 # and the DLL tells the notice from what they held before and after (user decision 2026-11-05).
-fake.answer("story.replay_take") { |_request| { "do" => "gain", "items" => [[511, 1]] } }
+decide(fake) { |_request| { "do" => "gain", "items" => [[511, 1]] } }
 fake.answer("story.replay_done") { |request| done << request; { "notice" => "Ana won a battle drop for everyone: Silver Key." } }
 new_game
 $notices = []
@@ -1034,7 +1070,7 @@ MGQ_MpStoryReplay.receive("id" => "d1", "site" => ["game", "drop"], "stream" => 
                           "start" => [], "inputs" => [], "derived" => false, "found" => true, "drops" => [[511, 1]])
 MGQ_MpStoryReplay.update
 check("another player's battle drop gives the receiver its key item, and the DLL its notice",
-      [$game_party.item_number(511), done.last["reached"], done.last["had"].assoc("i511"), done.last["has"].assoc("i511"), $notices, MGQ_MpStoryReplay.waiting],
+      [$game_party.item_number(511), done.last["reached"], done.last["had"].assoc("i511"), done.last["has"].assoc("i511"), $notices, $inbox],
       [1, true, nil, ["i511", 1, "Silver Key", false], ["Ana won a battle drop for everyone: Silver Key."], []])
 
 # The Queen's Cup final (map 483, event 86, page 1) read from the game folder BATTLE_GAME_DIR names,
@@ -1101,9 +1137,9 @@ def real_value(value)
 end
 
 if File.file?(GAME_MAP)
-  # A Raid World whose story the player follows, sharing every companion, which the replay's join
-  # asks about.
-  module MGQ_MpWorldStory; def self.active?; true; end; def self.mode; :world; end; def self.world_id; "w1"; end; end
+  # A Raid World whose story the player follows on the world's track, sharing every companion,
+  # which the replay's join asks about.
+  module MGQ_MpWorldStory; def self.active?; true; end; def self.mode; :world; end; def self.world_id; "w1"; end; def self.track; "world"; end; end
   # The world's companion sharing.
   module MGQ_MpWorld; def self.companion_sharing; :all; end; end
   # The party's companions as their ids in the party stand.
@@ -1122,7 +1158,7 @@ if File.file?(GAME_MAP)
     { "actions" => [["log", "left out the join of {actor:#{request['actor']}} a replay hands out: the world's companion sharing (all) brings them once the player's level reaches 60"]],
       "refused" => true }
   end
-  fake.answer("story.replay_take") { |_request| { "do" => "replay", "page" => 1 } }
+  decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
   fake.answer("story.replay_due") { |_request| [] }
   fake.answer("story.replay_done") { |request| done << request; nil }
   $maps[483] = RPG::Map.new({ 86 => RPG::Event.new([RPG::Page.new(real_page(GAME_MAP, 86, 1))]) })

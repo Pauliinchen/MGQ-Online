@@ -2,6 +2,7 @@
 #  bug_report_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Checked that the facts tell how the runs handed to the player stand
 #      Paulinchen  2026-11-07: Dropped the check of a Mod Framework older than the one the mod needs
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
 #                            - Kept a member's levels per kind in one Hash, as the game does
@@ -260,6 +261,10 @@ $asked = []
 (%w[tick snapped on_map wheel_refusal wheel wheel_gone take_opening send closed].map { |name| "report.#{name}" } + [report::Screenshot::TOPIC]).each do |topic|
   fake.answer(topic) { |request| $asked << [topic, request]; $answers.key?(topic) ? $answers[topic] : (topic == report::Screenshot::TOPIC || nil) }
 end
+sync = "2 replays waiting, the oldest for 3 min, 0 given up, 0 repaired"
+fake.answer("story.sync") { |_request| sync }
+check("the public facts end with how the runs handed to the player stand, as the DLL tells it", report.facts(SceneManager.scene).last, ["Sync", sync])
+fake.answer("story.sync") { |_request| nil }
 tree = Mod_Framework::UI::Engine::Tree
 # Whether any mod types, as the framework tells it, from $typing.
 Mod_Framework::UI.define_singleton_method(:typing?) { $typing == true }

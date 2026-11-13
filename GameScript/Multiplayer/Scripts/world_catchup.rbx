@@ -2,6 +2,8 @@
 #  world_catchup.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Looked at the player's story only at the quiet moment the replay waits for too
+#                            - Looked again once a replay gave a run up, whose rewards and joins the look gives
 #      Paulinchen  2026-11-12: Let a companion the world holds back join a replay's party until its end, which takes them back, so an event that waits for them still ends
 #      Paulinchen  2026-11-11: Left the items unlocking a job or race to the DLL, which reads them from the events database in every game language
 #      Paulinchen  2026-11-10: Left out the DLL's look while its question stays the one a quiet look last answered after a look at the roster's growth, and found the counted items once per revision of the mapping
@@ -280,13 +282,6 @@ module MGQ_MpWorldCatchup
     MGQ_MpWorldStory.active?
   end
 
-  # Reports whether the screens the catch-up may open wait, see MGQ_MpCoop.screens_wait?.
-  #
-  # @return [Boolean] Whether they do.
-  def self.screens_wait?
-    defined?(MGQ_MpCoop) && MGQ_MpCoop.respond_to?(:screens_wait?) && MGQ_MpCoop.screens_wait? ? true : false
-  end
-
   # Reports whether the player's story is held to their part: their story is behind the world's, or
   # their save noted them behind in their part while the world's story has not come since the save
   # loaded or the world opened, so a part's ending held on the map never starts before the relay
@@ -327,10 +322,10 @@ module MGQ_MpWorldCatchup
   end
 
   # Follows the catch-up for one frame: the relay's answer to shared companions and the orbs' event
-  # that waits, then every CHECK_FRAMES while the player is free one look of the DLL at their story
-  # (see look). Called after the map's update. Nothing goes on while a lost raid boss battle's
-  # defeat runs, which takes items its undo gives back: a restock meanwhile would give them twice
-  # (see MGQ_MpWorldStory.holding?).
+  # that waits, then every CHECK_FRAMES at a quiet moment (MGQ_MpStoryReplay.quiet?) one look of the
+  # DLL at their story (see look). Called after the map's update. Nothing goes on while a lost raid
+  # boss battle's defeat runs, which takes items its undo gives back: a restock meanwhile would give
+  # them twice (see MGQ_MpWorldStory.holding?).
   def self.tick
     return close unless active?
     return if MGQ_MpWorldStory.holding?
@@ -338,7 +333,7 @@ module MGQ_MpWorldCatchup
     note_world
     read_shared if @adding && MGQ_Multiplayer::Bridge.frame_number - @state_read >= STATE_FRAMES
     play_orb_event if @orbs_due
-    return if MGQ_Multiplayer::Bridge.frame_number - @checked < CHECK_FRAMES || !MGQ_MpWorldStory.quiet? || screens_wait?
+    return if MGQ_Multiplayer::Bridge.frame_number - @checked < CHECK_FRAMES || !MGQ_MpStoryReplay.quiet?
 
     @checked = MGQ_Multiplayer::Bridge.frame_number
     return if MGQ_MpWorldStory.mode.nil?
@@ -362,7 +357,7 @@ module MGQ_MpWorldCatchup
     audit = @audit_due
     vehicles = !audit && @vehicles_due
     request = snapshot.merge("look" => "tick", "audit" => audit, "vehicles" => vehicles)
-    stamp = [MGQ_MpWorldStory.world_id, @keys_rev, request]
+    stamp = [MGQ_MpWorldStory.world_id, @keys_rev, MGQ_MpStoryReplay.given_up, request]
     return if @ledger_sent && @quiet_look == stamp
 
     answer = call(CHECK_TOPIC, request.merge("growth" => @growth))
@@ -380,10 +375,11 @@ module MGQ_MpWorldCatchup
 
   # Keeps a look's question when its answer changed nothing in the game (see QUIET_ACTIONS) and
   # came from a look at the roster's growth too, so the same question would bring the same answer
-  # again: the DLL decides by the question, its tables and the save's notes alone, and every other
-  # call of the catch-up forgets the question kept (see call).
+  # again: the DLL decides by the question, its tables, the save's notes and the runs the replays
+  # gave up alone, and every other call of the catch-up forgets the question kept (see call).
   #
-  # @param stamp [Array] The world, the mapping's revision and the question without the growth.
+  # @param stamp [Array] The world, the mapping's revision, how many runs the replays gave up
+  #   (MGQ_MpStoryReplay.given_up) and the question without the growth.
   # @param answer [Hash] The look's answer.
   # @param gave [Boolean] Whether its actions gave anything.
   def self.keep_quiet(stamp, answer, gave)

@@ -2,6 +2,7 @@
 //  TakeLay.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Weighed the values the player keeps over the relay against the relay's own value before laying a frozen fight's hold
 //      Paulinchen  2026-11-12: Laid the world's value of a local step once it is past every one of the player's own steps, and told each step held or passed
 //      Paulinchen  2026-11-11: Created
 //
@@ -241,8 +242,13 @@ public sealed class TakeLay
     }
 
     /// <summary>
-    /// Lays one key, see <see cref="Lay"/>.
+    /// Lays one key, see <see cref="Lay"/>: the player's values kept over the relay's are weighed
+    /// against the relay's own value, and only then a frozen fight's held value is laid as a view.
     /// </summary>
+    /// <remarks>
+    /// Weighed against the held value, a player's value above it but not above the relay's was asked of
+    /// the relay at every take, and each answer brought the next take.
+    /// </remarks>
     /// <param name="key">The key.</param>
     /// <param name="text">The relay's value.</param>
     private void Put(StoryKey key, string text)
@@ -253,8 +259,8 @@ public sealed class TakeLay
             return;
         }
 
-        text = frozen.GetValueOrDefault(key) ?? text;
-        if (key.Kind == StoryKeyKind.Variable && (LocalStep(key, text) || KeptHigher(key, text)))
+        string view = frozen.GetValueOrDefault(key) ?? text;
+        if (key.Kind == StoryKeyKind.Variable && (LocalStep(key, view) || KeptHigher(key, text)))
         {
             return;
         }
@@ -264,13 +270,13 @@ public sealed class TakeLay
             return;
         }
 
-        if (Now(key) == text)
+        if (Now(key) == view)
         {
             return;
         }
 
-        story[key] = text;
-        writes.Add(new KeyValuePair<StoryKey, string>(key, text));
+        story[key] = view;
+        writes.Add(new KeyValuePair<StoryKey, string>(key, view));
     }
 
     /// <summary>
@@ -279,7 +285,7 @@ public sealed class TakeLay
     /// value is past every one of its steps, such as the Cup won, which no own step reaches.
     /// </summary>
     /// <param name="key">The variable.</param>
-    /// <param name="text">The relay's value.</param>
+    /// <param name="text">The value laid: the relay's, or a frozen fight's held value.</param>
     /// <returns>Whether it does.</returns>
     private bool LocalStep(StoryKey key, string text)
     {

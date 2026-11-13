@@ -2,6 +2,8 @@
 //  GameBridge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Handed the story the catch-up's count of repairs
+//                            - Handed the catch-up the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the story's lay the values the frozen fights hold
 //                            - Registered the mod topics without the Patch folder scripts, whose topic went
 //                            - Handed the catch-up's level to the story track
@@ -66,6 +68,7 @@ using MGQOnline.Bridge;
 using MGQOnline.Bridge.Native;
 using MGQOnline.Bridge.Ruby;
 using MGQOnline.Data.Sqlite;
+using MGQOnline.Game.Catchup;
 using MGQOnline.Game.Raid;
 using MGQOnline.Game.Topics;
 using MGQOnline.Game.Ui;
@@ -183,7 +186,8 @@ internal static unsafe class GameBridge
         WorldRoomTopics.Register(context);
         StoryTopics story = StoryTopics.Register(context);
         story.FrozenHeld = () => fights.Held;
-        CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel);
+        CatchupEngine catchup = CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel, () => story.GivenUpSites);
+        story.Repairs = () => catchup.Repairs;
         ServedTopics.Register(context, BattleSession.Current);
         context.Register(SnapTopic, (_, request) => Snap(request.AsArray()));
         ReportTopics.Register(context, BugReports.Current);

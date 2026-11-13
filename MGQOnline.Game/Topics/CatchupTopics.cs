@@ -2,6 +2,7 @@
 //  CatchupTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Handed the engine the sites of the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the player's level after each look to the story track the relay's gates read
 //      Paulinchen  2026-11-08: Told the scripts which classes of story keys are shared in a story
 //      Paulinchen  2026-11-05: Answered a Classic member's catch-up by the engine in its Classic settings
@@ -18,6 +19,7 @@
 //----------------------------------------------------------------
 
 using System;
+using System.Collections.Generic;
 using MGQOnline.Bridge;
 using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Catchup;
@@ -123,12 +125,14 @@ public static class CatchupTopics
     /// <param name="tables">Reads the catch-up's tables of the story mapping held, <see langword="null"/> before it came.</param>
     /// <param name="party">Reads what a Classic member's catch-up reads of the party beyond its tables, <see langword="null"/> for <see cref="ClassicParty.None"/>.</param>
     /// <param name="level">Hears the player's level after each look, see <see cref="CatchupEngine.LevelTaken"/>.</param>
+    /// <param name="givenUp">Reads the sites of the runs the player's replay gave up, see <see cref="CatchupEngine.GivenUp"/>.</param>
     /// <returns>The engine, for tests.</returns>
-    public static CatchupEngine Register(BridgeContext context, Func<CatchupTables?> tables, Func<ClassicParty>? party = null, Action<StoryLevel>? level = null)
+    public static CatchupEngine Register(BridgeContext context, Func<CatchupTables?> tables, Func<ClassicParty>? party = null, Action<StoryLevel>? level = null,
+        Func<IReadOnlyCollection<string>>? givenUp = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(tables);
-        CatchupEngine engine = new() { LevelTaken = level };
+        CatchupEngine engine = new() { LevelTaken = level, GivenUp = givenUp };
         context.Register(KeysTopic, (_, _) => tables() is { } held ? CatchupEngine.Keys(held) : null);
         context.Register(CheckTopic, (_, request) => engine.Check(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(NoteTopic, (_, request) => engine.Note(tables() ?? CatchupTables.Empty, request.AsHash()));

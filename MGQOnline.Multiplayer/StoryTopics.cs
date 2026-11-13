@@ -2,6 +2,10 @@
 //  StoryTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Wrote a line of how the runs handed to the player stand once a minute
+//                            - Told the catch-up the sites of the runs of the world's log the player's replay gave up
+//                            - Asked the relay again for each value the player keeps only once
+//                            - Kept each entry of the player's track in the save's log as it came, in place of handing the scripts one at a time
 //      Paulinchen  2026-11-12: Logged each local step a take held or passed with the variable, both values and the map
 //      Paulinchen  2026-11-11: Laid the relay's take over the player's story and asked the relay again for the values the player keeps
 //                            - Told the main story's progress of the whole track waiting, which the opening reads before it is taken
@@ -173,6 +177,12 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     }
 
     /// <summary>
+    /// Gets the sites of the runs of the world's log the player's replay gave up, whose rewards and
+    /// companion joins the catch-up gives instead, see <see cref="RunLog.GivenUpSites"/>.
+    /// </summary>
+    internal IReadOnlyCollection<string> GivenUpSites => _log.GivenUpSites();
+
+    /// <summary>
     /// Takes the player's level the catch-up's look read, which the relay's level gates hear.
     /// </summary>
     /// <param name="level">The level.</param>
@@ -253,13 +263,6 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// writes recorded before it: its entry, see <see cref="ReplayEntry.Write"/>. Answers nil.
     /// </summary>
     public const string HandEntryTopic = "story.hand_entry";
-
-    /// <summary>
-    /// The topic that walks the entries of the player's track, see <see cref="StoryTrack.NextRun"/>:
-    /// <c>{"free", "waiting"}</c>, whether the player stands free on the map and the ids of the runs
-    /// the game holds waiting. Answers the next entry, nil while none is due.
-    /// </summary>
-    public const string StreamTopic = "story.stream";
 
     /// <summary>
     /// The event of how the story on tracks stands, see <see cref="StatusOf"/>.
@@ -491,7 +494,6 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             topics._track.Hand(ReplayEntry.Read(request), topics.OpenerName());
             return null;
         });
-        context.Register(StreamTopic, (_, request) => topics.NextRun(request.AsHash()));
         RegisterReplay(context, topics);
         context.EveryFrame(_ => topics.Step());
         return topics;
@@ -802,7 +804,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
 
     /// <summary>
     /// Answers <see cref="LayTopic"/> by <see cref="TakeLay"/>, logs each local step it held or
-    /// passed, and asks the relay again for the values the player keeps.
+    /// passed, and asks the relay again for the values the player keeps, each once.
     /// </summary>
     /// <param name="request">{"values", "map", "x", "unlocks"}.</param>
     /// <returns>{"writes", "freezes"}, nil without a take or a mapping.</returns>
@@ -844,10 +846,9 @@ internal sealed partial class StoryTopics : IStoryTrackHost
                 : $"story track: kept the player's own step {step.Own} of {step.Key} on map {map} over the world's {world}");
         }
 
-        if (laid.Requests.Count > 0)
+        if (_track.AskAgain(laid.Requests) is { Count: > 0 } asked)
         {
-            Log.Write($"story track: kept the player's {string.Join(", ", laid.Requests.Select(write => write.Key))} over the relay's lower value and asked the relay for it again");
-            _track.Write(laid.Requests);
+            Log.Write($"story track: kept the player's {string.Join(", ", asked.Select(write => write.Key))} over the relay's lower value and asked the relay for it again");
         }
 
         return new RubyHash
@@ -855,17 +856,6 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             { "writes", new RubyArray(laid.Writes.Select(write => (RubyValue)StoryPlain.Row(write.Key, write.Value))) },
             { "freezes", new RubyArray(laid.Freezes.Select(fight => (RubyValue)new RubyArray { fight.Key.Id, StoryPlain.ValueOf(fight.Key, fight.Value) })) },
         };
-    }
-
-    /// <summary>
-    /// Answers <see cref="StreamTopic"/>.
-    /// </summary>
-    /// <param name="request">{"free", "waiting"}.</param>
-    /// <returns>The next entry, nil while none is due.</returns>
-    private RubyValue NextRun(RubyHash request)
-    {
-        HashSet<string> waiting = request["waiting"].IsNil ? [] : [.. request["waiting"].AsArray().Select(id => id.AsText())];
-        return _track.NextRun(request["free"] is RubyBool { Flag: true }, waiting) is { } entry ? entry.Write() : RubyNil.Value;
     }
 
     /// <summary>
@@ -882,8 +872,9 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     }
 
     /// <summary>
-    /// Runs the story's frame: the connection, the relay's frames, the mapping, the telling's end of
-    /// frame, and the status and refusals the scripts read.
+    /// Runs the story's frame: the connection, the relay's frames, the entries of the player's track
+    /// into the save's log, the mapping, the telling's end of frame, and the status and refusals the
+    /// scripts read.
     /// </summary>
     private void Step()
     {
@@ -904,6 +895,12 @@ internal sealed partial class StoryTopics : IStoryTrackHost
                 _track.Receive(frame);
             }
 
+            while (_track.NextRun() is { } run)
+            {
+                _log.Queue(run);
+                Log.Write($"replay: entry {run.Id} of {run.Site}, number {run.Number} of {run.Stream}, waits to be taken");
+            }
+
             FollowMapping(_relay, false);
         }
         else if (_classicRelay is { } classic)
@@ -922,6 +919,8 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             _posted = status;
             _context.Events.Post(StatusEvent, status);
         }
+
+        Summarize();
     }
 
     /// <summary>
@@ -968,6 +967,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             {
                 _table = fetched;
                 _fetched = null;
+                _log.Release(RunHold.Lookup);
                 Log.Write($"story track: read the story mapping at revision {fetched.Rev}");
             }
 

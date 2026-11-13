@@ -2,7 +2,12 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Logged once why a run the player's game cannot decide yet waits, with the values it still lacks
+//      Paulinchen  2026-11-13: Gave up at once a run whose replay could not start, logging why
+//                            - Answered at each replay's end how many runs were given up since the game started
+//                            - Told how the runs handed to the player stand: how many wait, the oldest wait, how many were given up and repaired
+//                            - Logged that the catch-up gives the rewards and companion joins of a run of the world's log given up
+//                            - Answered the one run due now from the save's log in place of a run the scripts held, past the runs that cannot be decided yet, and kept a replayed run until its replay ended
+//                            - Logged once why a run the player's game cannot decide yet waits, with the values it still lacks
 //      Paulinchen  2026-11-12: Picked a replay's page without asking for an item the player holds
 //                            - Counted every failed replay, by a script error too, not only one that ran out of time
 //                            - Counted a replay that ran out of time and left its run waiting for good after the third
@@ -131,21 +136,23 @@ internal sealed partial class StoryTopics
     public const string ReplayQueueTopic = "story.replay_queue";
 
     /// <summary>
-    /// The topic that takes a run handed to the player: {"entry", "values" (the rows of the player's
-    /// own things asked for: keys and companions, see <see cref="StoryPlain"/>)}.
-    /// Answers {"do"=>"done"},
-    /// {"needs"=>[[kind, key], ...]}, {"do"=>"pending", "why"}, {"do"=>"replay", "page" (from 1, nil for
-    /// a common event), "sibling", "inputs" (the entry's, less the answers of the choices that are
-    /// the receiver's, whom the replay asks them), "recorded" (the entry's every input, those an
-    /// earlier release named by their place among the kept commands named anew)}, {"do"=>"gain",
-    /// "items" ([[item, count], ...] of another player's battle drops)} or {"unknown"=>true} without an events database
-    /// or, for a run with a choice, before the scopes were read.
+    /// The topic that takes the one run due now of those the save's log holds waiting to be taken
+    /// (see <see cref="RunLog.Next"/>): {"values" (the rows of the player's own things asked for: keys
+    /// and companions, see <see cref="StoryPlain"/>), "asking" (whether a replay waits for the player's
+    /// answer)}. Answers {"needs"=>[[kind, key], ...]}, nil while no run is due, or the run's "entry"
+    /// with {"do"=>"done"}, {"do"=>"pending", "why"}, {"do"=>"replay", "page" (from 1, nil for a
+    /// common event), "sibling", "inputs" (the entry's, less the answers of the choices that are the
+    /// receiver's, whom the replay asks them), "recorded" (the entry's every input, those an earlier
+    /// release named by their place among the kept commands named anew)} or {"do"=>"gain", "items"
+    /// ([[item, count], ...] of another player's battle drops)}. A run that cannot be decided yet
+    /// waits in the log and the next is answered.
     /// </summary>
-    public const string ReplayTakeTopic = "story.replay_take";
+    public const string ReplayNextTopic = "story.replay_next";
 
     /// <summary>
-    /// The topic that takes a replay ending: {"entry", "reached" (whether it reached the step's
-    /// writes), "failed" (whether it stopped at the scripts' time limit or by a script error),
+    /// The topic that takes a replay ending: {"entry", "later" (whether it asks the player while
+    /// another replay waits for their answer, so it waits for that), "reached" (whether it reached the
+    /// step's writes), "failed" (whether it stopped at the scripts' time limit or by a script error),
     /// "before" (the rows of the value the replay found of each key of the step), "reads" (the rows
     /// of the player's own things it read), "had" and "has" (what the player held before and after:
     /// [[key, amount, name, sum], ...])}. Answers {"notice"} (nil for none).
@@ -154,7 +161,8 @@ internal sealed partial class StoryTopics
 
     /// <summary>
     /// The topic that takes the waiting runs one of whose reads changed: {"values" (rows)}.
-    /// Answers [entry, ...] to take again first, or {"needs"=>[[kind, key], ...]}.
+    /// Answers [entry, ...] to take again first, or {"needs"=>[[kind, key], ...]} to a request
+    /// without values.
     /// </summary>
     public const string ReplayDueTopic = "story.replay_due";
 
@@ -178,6 +186,17 @@ internal sealed partial class StoryTopics
     public const string ReplayLogSaveTopic = "story.replay_log_save";
 
     /// <summary>
+    /// The topic that tells how the runs handed to the player stand, for a bug report: nil in; the
+    /// text of <see cref="SyncSummary"/> out.
+    /// </summary>
+    public const string SyncTopic = "story.sync";
+
+    /// <summary>
+    /// Bridge frames between two lines of how the runs handed to the player stand, a minute.
+    /// </summary>
+    private const int SummaryFrames = 3600;
+
+    /// <summary>
     /// The kind of an input that answers a choice.
     /// </summary>
     private const string ChoiceInput = "choice";
@@ -196,10 +215,42 @@ internal sealed partial class StoryTopics
     /// Why each run the player's game could not decide yet waits, as logged last, by its entry's id.
     /// </summary>
     /// <remarks>
-    /// The scripts try such a run again in its turn, every few frames, so a refusal logged at each
-    /// try would flood the log.
+    /// The log picks such a run again whenever what it waits for may have come, so a refusal logged
+    /// at each try would flood the log.
     /// </remarks>
     private readonly Dictionary<string, string> _refusals = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The player's own things each run not decided yet asked for, by its entry's id.
+    /// </summary>
+    private readonly Dictionary<string, HashSet<string>> _asked = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The bridge frame each run that waits was first seen waiting at, by its entry's id.
+    /// </summary>
+    private readonly Dictionary<string, long> _waitingSince = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The line of how the runs stand written last, <see langword="null"/> before the first.
+    /// </summary>
+    private string? _summarized;
+
+    /// <summary>
+    /// The bridge frame the last line of how the runs stand was looked at.
+    /// </summary>
+    private long _summarizedAt;
+
+    /// <summary>
+    /// How many runs the player's replays gave up since the game started, which every replay's end
+    /// answers, so the catch-up looks again once one more was given up.
+    /// </summary>
+    private int _givenUp;
+
+    /// <summary>
+    /// Gets or sets how many runs given up the catch-up repaired, see
+    /// <see cref="CatchupEngine.Repairs"/>.
+    /// </summary>
+    internal Func<int> Repairs { get; set; } = () => 0;
 
     /// <summary>
     /// The scopes read last, with the list and world type they were read for.
@@ -227,7 +278,7 @@ internal sealed partial class StoryTopics
             topics._log.Queue(ReplayEntry.Read(request));
             return null;
         });
-        context.Register(ReplayTakeTopic, (_, request) => topics.ReplayTake(request.AsHash()));
+        context.Register(ReplayNextTopic, (_, request) => topics.ReplayNext(request.AsHash()));
         context.Register(ReplayDoneTopic, (_, request) => topics.ReplayDone(request.AsHash()));
         context.Register(ReplayDueTopic, (_, request) => topics.ReplayDue(request.AsHash()));
         context.Register(ReplayResetTopic, (_, request) =>
@@ -249,6 +300,7 @@ internal sealed partial class StoryTopics
         context.Register(ReplayDeriveTopic, (_, request) => topics.ReplayDerive(request.AsHash()));
         context.Register(ReplayKeyChestsTopic, (_, request) => topics.ReplayKeyChests(request.AsHash()));
         context.Register(RepairTopic, (_, request) => topics.Repair(request.AsHash()));
+        context.Register(SyncTopic, (_, _) => topics.SyncSummary());
     }
 
     /// <summary>
@@ -445,6 +497,7 @@ internal sealed partial class StoryTopics
 
         KeyScopes scopes = party ? KeyScopes.Classic(list) : KeyScopes.Raid(list);
         _scopes = (list, party, scopes);
+        _log.Release(RunHold.Lookup);
         return scopes;
     }
 
@@ -648,26 +701,57 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
-    /// Answers <see cref="ReplayTakeTopic"/>, and drops a run it decides from the queue.
+    /// Answers <see cref="ReplayNextTopic"/>: decides the runs due in their order until one is
+    /// decided or asks for values; a run done or waiting leaves the queue, one replayed or gained
+    /// stays there until its end (<see cref="ReplayDoneTopic"/>), and one that cannot be decided yet
+    /// waits in it while the later runs are decided.
     /// </summary>
-    /// <param name="request">{"entry", "values"}.</param>
-    /// <returns>The answer.</returns>
-    private RubyHash ReplayTake(RubyHash request)
+    /// <param name="request">{"values", "asking"}.</param>
+    /// <returns>The answer, nil while no run is due.</returns>
+    private RubyValue ReplayNext(RubyHash request)
     {
-        ReplayEntry entry = ReplayEntry.Read(request["entry"]);
-        RubyHash answer = Decide(entry, StoryPlain.ThingTextsOf(request["values"]));
-        if (answer.ContainsKey("do"))
+        Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
+        if (request["asking"] is not RubyBool { Flag: true })
         {
-            _log.Taken(entry);
-            _refusals.Remove(entry.Id);
+            _log.Release(RunHold.Question);
         }
 
-        return answer;
+        while (_log.Next() is { } entry)
+        {
+            RubyHash answer = Decide(entry, values);
+            if (answer.ContainsKey("needs"))
+            {
+                return answer;
+            }
+
+            if (answer["do"] is not RubyString { Text: var outcome })
+            {
+                _log.Hold(entry, RunHold.Lookup);
+                continue;
+            }
+
+            if (outcome is "replay" or "gain")
+            {
+                _log.Playing(entry);
+            }
+            else
+            {
+                _log.Taken(entry);
+            }
+
+            _refusals.Remove(entry.Id);
+            _asked.Remove(entry.Id);
+            answer["entry"] = entry.Write();
+            return answer;
+        }
+
+        return RubyNil.Value;
     }
 
     /// <summary>
     /// Decides a run handed to the player by rule 2: done when the log claims it, still waiting while
-    /// it waits, else the page the player's game shows decides whether it is replayed or waits.
+    /// it waits, else the page the player's game shows decides whether it is replayed or waits. A run
+    /// still lacking values of the player's it asked for before waits until one of them reads.
     /// </summary>
     /// <param name="entry">The run's entry.</param>
     /// <param name="values">The player's own values the request holds, by name as the save's log keeps them.</param>
@@ -710,12 +794,23 @@ internal sealed partial class StoryTopics
         PagePick pick = match.Pick(entry.Site, new ReplayView(entry.Start, own), entry.Keys.Keys);
         if (own.Missing.Count > 0)
         {
-            // The first ask carries no values; a later one that still lacks some was not answered whole.
-            if (values.Count > 0)
+            HashSet<string> asked = _asked.TryGetValue(entry.Id, out HashSet<string>? before) ? before : _asked[entry.Id] = new(StringComparer.Ordinal);
+            // The first ask carries no values; a later one that lacks only values asked before cannot read them.
+            if (values.Count > 0 && own.Missing.All(asked.Contains))
             {
-                Refuse(entry, $"it still lacks the player's own {string.Join(", ", own.Missing)}");
+                var reads = new Dictionary<string, string>(own.Reads, StringComparer.Ordinal);
+                foreach (string missing in own.Missing)
+                {
+                    reads[missing] = string.Empty;
+                }
+
+                _log.Pend(entry, reads);
+                string lacking = $"it lacks the player's own {string.Join(", ", own.Missing)}, which could not be read";
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {lacking}");
+                return new RubyHash { { "do", "pending" }, { "why", lacking } };
             }
 
+            asked.UnionWith(own.Missing);
             return NeedsOf(own.Missing);
         }
 
@@ -755,7 +850,7 @@ internal sealed partial class StoryTopics
         }
 
         _refusals[entry.Id] = why;
-        Log.Write($"replay: entry {entry.Id} of {entry.Site} cannot be decided yet and waits behind the later runs, {why}");
+        Log.Write($"replay: entry {entry.Id} of {entry.Site} cannot be decided yet and waits while the later runs go on, {why}");
     }
 
     /// <summary>
@@ -843,18 +938,36 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
-    /// Answers <see cref="ReplayDoneTopic"/>: logs a replay that reached the step's writes and
-    /// tells its notice, or keeps one that did not waiting, counting one that failed.
+    /// Answers <see cref="ReplayDoneTopic"/>: takes the run off the queue, logs a replay that reached
+    /// the step's writes and tells its notice, or keeps one that did not waiting, counting one that
+    /// failed, and gives up at once one that could not start; one that asks while another waits for
+    /// the player's answer waits for that answer.
     /// </summary>
     /// <remarks>
     /// A replay can fail after it kept its changes, so "reached" wins over "failed"; replaying it
     /// again would give the player its gains twice.
     /// </remarks>
     /// <param name="request">The replay's end.</param>
-    /// <returns>{"notice"}.</returns>
+    /// <returns>{"notice", "given_up" (how many runs were given up since the game started)}.</returns>
     private RubyHash ReplayDone(RubyHash request)
     {
         ReplayEntry entry = ReplayEntry.Read(request["entry"]);
+        if (request["later"] is RubyBool { Flag: true })
+        {
+            _log.Hold(entry, RunHold.Question);
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} asks the player and waits until they answered the question another replay asks");
+            return DoneAnswer(null);
+        }
+
+        _log.Taken(entry);
+        if (request["unplayable"] is RubyString { Text: var why })
+        {
+            _log.GiveUp(entry);
+            _givenUp++;
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} cannot be replayed, {why}, and is given up; {GivenUpPay(entry)}");
+            return DoneAnswer(null);
+        }
+
         if (request["reached"] is not RubyBool { Flag: true })
         {
             Dictionary<string, string> reads = StoryPlain.ThingTextsOf(request["reads"]);
@@ -862,22 +975,45 @@ internal sealed partial class StoryTopics
             {
                 _log.Pend(entry, reads);
                 Log.Write($"replay: entry {entry.Id} of {entry.Site} did not reach its step and waits");
-                return new RubyHash { { "notice", RubyNil.Value } };
+                return DoneAnswer(null);
             }
 
             int count = _log.Failed(entry, reads);
-            Log.Write(count < RunLog.FailuresAllowed
-                ? $"replay: entry {entry.Id} of {entry.Site} failed ({count} of {RunLog.FailuresAllowed} times) and waits"
-                : $"replay: entry {entry.Id} of {entry.Site} failed {count} times and is given up; only the player's own run of its event takes its step");
-            return new RubyHash { { "notice", RubyNil.Value } };
+            if (count < RunLog.FailuresAllowed)
+            {
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} failed ({count} of {RunLog.FailuresAllowed} times) and waits");
+            }
+            else
+            {
+                _givenUp++;
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} failed {count} times and is given up; {GivenUpPay(entry)}");
+            }
+
+            return DoneAnswer(null);
         }
 
         Dictionary<StoryKey, string> found = ReplayEntry.KeysOf(request["before"]);
         _log.Replayed(entry, entry.Keys.ToDictionary(pair => pair.Key, pair => found.GetValueOrDefault(pair.Key, pair.Value)));
         string? notice = ReplayNotice.Text(entry, ReplayNotice.Read(request["had"]), ReplayNotice.Read(request["has"]));
         Log.Write($"replay: entry {entry.Id} of {entry.Site} replayed{(notice is null ? string.Empty : $": {notice}")}");
-        return new RubyHash { { "notice", notice } };
+        return DoneAnswer(notice);
     }
+
+    /// <summary>
+    /// Tells what takes the step of a run given up instead of its replay.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <returns>The text.</returns>
+    private static string GivenUpPay(ReplayEntry entry) => StoryTrack.IsTrackStream(entry.Stream)
+        ? "the catch-up gives its rewards and companion joins from its tables"
+        : "only the player's own run of its event takes its step";
+
+    /// <summary>
+    /// Answers a replay's end, see <see cref="ReplayDone"/>.
+    /// </summary>
+    /// <param name="notice">The notice, <see langword="null"/> for none.</param>
+    /// <returns>{"notice", "given_up"}.</returns>
+    private RubyHash DoneAnswer(string? notice) => new() { { "notice", notice is null ? RubyNil.Value : notice }, { "given_up", _givenUp } };
 
     /// <summary>
     /// Answers <see cref="ReplayDueTopic"/>.
@@ -888,7 +1024,7 @@ internal sealed partial class StoryTopics
     {
         Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
         string[] lacking = [.. _log.PendingReads().Where(name => !values.ContainsKey(name))];
-        if (lacking.Length > 0)
+        if (lacking.Length > 0 && values.Count == 0)
         {
             return NeedsOf(lacking);
         }
@@ -903,6 +1039,52 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
+    /// Tells how the runs handed to the player stand: how many wait, to be taken or for their own
+    /// things, how long the oldest of them waits, and how many were given up and repaired.
+    /// </summary>
+    /// <returns>The text, such as "2 replays waiting, the oldest for 3 min, 1 given up, 1 repaired".</returns>
+    private string SyncSummary()
+    {
+        long now = _context.Frame;
+        HashSet<string> waiting = [.. _log.WaitingIds()];
+        foreach (string id in _waitingSince.Keys.Where(id => !waiting.Contains(id)).ToList())
+        {
+            _waitingSince.Remove(id);
+        }
+
+        foreach (string id in waiting)
+        {
+            _waitingSince.TryAdd(id, now);
+        }
+
+        int givenUp = _log.Pending.Count(run => _log.GivenUp(run.Entry.Id));
+        string oldest = waiting.Count == 0 ? string.Empty : $", the oldest for {(now - _waitingSince.Values.Min()) / SummaryFrames} min";
+        return $"{waiting.Count} replays waiting{oldest}, {givenUp} given up, {Repairs()} repaired";
+    }
+
+    /// <summary>
+    /// Writes the line of how the runs handed to the player stand once a minute, while any waits,
+    /// was given up or repaired, and once more as that ends.
+    /// </summary>
+    private void Summarize()
+    {
+        if (_context.Frame - _summarizedAt < SummaryFrames)
+        {
+            return;
+        }
+
+        _summarizedAt = _context.Frame;
+        string summary = SyncSummary();
+        if (summary == _summarized && summary.StartsWith("0 replays waiting, 0 given up, 0 repaired", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _summarized = summary;
+        Log.Write($"sync: {summary}");
+    }
+
+    /// <summary>
     /// Answers <see cref="ReplayLogTopic"/>: takes the save's log, or begins one at its place.
     /// </summary>
     /// <param name="request">{"log", "place"}.</param>
@@ -911,6 +1093,7 @@ internal sealed partial class StoryTopics
     {
         RunPlace? place = ReplayEntry.PlaceOf(request["place"]);
         _refusals.Clear();
+        _asked.Clear();
         if (request["log"].IsNil)
         {
             _log = RunLog.Begin(place);

@@ -2,7 +2,8 @@
 //  CatchupEngineTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Checked that Galda comes back for a player whose world's log holds its step
+//      Paulinchen  2026-11-13: Checked that a run of the world's log whose replay was given up pays the rows of its site once
+//                            - Checked that Galda comes back for a player whose world's log holds its step
 //                            - Checked that the restock gives back a lost key item but none the story used up
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-11-05: Read a chest without the flags only older games needed
@@ -267,6 +268,35 @@ public sealed class CatchupEngineTests
         Assert.Equal(new RubyArray { new RubyArray { "give", "i", 600, 1, "g:map:36:18:1:i600", true }, new RubyArray { "give", "i", 602, 1, "g:map:40:2:1:i602", true } },
             new RubyArray(first.Where(action => action.AsArray()[0].AsText() == "give")));
         Assert.DoesNotContain(again, action => action.AsArray()[0].AsText() == "give");
+    }
+
+    /// <summary>
+    /// Asserts that a run of the world's log whose replay the player's game gave up pays the rows of
+    /// its site from the tables once (user decision 2026-11-13): its reward is given and its
+    /// companion joins, though the player's story passed the rows and a look noted them done before.
+    /// </summary>
+    [Fact]
+    public void GivenUpReplay_PaysTheRowsOfItsSiteOnce()
+    {
+        CatchupTables tables = Read("""
+            {"rewards": [{"kind": "item", "id": 601, "amount": 1, "site": "map:36:19:1", "part": "2", "step": 30, "side": null, "marks": [["v", 1001, 30]], "ran": true}],
+             "joins": [{"actor": 163, "persona": 163, "site": "map:36:19:1", "part": "2", "step": 30, "side": null, "marks": [["v", 1001, 30]], "gate": 20, "rule": "level", "index": 1, "ran": true}]}
+            """);
+        RubyHash request = Request(new RubyArray { new RubyArray { 1, 1, 50, RubyNil.Value } });
+        request["log"] = new RubyHash { { "s", new RubyArray() }, { "v", new RubyArray { new RubyArray { 1001, 25 } } }, { "ss", new RubyArray() } };
+        request["items"] = new RubyHash { { "i601", 0 } };
+        string[] givenUp = [];
+        var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } }, GivenUp = () => givenUp };
+        RubyArray Paid() => new(engine.Check(tables, request)["actions"].AsArray().Where(action => action.AsArray()[0].AsText() is "give" or "join"));
+
+        RubyArray before = Paid();
+        givenUp = ["map:36:19:1"];
+        RubyArray paid = Paid();
+        RubyArray again = Paid();
+
+        Assert.Empty(before);
+        Assert.Equal(new RubyArray { new RubyArray { "give", "i", 601, 1, "g:map:36:19:1:i601", true }, new RubyArray { "join", 163, 20, "level 20 reached" } }, paid);
+        Assert.Empty(again);
     }
 
     /// <summary>

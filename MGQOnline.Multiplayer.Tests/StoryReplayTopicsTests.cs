@@ -2,7 +2,12 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Covered a run whose page shows by four of the receiver's values, all asked at once
+//      Paulinchen  2026-11-13: Covered a run whose replay asks while another waits for the answer being held until it came
+//                            - Covered a run whose replay cannot start being given up at once
+//                            - Checked that the end of the replay that gives a run up answers one more run given up
+//                            - Checked that the sync summary counts a run given up apart from those that wait
+//                            - Took each run as the one due now of the save's log, kept until its replay ended, and covered a run that cannot be decided yet holding back no later run
+//                            - Covered a run whose page shows by four of the receiver's values, all asked at once
 //      Paulinchen  2026-11-12: Covered the replay of a found item's page and of a page that needs an item, neither waiting on what the receiver holds
 //                            - Covered a save of 0.7.0.1 whose run waited on an item the player held
 //                            - Covered a save of 0.7.0 whose run waited on everything the player held
@@ -319,12 +324,86 @@ public sealed class StoryReplayTopicsTests
     public void Take_ReplaysThePageTheReceiverShowsOrWaits()
     {
         RubyHash entry = Entry();
+        RubyHash other = OtherMembers(entry);
 
         Assert.Equal(new RubyHash { { "needs", new RubyArray { Self(1, 7, "A") } } }, Take(entry, []));
         Assert.Equal(new RubyHash { { "do", "replay" }, { "page", 1 }, { "sibling", false }, { "inputs", new RubyArray() }, { "recorded", new RubyArray() } }, Take(entry, [Row(Self(1, 7, "A"), false)]));
-        Assert.Equal("pending", Take(entry, [Row(Self(1, 7, "A"), true)])["do"].AsText());
+        Assert.Equal("pending", Take(other, [Row(Self(1, 7, "A"), true)])["do"].AsText());
         Assert.Equal(new RubyArray(), Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Self(1, 7, "A"), true) } } }));
-        Assert.Equal(new RubyArray { entry }, Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Self(1, 7, "A"), false) } } }));
+        Assert.Equal(new RubyArray { other }, Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Self(1, 7, "A"), false) } } }));
+    }
+
+    /// <summary>
+    /// Asserts that a run the player's game cannot decide yet, a choice before who keeps each key
+    /// was read, holds back no later run: the run after it is replayed meanwhile, and the held run
+    /// once who keeps each key was read.
+    /// </summary>
+    [Fact]
+    public void Next_PassesARunThatCannotBeDecidedYet()
+    {
+        RubyHash choice = Entry();
+        choice["id"] = "c1";
+        choice["site"] = Page(1, 10, 1);
+        choice["stream"] = "story:lead";
+        choice["scope"] = "world";
+        choice["keys"] = new RubyArray { Row(Switch(305), false) };
+        choice["inputs"] = new RubyArray { new RubyArray { new RubyArray { Page(1, 10, 1), 102, 0 }, 0, "choice", 1 } };
+        Call(StoryTopics.ReplayQueueTopic, choice);
+        Call(StoryTopics.ReplayQueueTopic, Entry());
+        RubyHash Next(RubyArray values) => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values }, { "asking", false } }).AsHash();
+
+        RubyHash first = Next([]);
+        RubyHash later = Next([Row(Self(1, 7, "A"), false)]);
+        Call(StoryTopics.ReplayScopesTopic, new RubyHash { { "party", true } });
+        RubyHash held = Next([]);
+
+        Assert.Equal(new RubyArray { Self(1, 7, "A") }, first["needs"]);
+        Assert.Equal(("x1", "replay"), (later["entry"].AsHash()["id"].AsText(), later["do"].AsText()));
+        Assert.Equal(("c1", "replay"), (held["entry"].AsHash()["id"].AsText(), held["do"].AsText()));
+    }
+
+    /// <summary>
+    /// Asserts that a run whose replay asks the player while another replay waits for their answer
+    /// is held until that answer came: it is not picked while the scripts ask, and is picked and
+    /// replayed once they no longer do.
+    /// </summary>
+    [Fact]
+    public void Next_HoldsARunThatAsksWhileAnotherWaitsForTheAnswer()
+    {
+        RubyHash Asking(string id)
+        {
+            RubyHash entry = Entry();
+            entry["id"] = id;
+            entry["site"] = Page(1, 10, 1);
+            entry["stream"] = "story:lead";
+            entry["scope"] = "world";
+            entry["keys"] = new RubyArray { Row(Switch(305), false) };
+            entry["inputs"] = new RubyArray { new RubyArray { new RubyArray { Page(1, 10, 1), 102, 0 }, 0, "choice", 1 } };
+            return entry;
+        }
+
+        Call(StoryTopics.ReplayScopesTopic, new RubyHash { { "party", true } });
+        Call(StoryTopics.ReplayQueueTopic, Asking("a1"));
+        Call(StoryTopics.ReplayQueueTopic, Asking("a2"));
+        RubyValue Next(bool asking) => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", asking } });
+        void Done(RubyValue entry, bool later) => Call(StoryTopics.ReplayDoneTopic, later
+            ? new RubyHash { { "entry", entry }, { "later", true } }
+            : new RubyHash
+            {
+                { "entry", entry }, { "reached", true }, { "before", new RubyArray { Row(Switch(305), false) } }, { "reads", new RubyArray() }, { "had", new RubyArray() },
+                { "has", new RubyArray() },
+            });
+
+        RubyValue first = Next(false).AsHash()["entry"];
+        RubyValue second = Next(true).AsHash()["entry"];
+        Done(second, later: true);
+        RubyValue whileAsking = Next(true);
+        Done(first, later: false);
+        RubyHash answered = Next(false).AsHash();
+
+        Assert.Equal(("a1", "a2"), (first.AsHash()["id"].AsText(), second.AsHash()["id"].AsText()));
+        Assert.True(whileAsking.IsNil);
+        Assert.Equal(("a2", "replay"), (answered["entry"].AsHash()["id"].AsText(), answered["do"].AsText()));
     }
 
     /// <summary>
@@ -358,6 +437,7 @@ public sealed class StoryReplayTopicsTests
     {
         RubyHash needsItem = OtherMembers(Ran([Change(Switch(300), false, true)], site: Page(1, 15, 2)).AsHash());
         RubyHash givesItem = OtherMembers(Ran([], site: Page(1, 15, 1), found: [new RubyArray { 665, 1 }]).AsHash());
+        givesItem["id"] = "x8";
 
         RubyHash Replay(int page) => new() { { "do", "replay" }, { "page", page }, { "sibling", false }, { "inputs", new RubyArray() }, { "recorded", new RubyArray() } };
 
@@ -390,7 +470,8 @@ public sealed class StoryReplayTopicsTests
 
     /// <summary>
     /// Asserts that a run handed to the player that waits to be taken is kept in the save's log, so a
-    /// save made before it is taken hands it back at its load, and that taking it leaves the queue.
+    /// save made before it is taken, or while its replay runs, hands it back at its load, and that the
+    /// replay's end takes it off the queue.
     /// </summary>
     [Fact]
     public void Queue_KeepsTheRunsWaitingToBeTakenInTheSave()
@@ -401,8 +482,14 @@ public sealed class StoryReplayTopicsTests
         Call(StoryTopics.ReplayQueueTopic, entry);
         RubyValue queued = Reload();
         Take(entry, [Row(Self(1, 7, "A"), false)]);
+        RubyValue playing = Reload();
+        Call(StoryTopics.ReplayDoneTopic, new RubyHash
+        {
+            { "entry", entry }, { "reached", true }, { "before", new RubyArray() }, { "reads", new RubyArray() }, { "had", new RubyArray() }, { "has", new RubyArray() },
+        });
 
         Assert.Equal(new RubyArray { entry }, queued);
+        Assert.Equal(new RubyArray { entry }, playing);
         Assert.Equal(new RubyArray(), Reload());
     }
 
@@ -518,7 +605,9 @@ public sealed class StoryReplayTopicsTests
     /// Asserts that a page of the player's history whose replay fails is tried again when what it
     /// read changes, its count kept in a save made while it waits to be taken, and that after the
     /// third failure it is never due nor derived again (U26: the Queen's Cup final froze the game in
-    /// each session it was retried, and a script error restaged it on every change of its reads).
+    /// each session it was retried, and a script error restaged it on every change of its reads),
+    /// which the sync summary counts as given up, not waiting, and the replay's end answers as one
+    /// more run given up, which has the catch-up look again.
     /// </summary>
     [Fact]
     public void Done_GivesUpARunAfterItsThirdReplayFailed()
@@ -527,34 +616,58 @@ public sealed class StoryReplayTopicsTests
         RubyHash derived = Call(StoryTopics.ReplayDeriveTopic, request).AsHash();
         Call(StoryTopics.ReplayQueueTopic, derived);
         RubyValue Due(int story) => Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Variable(1001), story) } } });
-        void Fail(int story)
+        long Fail(int story)
         {
             Take(derived, [Row(Self(1, 7, "A"), false), Row(Variable(1001), story)]);
-            Call(StoryTopics.ReplayDoneTopic, new RubyHash
+            return Call(StoryTopics.ReplayDoneTopic, new RubyHash
             {
                 { "entry", derived }, { "reached", false }, { "failed", true }, { "before", new RubyArray() }, { "reads", new RubyArray { Row(Variable(1001), story) } },
                 { "had", new RubyArray() }, { "has", new RubyArray() },
-            });
+            }).AsHash()["given_up"].AsLong();
         }
 
-        Fail(3);
+        long givenUpFirst = Fail(3);
         RubyValue dueAgain = Due(4);
         RubyValue reloaded = Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value) }, { "place", RubyNil.Value } });
         Fail(4);
         Due(5);
-        Fail(5);
+        long givenUpThird = Fail(5);
 
+        Assert.Equal((0L, 1L), (givenUpFirst, givenUpThird));
         Assert.Equal(new RubyArray { derived }, dueAgain);
         Assert.Equal(new RubyArray { derived }, reloaded);
         Assert.Equal(new RubyArray(), Due(6));
+        Assert.Equal("0 replays waiting, 1 given up, 0 repaired", Call(StoryTopics.SyncTopic, RubyNil.Value).AsText());
         Assert.Equal(new RubyHash { { "waits", "derived:map:1:7:1" } }, Call(StoryTopics.ReplayDeriveTopic, request));
         Assert.Equal("pending", Take(derived, [Row(Self(1, 7, "A"), false), Row(Variable(1001), 6)])["do"].AsText());
     }
 
     /// <summary>
+    /// Asserts that a run whose replay cannot start, its list missing from the player's game, is
+    /// given up at once, as it read nothing that could wake it: the replay's end answers one more run
+    /// given up, the sync summary counts it given up, not waiting, and it is never taken again.
+    /// </summary>
+    [Fact]
+    public void Done_GivesUpARunWhoseReplayCannotStart()
+    {
+        RubyHash entry = Entry();
+        Take(entry, [Row(Self(1, 7, "A"), false)]);
+
+        RubyHash done = Call(StoryTopics.ReplayDoneTopic, new RubyHash
+        {
+            { "entry", entry }, { "reached", false }, { "unplayable", "no list to replay at [\"map\", 1, 7, 1]" }, { "before", new RubyArray() }, { "reads", new RubyArray() },
+            { "had", new RubyArray() }, { "has", new RubyArray() },
+        }).AsHash();
+
+        Assert.Equal(1L, done["given_up"].AsLong());
+        Assert.Equal("0 replays waiting, 1 given up, 0 repaired", Call(StoryTopics.SyncTopic, RubyNil.Value).AsText());
+        Assert.Equal("pending", Take(entry, [Row(Self(1, 7, "A"), false)])["do"].AsText());
+    }
+
+    /// <summary>
     /// Asserts that the log of a save made before failed replays were counted loads with its steps
-    /// and waiting runs, and that a replay that kept its changes before it failed counts as
-    /// replayed, so its gains are not given twice.
+    /// and the run that waits to be taken, and that a replay that kept its changes before it failed
+    /// counts as replayed, so its gains are not given twice.
     /// </summary>
     [Fact]
     public void Log_ReadsASaveWithoutCountsOfFailedReplays()
@@ -565,14 +678,14 @@ public sealed class StoryReplayTopicsTests
             { "entry", entry }, { "reached", true }, { "failed", true }, { "before", new RubyArray { Row(Self(1, 7, "A"), false), Row(Switch(2045), true) } },
             { "reads", new RubyArray() }, { "had", new RubyArray() }, { "has", new RubyArray() },
         });
-        Call(StoryTopics.ReplayQueueTopic, OtherMembers(entry));
+        Call(StoryTopics.ReplayQueueTopic, entry);
         RubyHash saved = Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value).AsHash();
         bool counted = saved.Remove("failures");
 
         RubyValue queued = Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", saved }, { "place", RubyNil.Value } });
 
         Assert.True(counted);
-        Assert.Equal(new RubyArray { OtherMembers(entry) }, queued);
+        Assert.Equal(new RubyArray { entry }, queued);
         Assert.Equal("done", Take(entry, [])["do"].AsText());
     }
 
@@ -821,12 +934,23 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
-    /// Hands the player's game an entry.
+    /// Hands the player's game an entry, which the save's log answers as the run due now.
     /// </summary>
     /// <param name="entry">The entry.</param>
     /// <param name="values">The rows of the receiver's values the request holds.</param>
-    /// <returns>The answer.</returns>
-    private RubyHash Take(RubyHash entry, RubyArray values) => Call(StoryTopics.ReplayTakeTopic, new RubyHash { { "entry", entry }, { "values", values } }).AsHash();
+    /// <returns>The answer, without the entry it names.</returns>
+    private RubyHash Take(RubyHash entry, RubyArray values)
+    {
+        Call(StoryTopics.ReplayQueueTopic, entry);
+        RubyHash answer = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values }, { "asking", false } }).AsHash();
+        if (answer.TryGetValue("entry", out RubyValue? taken))
+        {
+            Assert.Equal(entry["id"], taken.AsHash()["id"]);
+            answer.Remove("entry");
+        }
+
+        return answer;
+    }
 
     /// <summary>
     /// Names a map event's page as the scripts hand a site over.

@@ -2,6 +2,7 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Read the runs handed to the player from the DLL's log, the replay keeping none
 #      Paulinchen  2026-11-11: Checked that a story common event that runs by itself waits for a watched telling's story and during a follow, as a story event of the map does
 #                            - Checked that a sort whose values the DLL names over many rounds still sorts the list
 #      Paulinchen  2026-11-06: Kept the screen of choices open through the script's open_screen
@@ -676,6 +677,9 @@ MGQ_MpStoryKeys.instance_variable_set(:@scopes, nil)
 $world_bridge.answer("story.replay_reads") { |_request| [] }
 $world_bridge.answer("story.replay_ran") { |request| $ran << request; { "id" => "e#{$ran.size}", "site" => request["site"], "scope" => "party", "stream" => request["party_stream"] } }
 $world_bridge.answer("story.replay_wire") { |entry| "WIRE:#{entry['id']}" }
+# The runs handed to the player, which the DLL's log keeps until they are taken.
+$replay_queued = []
+$world_bridge.answer("story.replay_queue") { |entry| $replay_queued << entry; nil }
 # Stands in for the DLL's writing of a whole story (ClassicStoryLists.Full), which always fits a
 # message here.
 $world_bridge.answer("story.classic_full") { |lists| { "z" => lists, "part" => false } }
@@ -762,10 +766,10 @@ MGQ_MpCoopEvents.instance_variable_set(:@chest_keys_map, nil)
 SceneManager.scene = Scene_Battle.new
 MGQ_MpCoopEvents.take_entry(friend, { "replay" => "WIRE:x1", "party" => "p1" })
 check("a chest a member opened waits to play in the player's own game, named by who opened it, in a battle too",
-      [MGQ_MpStoryReplay.waiting.map { |entry| [entry["id"], entry["opener"]] }, $game_party.items["Elixir"]], [[["x1", "Friend"]], 0])
+      [$replay_queued.map { |entry| [entry["id"], entry["opener"]] }, $game_party.items["Elixir"]], [[["x1", "Friend"]], 0])
 MGQ_MpCoopEvents.take_entry(MGQ_MpOverworldSync::Peers::Peer.new(8, { "party" => "p9" }, nil, false), { "replay" => "WIRE:x2", "party" => "p1" })
-check("strangers hand over nothing", MGQ_MpStoryReplay.waiting.size, 1)
-MGQ_MpStoryReplay.waiting.clear
+check("strangers hand over nothing", $replay_queued.size, 1)
+$replay_queued.clear
 SceneManager.scene = Scene_Map.new
 $sent.clear
 MGQ_MpCoopEvents.hand_entry("id" => "w1", "site" => ["map", 4, 9, 1], "scope" => "world", "stream" => "story")
@@ -784,9 +788,9 @@ MGQ_MpCoopEvents.take_entry(leader, { "replay" => "WIRE:w2", "party" => "p1" })
 MGQ_MpCoopEvents.take_entry(friend, { "replay" => "WIRE:w3", "party" => "p1" })
 MGQ_MpCoopEvents.take_entry(leader, { "replay" => "WIRE:w7", "party" => "p1", "opener" => "Friend" })
 check("a member who follows the leader's story waits to play the leader's run in their own game, in the stream of the leader's story, not of their own, named by who ran it",
-      MGQ_MpStoryReplay.waiting.map { |entry| entry.values_at("id", "stream", "opener", "place") },
+      $replay_queued.map { |entry| entry.values_at("id", "stream", "opener", "place") },
       [["w2", "story:l", "Leader", [12, 0, 0, 0]], ["w7", "story:l", "Friend", [12, 0, 0, 0]]])
-MGQ_MpStoryReplay.waiting.clear
+$replay_queued.clear
 $sent.clear
 MGQ_MpCoopEvents.hand_entry("id" => "w4", "site" => ["map", 4, 9, 1], "scope" => "world", "stream" => "story")
 check("a member's own run of the story waits to go to the leader with their requests", $sent, [])
@@ -833,12 +837,12 @@ check("asking the DLL with the writes, the values the leader's story holds and t
       merge_asks.first.values_at("writes", "runs").map { |list| list.map { |entry| entry.is_a?(Hash) ? entry["id"] : entry } }, [[[0, 2280, false, true], [1, 1020, 5, 3]], ["w5"]])
 check("a member's run whose writes changed the leader's story goes to the party in the leader's stream, named by its opener, and plays in the leader's game too",
       [$sent.select { |_, f| f["replay"] }.map { |seat, f| [seat, f["replay"], f["opener"]] },
-       MGQ_MpStoryReplay.waiting.map { |entry| entry.values_at("id", "stream", "opener") }],
+       $replay_queued.map { |entry| entry.values_at("id", "stream", "opener") }],
       [[[-1, "WIRE:w5", "Friend"]], [["w5", MGQ_MpStoryKeys.story_stream(:me), "Friend"]]])
-MGQ_MpStoryReplay.waiting.clear
+$replay_queued.clear
 $sent.clear
 MGQ_MpCoopStory.take(friend, story_changes("req", "s" => [[2280, true]], "runs" => ["WIRE:w6"]))
-check("one whose writes changed nothing of it goes to nobody", [$sent.select { |_, f| f["replay"] }, MGQ_MpStoryReplay.waiting], [[], []])
+check("one whose writes changed nothing of it goes to nobody", [$sent.select { |_, f| f["replay"] }, $replay_queued], [[], []])
 MGQ_MpCoopStory.take(MGQ_MpOverworldSync::Peers::Peer.new(8, { "id" => "s", "party" => "p9" }, nil, false),
                      story_changes("req", "s" => [[2281, true]]))
 check("a stranger's request is refused", raw($game_switches)[2281], nil)
@@ -1601,7 +1605,7 @@ $game_map.interpreter.setup(chest_page.list, 5)
 $game_map.interpreter.run
 check("a Raid World's chests are personal: opening one tells nobody, party or not", $sent.select { |_, f| f["replay"] }, [])
 MGQ_MpCoopEvents.take_entry(leader, { "replay" => "WIRE:x5", "party" => "p1" })
-check("and one a party member opened is not played", MGQ_MpStoryReplay.waiting, [])
+check("and one a party member opened is not played", $replay_queued, [])
 $game_map.events = {}
 MGQ_MpCoopEvents.instance_variable_set(:@chest_keys_map, nil)
 

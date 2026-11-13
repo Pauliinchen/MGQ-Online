@@ -2,6 +2,7 @@
 //  StoryTrackRunsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Expected the entries handed without waiting for the game to take the one before, whether the player is free or not
 //      Paulinchen  2026-11-11: Entered the story without a level, as the track now does
 //      Paulinchen  2026-11-09: Checked that an entry handed before the player fell behind is done when they come back
 //      Paulinchen  2026-10-31: Created
@@ -51,9 +52,9 @@ public sealed class StoryTrackRunsTests
     }
 
     /// <summary>
-    /// Asserts that the entries of the track are handed in their order, each once, the next only
-    /// after the game took the one before, which the relay hears; and that an entry pushed while
-    /// earlier ones are still to come waits for them.
+    /// Asserts that the entries of the track are handed in their order, each once and each taken as
+    /// it is handed, which the relay hears; and that an entry pushed while earlier ones are still to
+    /// come waits for them.
     /// </summary>
     [Fact]
     public void NextRun_HandsTheEntriesInOrderAndEachOnce()
@@ -64,32 +65,14 @@ public sealed class StoryTrackRunsTests
         track.Receive(Live("world", Run(2, "two")));
         track.Receive(Live("world", Run(4, "four")));
 
-        var handed = new List<string?> { track.NextRun(true, [])?.Id, track.NextRun(true, ["one"])?.Id, track.NextRun(true, [])?.Id, track.NextRun(true, [])?.Id };
+        var handed = new List<string?> { track.NextRun()?.Id, track.NextRun()?.Id, track.NextRun()?.Id };
         string asked = host.Sent.Last();
         track.Receive(Page("world", false, Run(3, "three")));
-        handed.AddRange([track.NextRun(true, [])?.Id, track.NextRun(true, [])?.Id, track.NextRun(true, [])?.Id]);
+        handed.AddRange([track.NextRun()?.Id, track.NextRun()?.Id, track.NextRun()?.Id]);
 
-        Assert.Equal(["one", null, "two", null, "three", "four", null], handed);
+        Assert.Equal(["one", "two", null, "three", "four", null], handed);
         Assert.Equal("""{"t":"runs","track":"world","after":2}""", asked);
         Assert.Equal([1, 2, 3, 4], host.Sent.Where(frame => frame.Contains("\"took\"")).Select(frame => JsonDocument.Parse(frame).RootElement.GetProperty("n").GetInt32()));
-    }
-
-    /// <summary>
-    /// Asserts that nothing is handed while the player is not free, as in a battle, and that the
-    /// walk goes on after it.
-    /// </summary>
-    [Fact]
-    public void NextRun_WaitsWhileThePlayerIsNotFree()
-    {
-        var host = new Host();
-        StoryTrack track = Placed(host, last: 1);
-        track.Receive(Page("world", false, Run(1, "gift")));
-
-        ReplayEntry? inBattle = track.NextRun(false, []);
-        ReplayEntry? after = track.NextRun(true, []);
-
-        Assert.Null(inBattle);
-        Assert.Equal(("gift", "Ana"), (after?.Id, after?.Opener));
     }
 
     /// <summary>
@@ -103,10 +86,10 @@ public sealed class StoryTrackRunsTests
         var host = new Host();
         StoryTrack track = Placed(host, last: 1, on: "t1");
         track.Receive(Page("t1", false, Run(1, "own", "raid:w1:t1")));
-        ReplayEntry? own = track.NextRun(true, []);
+        ReplayEntry? own = track.NextRun();
         track.Receive(State("world", cursor: 0, last: 1));
         track.Receive(Page("world", false, Run(1, "world", "raid:w1:world")));
-        ReplayEntry? world = track.NextRun(true, []);
+        ReplayEntry? world = track.NextRun();
         RunLog log = RunLog.Begin(null);
         log.Ran(Site, new Dictionary<StoryKey, string> { [Key("v50")] = "n0" }, "story", "ran");
 
@@ -131,7 +114,7 @@ public sealed class StoryTrackRunsTests
         track.Receive(Page("world", false, Run(4, "four")));
 
         Assert.Equal("""{"t2":1,"world":3}""", sync.RootElement.GetProperty("cursors").GetRawText());
-        Assert.Equal(4, track.NextRun(true, [])?.Number);
+        Assert.Equal(4, track.NextRun()?.Number);
     }
 
     /// <summary>
@@ -145,12 +128,12 @@ public sealed class StoryTrackRunsTests
         var host = new Host();
         StoryTrack track = Placed(host, last: 1);
         track.Receive(Page("world", false, Run(1, "gift")));
-        ReplayEntry? handed = track.NextRun(true, []);
+        ReplayEntry? handed = track.NextRun();
         host.Saved["raid:w1:world"] = 1;
         track.Receive(State("t5", cursor: 0, last: 0));
         track.Receive(State("world", cursor: 0, last: 1));
         track.Receive(Page("world", false, Run(1, "gift")));
-        ReplayEntry? again = track.NextRun(true, []);
+        ReplayEntry? again = track.NextRun();
 
         Assert.Equal("gift", handed?.Id);
         Assert.Null(again);

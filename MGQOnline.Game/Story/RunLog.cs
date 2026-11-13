@@ -2,6 +2,9 @@
 //  RunLog.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Gave up at once a run whose replay cannot start
+//                            - Named the sites of the runs of a Raid World's tracks given up
+//                            - Picked the one run due now past those a replay plays or that cannot be decided yet, and kept a run until its replay ended
 //      Paulinchen  2026-11-12: Tried a waiting run of an older save that read an item the player held once more
 //                            - Tried a waiting run of an older save that read everything the player held once more
 //                            - Counted every failed replay of a run, by a script error too, not only one that ran out of time
@@ -99,6 +102,18 @@ public sealed record RunStep(ReplaySite Site, IReadOnlyDictionary<StoryKey, stri
 }
 
 /// <summary>
+/// What a run that waits to be taken but cannot be decided yet waits for, outside the save.
+/// </summary>
+public enum RunHold
+{
+    /// <summary>The story mapping, who keeps each key or the events database, which decide it.</summary>
+    Lookup,
+
+    /// <summary>The player's answer to the question another replay asks, as the game asks one at a time.</summary>
+    Question,
+}
+
+/// <summary>
 /// A run handed to the player that waits for one of their own things.
 /// </summary>
 /// <param name="Entry">The run's entry.</param>
@@ -165,6 +180,17 @@ public sealed class RunLog
     /// replayed, and its count must survive that.
     /// </remarks>
     private readonly Dictionary<string, int> _failures = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The runs handed to a replay that has not ended yet, by entry id; not saved, so a save made
+    /// meanwhile takes the run again.
+    /// </summary>
+    private readonly HashSet<string> _playing = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The runs that wait to be taken but cannot be decided yet, by entry id, with what they wait for.
+    /// </summary>
+    private readonly Dictionary<string, RunHold> _held = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a log.
@@ -320,13 +346,59 @@ public sealed class RunLog
     }
 
     /// <summary>
-    /// Drops a run from the queue once it was taken: done, waiting or replayed.
+    /// Drops a run from the queue once it was taken: done, waiting, or once its replay ended.
     /// </summary>
     /// <param name="entry">The run's entry.</param>
     public void Taken(ReplayEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         _queued.RemoveAll(queued => queued.Id == entry.Id);
+        _playing.Remove(entry.Id);
+        _held.Remove(entry.Id);
+    }
+
+    /// <summary>
+    /// Picks the run due now: the oldest that waits to be taken, past those a replay plays and those
+    /// that cannot be decided yet, so no run holds back a later one.
+    /// </summary>
+    /// <returns>Its entry, <see langword="null"/> for none.</returns>
+    public ReplayEntry? Next() => _queued.Find(entry => !_playing.Contains(entry.Id) && !_held.ContainsKey(entry.Id));
+
+    /// <summary>
+    /// Notes a run handed to a replay, which stays in the queue until the replay ended, see
+    /// <see cref="Taken"/>.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    public void Playing(ReplayEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _playing.Add(entry.Id);
+        _held.Remove(entry.Id);
+    }
+
+    /// <summary>
+    /// Holds a run that cannot be decided yet in the queue, past which <see cref="Next"/> picks the
+    /// later runs until <see cref="Release"/>.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="hold">What it waits for.</param>
+    public void Hold(ReplayEntry entry, RunHold hold)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _playing.Remove(entry.Id);
+        _held[entry.Id] = hold;
+    }
+
+    /// <summary>
+    /// Lets every run held for a thing be picked again, as that thing may have come.
+    /// </summary>
+    /// <param name="hold">The thing.</param>
+    public void Release(RunHold hold)
+    {
+        foreach (string id in _held.Where(pair => pair.Value == hold).Select(pair => pair.Key).ToList())
+        {
+            _held.Remove(id);
+        }
     }
 
     /// <summary>
@@ -362,6 +434,17 @@ public sealed class RunLog
     }
 
     /// <summary>
+    /// Gives a run up at once, as a replay of it cannot start, see <see cref="Failed"/>.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    public void GiveUp(ReplayEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _failures[entry.Id] = FailuresAllowed;
+        Pend(entry, new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    /// <summary>
     /// Reports whether a run is given up, see <see cref="Failed"/>.
     /// </summary>
     /// <param name="id">The run's entry id.</param>
@@ -374,6 +457,20 @@ public sealed class RunLog
     /// <param name="id">The run's entry id.</param>
     /// <returns>Whether it waits.</returns>
     public bool Waits(string id) => _queued.Exists(queued => queued.Id == id) || _pending.Exists(run => run.Entry.Id == id);
+
+    /// <summary>
+    /// Lists the sites of the runs of a Raid World's tracks given up, whose rewards and companion
+    /// joins the catch-up gives from its tables instead (user decision 2026-11-13).
+    /// </summary>
+    /// <returns>The sites, each once, as the catch-up's rows name them.</returns>
+    public IReadOnlyCollection<string> GivenUpSites() =>
+        [.. _pending.Where(run => GivenUp(run.Entry.Id) && StoryTrack.IsTrackStream(run.Entry.Stream)).Select(run => run.Entry.Site.ToString()).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Lists the runs that wait: to be taken, or for one of the player's own things, but those given up.
+    /// </summary>
+    /// <returns>Their entry ids.</returns>
+    public IEnumerable<string> WaitingIds() => _queued.Select(entry => entry.Id).Concat(_pending.Where(run => !GivenUp(run.Entry.Id)).Select(run => run.Entry.Id)).Distinct(StringComparer.Ordinal);
 
     /// <summary>
     /// Lists the player's own things the waiting runs read, but those given up.

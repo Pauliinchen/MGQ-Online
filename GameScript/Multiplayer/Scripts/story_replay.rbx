@@ -2,7 +2,11 @@
 #  story_replay.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Put a run the DLL cannot decide yet behind the other waiting runs, so it holds back none of them
+#      Paulinchen  2026-11-13: Told the DLL why a replay could not start, which gives its run up at once
+#                            - Noted how many runs the DLL gave up at each replay's end, which the catch-up's look reads
+#                            - Kept no queue of the runs handed to the player and took the one the DLL's log names due at each quiet moment, the others going on while a replay asks the player
+#                            - Took the runs handed to the player only at a quiet moment, which a lost raid boss battle's undo holds too
+#                            - Put a run the DLL cannot decide yet behind the other waiting runs, so it holds back none of them
 #      Paulinchen  2026-11-12: Ran a replay on the player's own holdings and undid a run it does not keep from one copy, instead of merging a staged copy back
 #                            - Ran a replay that asks the player again from its start with the answer and the inputs its earlier run read
 #                            - Read no item the player holds for the DLL, which picks a replay's page without one
@@ -69,11 +73,12 @@
 # The record names each input by the place of its command, see input_at, which the opener's game
 # records by, and by what it read; values are whole numbers, a yes or no 1 or 0.
 #
-# The runs handed to the player wait in order and are taken one at a time while the player stands
-# free on the map: the DLL decides by rule 2 whether a run is done, waits or is replayed, and which
-# page; a replay that asks the player waits for their answer on the choices' screen; the DLL builds
-# the one notice from what the player held before and after. The save keeps the DLL's log of the
-# steps its game took, with the runs that wait to be taken, so a save keeps what was handed to it.
+# The runs handed to the player wait in the DLL's log, which names the one due now at each quiet
+# moment (quiet?) and decides by rule 2 whether it is done, waits or is replayed, and which page;
+# a replay that asks the player waits for their answer on the choices' screen while the other runs
+# go on; the DLL builds the one notice from what the player held before and after. The save keeps
+# the DLL's log of the steps its game took, with the runs that wait to be taken, so a save keeps
+# what was handed to it.
 #
 # It must never break the game, so a failing replay stops, undoes what it changed and logs.
 module MGQ_MpStoryReplay
@@ -82,11 +87,11 @@ module MGQ_MpStoryReplay
   # What starts this script's lines in the log.
   LOG_TAG = "story replay"
 
-  # The DLL's topics of runs handed to the player, see StoryTopics.Replay.cs: whether and how a run
-  # is taken, a replay's end, the waiting runs due again, the save's log, a run's entry written for
-  # a message and read back, an entry of the player's own history, and a run handed to the player,
-  # which the log keeps until it is taken.
-  TAKE_TOPIC = "story.replay_take"
+  # The DLL's topics of runs handed to the player, see StoryTopics.Replay.cs: the run due now and how
+  # it is taken, a replay's end, the waiting runs due again, the save's log, a run's entry written
+  # for a message and read back, an entry of the player's own history, and a run handed to the
+  # player, which the log keeps until it is taken.
+  NEXT_TOPIC = "story.replay_next"
   DONE_TOPIC = "story.replay_done"
   DUE_TOPIC = "story.replay_due"
   LOG_TOPIC = "story.replay_log"
@@ -105,15 +110,17 @@ module MGQ_MpStoryReplay
   # How often a question to the DLL is asked again with the values it named lacking.
   NEEDS_ROUNDS = 3
 
-  # The runs handed to the player that wait to be taken, oldest first, as the save's log in the DLL
-  # keeps them too.
-  @waiting = []
-
   # The replay that waits for the player's answer: :replay, :entry, :had and :before; nil for none.
   @asking = nil
 
   # The frame of the last ask whether a waiting run is due again.
   @due_at = 0
+
+  # How many runs the DLL gave up since the game started, as a replay's end answered last.
+  @given_up = 0
+
+  # Why the last replay refused was refused, see refuse; nil for none.
+  @refused = nil
 
   # The codes of the commands the events database keeps, as MGQOnline.Data's EventSchema.KeptCodes,
   # which a list's shape covers.
@@ -393,78 +400,64 @@ module MGQ_MpStoryReplay
     @current ? @current.kept_change(what, amount) : amount
   end
 
-  # Refuses a replay, which leaves the game as it is.
+  # Refuses a replay, which leaves the game as it is, and keeps why for start.
   #
   # @param message [String] Why, for the log.
   # @return [nil] No replay.
   def self.refuse(message)
+    @refused = message
     log(message)
     nil
   end
 
-  # Takes a run handed to the player, which waits until it is taken in its turn, in the save's log
-  # too.
+  # Takes a run handed to the player, which waits in the save's log in the DLL until it is taken.
   #
   # @param entry [Hash] The run's entry, see ReplayEntry.Write in the DLL.
   def self.receive(entry)
     MGQ_Multiplayer::Bridge.call(QUEUE_TOPIC, entry)
-    @waiting << entry
-    log("entry #{entry['id']} of #{entry['site']} waits to be taken, #{@waiting.size} waiting")
+    log("entry #{entry['id']} of #{entry['site']} waits to be taken")
   end
 
-  # Lists the runs that wait to be taken.
-  #
-  # @return [Array<Hash>] Their entries, oldest first.
-  def self.waiting
-    @waiting
-  end
-
-  # Takes the oldest run that waits, one a frame so a queue of runs never holds one frame, while the
-  # player stands free on the map, and asks now and then whether a waiting run is due again. A run
-  # the DLL cannot decide yet goes behind the others and is tried again in its turn. Called after
-  # the map's update.
+  # Takes the run the DLL names due now, one a frame so a queue of runs never holds one frame, at a
+  # quiet moment, and asks now and then whether a waiting run is due again. Called after the map's
+  # update.
   def self.update
-    return unless free?
+    return unless quiet?
 
     due if MGQ_Multiplayer::Bridge.frame_number - @due_at >= DUE_FRAMES
-    return if @waiting.empty? || @asking
-
-    entry = @waiting.shift
-    taken = false
-    begin
-      taken = take(entry)
-    ensure
-      @waiting << entry unless taken
-    end
+    take(ask_with_values(NEXT_TOPIC, "asking" => @asking ? true : false))
   rescue => e
     log_once([:update, e.class], "taking a run failed: #{e.class}: #{e.message}")
   end
 
-  # Reports whether the player stands free on the map, outside their own events, a battle, a
-  # transfer and a PvP battle, and no screen waits (MGQ_MpCoop.screens_wait?), so a run handed to
-  # them may be taken.
+  # Reports whether this is a quiet moment, the one every step that changes the player's save
+  # outside their own play waits for, a run handed to them and the catch-up's look: the player
+  # stands free on the map, outside their own events, a battle, a transfer and a PvP battle, a Raid
+  # World's story placed them, and no replay, teller's scene, screen that waits
+  # (MGQ_MpCoop.screens_wait?) or lost raid boss battle's undo (MGQ_MpRaidFreeze.holding_writes?)
+  # runs.
   #
-  # @return [Boolean] Whether they do.
-  def self.free?
+  # @return [Boolean] Whether it is.
+  def self.quiet?
     return false unless MGQ_Multiplayer::Bridge.open? && defined?(MGQ_MpOverworldSync) && MGQ_MpOverworldSync.map_free?
     return false if defined?(MGQ_MpCoop) && MGQ_MpCoop.respond_to?(:screens_wait?) && MGQ_MpCoop.screens_wait?
+    return false if defined?(MGQ_MpCoopScene) && MGQ_MpCoopScene.pending?
+    return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.active? && MGQ_MpWorldStory.track.nil?
+    return false if defined?(MGQ_MpRaidFreeze) && MGQ_MpRaidFreeze.holding_writes?
 
-    !(defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running?)
+    !running? && !(defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running?)
   end
 
-  # Takes a run by rule 2: the DLL answers whether it is done, waits, or is replayed on which page
-  # with which of the opener's inputs; the choices it leaves out are asked of the player (rule 4).
-  # Another player's battle drops give their found items.
+  # Takes a run as the DLL decided it by rule 2: done, waiting, or replayed on which page with which
+  # of the opener's inputs; the choices it leaves out are asked of the player (rule 4). Another
+  # player's battle drops give their found items.
   #
-  # @param entry [Hash] The run's entry.
-  # @return [Boolean] Whether it was taken; false while the DLL cannot decide yet.
-  def self.take(entry)
-    answer = ask_with_values(TAKE_TOPIC, "entry" => entry)
-    return false unless answer.is_a?(Hash) && answer["do"]
+  # @param answer [Hash, nil] The DLL's answer, see story.replay_next; nil while no run is due.
+  def self.take(answer)
+    return unless answer.is_a?(Hash) && (entry = answer["entry"])
 
     start(answer["inputs"] ? entry.merge("inputs" => answer["inputs"]) : entry, answer["page"], answer["recorded"]) if answer["do"] == "replay"
     gain(entry, answer["items"]) if answer["do"] == "gain"
-    true
   end
 
   # Gives the player the found items another player's battle drops gave, and tells the DLL, which
@@ -480,7 +473,7 @@ module MGQ_MpStoryReplay
 
       $game_party.gain_item(item, count.to_i)
     end
-    answer = MGQ_Multiplayer::Bridge.call(DONE_TOPIC, "entry" => entry, "reached" => true, "before" => [], "reads" => [], "had" => had, "has" => holdings)
+    answer = done("entry" => entry, "reached" => true, "before" => [], "reads" => [], "had" => had, "has" => holdings)
     notice(answer, had)
   end
 
@@ -521,7 +514,10 @@ module MGQ_MpStoryReplay
     nil
   end
 
-  # Replays a run on the page the player's game picked.
+  # Replays a run on the page the player's game picked. A replay that cannot start, its list
+  # missing or the holdings not copied, tells the DLL why, which gives the run up at once: the
+  # holdings are what a save writes, so no later quiet moment copies them either, and a run that
+  # read nothing has nothing to wait for.
   #
   # @param entry [Hash] The run's entry.
   # @param page [Integer, nil] The page, from 1; nil for a common event.
@@ -529,12 +525,20 @@ module MGQ_MpStoryReplay
   #   choices asked of the player; nil when the entry holds it.
   def self.start(entry, page, recorded = nil)
     state = { :entry => entry }
+    @refused = nil
     replay = play(entry, :view => view_test, :own_write => own_write, :page => page, :recorded => recorded, :holdings => lambda { holdings },
                          :around_commit => lambda { |kept, keep| committing(state, kept, keep) })
-    return log("entry #{entry['id']} of #{entry['site']} could not be replayed") unless replay
+    unless replay
+      log("entry #{entry['id']} of #{entry['site']} could not be replayed")
+      return done("entry" => entry, "reached" => false, "unplayable" => @refused.to_s, "before" => [], "reads" => [], "had" => [], "has" => [])
+    end
 
     state[:replay] = replay
-    replay.state == :asking ? ask_player(state) : finish(state)
+    return finish(state) unless replay.state == :asking
+    return ask_player(state) unless @asking
+
+    log("entry #{entry['id']} of #{entry['site']} asks the player while another replay waits for their answer, so it waits for that")
+    done("entry" => entry, "later" => true)
   end
 
   # Measures what a replay keeps: the step's keys just before, what the player held as its kept run
@@ -559,9 +563,28 @@ module MGQ_MpStoryReplay
     replay = state[:replay]
     reads = replay.reads.map { |(kind, key), value| [kind, key, value] }
     reads.concat(replay.actors_read.map { |id| ["actor", id, own_value("actor", id)] })
-    answer = MGQ_Multiplayer::Bridge.call(DONE_TOPIC, "entry" => state[:entry], "reached" => replay.committed?, "failed" => replay.state == :failed,
-                                                      "before" => state[:before] || [], "reads" => reads, "had" => state[:had] || [], "has" => state[:has] || [])
+    answer = done("entry" => state[:entry], "reached" => replay.committed?, "failed" => replay.state == :failed,
+                   "before" => state[:before] || [], "reads" => reads, "had" => state[:had] || [], "has" => state[:has] || [])
     notice(answer, state[:had])
+  end
+
+  # Tells the DLL a replay ended and notes how many runs it gave up so far, which the catch-up's
+  # look reads (see given_up).
+  #
+  # @param request [Hash] The replay's end, see story.replay_done.
+  # @return [Hash, nil] The answer; nil when the DLL did not give one.
+  def self.done(request)
+    answer = MGQ_Multiplayer::Bridge.call(DONE_TOPIC, request)
+    @given_up = answer["given_up"] if answer.is_a?(Hash) && answer["given_up"]
+    answer
+  end
+
+  # How many runs the DLL gave up since the game started, whose rewards and joins the catch-up's
+  # next look gives, so a look whose question is the one kept still runs once it grew.
+  #
+  # @return [Integer] The count, as a replay's end answered last.
+  def self.given_up
+    @given_up
   end
 
   # Shows the notice the DLL answered for what the player got.
@@ -574,7 +597,7 @@ module MGQ_MpStoryReplay
   end
 
   # Shows the player the choice a replay waits on, on the choices' screen, with the message's last
-  # lines and the choice's labels; their stream waits meanwhile.
+  # lines and the choice's labels; the other runs go on meanwhile.
   #
   # @param state [Hash] The replay that asks, see finish.
   def self.ask_player(state)
@@ -601,14 +624,12 @@ module MGQ_MpStoryReplay
     log("answering a replay failed: #{e.class}: #{e.message}")
   end
 
-  # Asks the DLL which waiting runs one of whose reads changed are due again, and takes them first.
+  # Asks the DLL which waiting runs one of whose reads changed are due again, which its log takes
+  # first.
   def self.due
     @due_at = MGQ_Multiplayer::Bridge.frame_number
     answer = ask_with_values(DUE_TOPIC, {})
-    return unless answer.is_a?(Array) && !answer.empty?
-
-    log("#{answer.size} waiting runs are due again")
-    @waiting.unshift(*answer)
+    log("#{answer.size} waiting runs are due again") if answer.is_a?(Array) && !answer.empty?
   end
 
   # Tells whether a key is read at the run's start value in a replay, by who keeps it; nil while the
@@ -727,7 +748,7 @@ module MGQ_MpStoryReplay
     raid = defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?
     entry = MGQ_Multiplayer::Bridge.call(DERIVE_TOPIC, fields.merge("party" => !raid))
     return log("no entry of #{fields.values.first} for #{why}: the DLL derived none") unless entry.is_a?(Hash)
-    return if entry["waits"] || @waiting.any? { |waiting| waiting["id"] == entry["id"] }
+    return if entry["waits"]
 
     log("#{why}: #{entry['site']} is played in the player's own game")
     receive(entry)
@@ -751,20 +772,18 @@ module MGQ_MpStoryReplay
     log_of(nil, false)
   end
 
-  # Hands the DLL a save's log, and takes the runs that wait in it; the replay that waited on the
-  # player is forgotten.
+  # Hands the DLL a save's log, whose runs wait in it; the replay that waited on the player is
+  # forgotten.
   #
   # @param saved [Hash, nil] The log, nil for none.
   # @param placed [Boolean] Whether a save is open, whose place starts a log it lacks.
   def self.log_of(saved, placed)
     @asking = nil
-    @waiting = []
     return unless MGQ_Multiplayer::Bridge.open? && (!placed || $game_variables)
 
     place = placed ? MGQ_MpStoryIds.markers.map { |id| $game_variables[id].to_i } : nil
     answer = MGQ_Multiplayer::Bridge.call(LOG_TOPIC, "log" => saved, "place" => place)
-    @waiting = answer if answer.is_a?(Array)
-    log("#{@waiting.size} runs handed to the player wait in the save's log") unless @waiting.empty?
+    log("#{answer.size} runs handed to the player wait in the save's log") if answer.is_a?(Array) && !answer.empty?
   rescue => e
     log("handing the save's log over failed: #{e.class}: #{e.message}")
   end
