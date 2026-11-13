@@ -2,6 +2,8 @@
 #  battles_sync_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Checked that a call of the host's whose action result names no battler of this battle plays with the result's own battler
+#      Paulinchen  2026-11-13: Checked that a call naming a character outside the battle is recorded as what it does
 #      Paulinchen  2026-11-11: Dropped the check of the items used up, which only checked the party's stand-in
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
 #                            - Read the waiting box's lines from the wait and asked to leave through UI.confirm, leaving how it looks to the in-game suite
@@ -354,6 +356,21 @@ check("the battlers have the host's values", [hero.hp, MGQ_MpGame.get(hero, :sta
 check("the guest's own call draws the host's random number, with the host's action result", [scene.instance_variable_get(:@log_window).lines, foe.result.hp_damage], [[[foe, $host_draw]], 25])
 check("the message and who appears show in the guest's language", $game_message_texts, ["Take that!", "Slime appears!", "Party struck first!"])
 check("and the host's party struck first for the guest's command phase too", [$game_message.face_name, $game_message.face_index, playback.instance_variable_get(:@encounter)], ["Face", 1, [true, false]])
+sync.finish
+
+# A call naming a character outside the battle, such as a Backline character the game gave a
+# state, is recorded as what it does: the guest's own call would read that character as none and
+# fail (NoMethodError: undefined method `actor?' for nil).
+benched = Game_Actor.new(15)
+$game_party.own = [hero, foe, Game_Actor.new(13), Game_Actor.new(14), benched]
+$my_seat = 0
+sync.join_world(:host, "r2", [2], "the party")
+sync.battle_started
+asked_before = $live.asked("live.record").size
+recorder.start
+recorder.call("log", "display_added_states", [benched]) { recorder.event("log.add_text", "Actor15 is guarding.") }
+kinds = $live.asked("live.record").drop(asked_before).select { |request| request["op"] == "event" }.map { |request| request["values"][0] }
+check("the host records what a call naming a character outside the battle does, never the call", [kinds.include?("call"), kinds.include?("log.add_text")], [false, true])
 sync.finish
 
 # The waiting box: what the game waits for, whom it still waits for and for how long, the leave
@@ -769,6 +786,18 @@ check("a battler's time stop is taken", [$game_party.od_turn, $game_party.od_use
 $log.clear
 playback.play(scene, ["time_stop", 0, nil])
 check("and its end, without a log line", [$game_party.od_turn, $game_party.od_user, $log.grep(/time stop/).size], [0, nil, 0])
+
+# A call of the host's whose action result names a character this battle does not know, which the
+# DLL reads as none: the result belongs to the battler it is set on, whose damage texts read it
+# (Slots in a Classic battle: NoMethodError: undefined method `actor?' for nil).
+class BattleLog
+  attr_reader :owners
+  def display_result_owner(target); (@owners ||= []) << target.result.instance_variable_get(:@battler).equal?(target); end
+end
+$log.clear
+playback.play(scene, ["call", "log", "display_result_owner", 7, nil, [[foe, Game_ActionResult.new(nil)]], foe])
+check("a call whose action result names no battler of this battle plays with the result's own battler",
+      [scene.instance_variable_get(:@log_window).owners, $log.grep(/could not play/).size], [[true], 0])
 
 # The host's cut-ins and screen effects as the DLL keeps them; the DLL's checks are its own tests'.
 Object.send(:remove_const, :MGQ_MpCoopScene)

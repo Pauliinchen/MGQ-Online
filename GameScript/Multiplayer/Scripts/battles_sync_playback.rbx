@@ -2,6 +2,8 @@
 #  battles_sync_playback.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Gave each action result of a call of the host's the battler it is set on, whose damage texts read it
+#      Paulinchen  2026-11-13: Named the method of a call of the host's that failed
 #      Paulinchen  2026-11-11: Changed the party's gold and items as the host's battle changed them for the player's own characters
 #                            - Played the Slots and Poker the host's battle asks of the player's own characters
 #      Paulinchen  2026-11-05: Made the game's objects of the values the DLL read of the host's stream, and left out a send the DLL did not check
@@ -307,7 +309,8 @@ module MGQ_MpBattlesSync
       end
     rescue => e
       count(:failed)
-      MGQ_MpBattlesSync.log_once([:play, kind], "could not play #{kind}: #{e.class}: #{e.message}")
+      what = kind == "call" ? "call #{args[1].to_s[0, 40]}" : kind
+      MGQ_MpBattlesSync.log_once([:play, what], "could not play #{what}: #{e.class}: #{e.message}")
     end
 
     # Takes the host's time stop: the turns it lasts and the character who stopped time. A time stop
@@ -330,8 +333,9 @@ module MGQ_MpBattlesSync
 
     # Makes a call the host recorded with this game's own texts, see Recorder.call: the battle log
     # or the battle writes the line in this game's language, with the host's action results and
-    # random choices. Its waits are skipped while the guest catches up. The DLL let through only the
-    # calls this game's hooks list.
+    # random choices. Each result belongs to the battler it is set on, as the game makes them, since
+    # the host's may name a character this battle does not know, which reads as none. Its waits are
+    # skipped while the guest catches up. The DLL let through only the calls this game's hooks list.
     #
     # @param scene [Scene_Battle] The battle.
     # @param receiver [String] "log" or "scene".
@@ -342,7 +346,10 @@ module MGQ_MpBattlesSync
     # @param args [Array] The method's arguments.
     def self.call(scene, receiver, name, seed, subject, results, *args)
       Array(results).each do |battler, result|
-        MGQ_MpGame.set(battler, :result, result) if battler && result.is_a?(Game_ActionResult)
+        next unless battler && result.is_a?(Game_ActionResult)
+
+        MGQ_MpGame.set(result, :result_battler, battler)
+        MGQ_MpGame.set(battler, :result, result)
       end
       earlier = MGQ_MpGame.get(scene, :subject)
       begin

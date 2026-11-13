@@ -2,6 +2,7 @@
 #  battles_sync_recorder.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Recorded what a call does in place of the call when it names a character outside the battle, which the guest's own call would read as none
 #      Paulinchen  2026-11-05: Handed the events and the battlers' values to the DLL as values, which it writes as lines
 #      Paulinchen  2026-10-30: Buffered, counted and sent the host's recording through the DLL, which records a battler's values only when they changed
 #      Paulinchen  2026-10-23: Deleted the recording on file of the mirror match
@@ -31,6 +32,9 @@ module MGQ_MpBattlesSync
     # which keeps the events until they are sent, every 10 frames or once 200 wait, counts them and
     # records a battler's values only when they changed.
     RECORD_TOPIC = "live.record"
+
+    # How the stream names a battler the battle does not know, which the guest reads as none.
+    UNKNOWN_REF = "?"
 
     # Seeds a call's random choices are drawn from.
     SEED_RANGE = 1 << 30
@@ -151,11 +155,32 @@ module MGQ_MpBattlesSync
     # @return [Object] What the block returns.
     def self.call(receiver, name, args, subject = nil)
       return yield unless active? && !muted? && Wire.encodable?(args)
+      return outside(name) { yield } unless known?(args + [subject])
 
       values
       seed = rand(SEED_RANGE)
       event("call", receiver, name.to_s, seed, subject, results_of(args), *args)
       seeded(seed) { muted { yield } }
+    end
+
+    # Tells whether the guests' battles know every character among values, see ref.
+    #
+    # @param values [Array] The values, nested arrays too.
+    # @return [Boolean] Whether they do.
+    def self.known?(values)
+      values.flatten.all? { |value| !value.is_a?(Game_Battler) || ref(value) != UNKNOWN_REF }
+    end
+
+    # Records what a call does in place of the call, which names a character outside the battle,
+    # such as one of the Backline: the guest's own call would read that character as none. Logs it
+    # once per call.
+    #
+    # @param name [String] The method.
+    # @yield The call itself.
+    # @return [Object] What the block returns.
+    def self.outside(name)
+      MGQ_MpBattlesSync.log_once([:outside_call, name.to_s], "recorded what #{name} does in place of the call, which names a character outside the battle")
+      yield
     end
 
     # Records an event and leaves out what the block does, which the guest does its own way.
@@ -245,14 +270,14 @@ module MGQ_MpBattlesSync
     # the battle's mode names a character outside the battle.
     #
     # @param battler [Game_Battler] A battler, or the stand-in the game uses for automatic skills.
-    # @return [String] The reference, "?" for a battler the battle does not know.
+    # @return [String] The reference, UNKNOWN_REF for a battler the battle does not know.
     def self.ref(battler)
       battler = battler.observer if defined?(Game_Master) && battler.is_a?(Game_Master)
       party = $game_party.battle_members.index(battler)
       return "a#{party}" if party
 
       troop = $game_troop.members.index(battler)
-      troop ? "e#{troop}" : (MGQ_MpBattlesSync.mode.reserve_ref(battler) || "?")
+      troop ? "e#{troop}" : (MGQ_MpBattlesSync.mode.reserve_ref(battler) || UNKNOWN_REF)
     end
 
     # Sends the kept events, first letting the battle's mode tell the guests what its events may

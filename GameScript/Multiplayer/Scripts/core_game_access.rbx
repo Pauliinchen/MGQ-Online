@@ -2,6 +2,7 @@
 #  core_game_access.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Named the battler of an action result
 #      Paulinchen  2026-11-11: Named the map spriteset's parallax, its name and its picture sprites
 #                            - Named the party's gold
 #      Paulinchen  2026-11-06: Named the battle's target windows
@@ -77,6 +78,9 @@ module MGQ_MpGame
     :buffs => :@buffs,
     :actions => :@actions,
     :result => :@result,
+
+    # Game_ActionResult: the battler it belongs to, which its damage texts read.
+    :result_battler => :@battler,
 
     # Game_Battler: its battle counters, which hold its barriers.
     :counters => :@cnt,
