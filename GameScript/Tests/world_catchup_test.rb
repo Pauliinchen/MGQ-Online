@@ -2,6 +2,7 @@
 #  world_catchup_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Dropped the vehicle answer the DLL no longer gives for a vehicle only the world's log gave
 #      Paulinchen  2026-11-11: Handed the world's track with the keys the DLL lays at their defaults
 #                            - Expected no job or race items in the snapshot, which the DLL reads from the events database, and listed a job item among the key items
 #                            - Dropped the checks of the level the relay hears, which the DLL's catch-up tells it now
@@ -294,10 +295,10 @@ frames(40)
 check("the ship leaves once the player got off, at the look at everything that follows",
       [vehicle_map.call(:ship), answers.asked("catchup.check").last["audit"]], [0, true])
 $game_map.vehicle(:airship).set_location(2, 237, 239)
-answers.set("catchup.check", "actions" => [["vehicles", [nil, nil, true]]])
+answers.set("catchup.check", "actions" => [["vehicles", [false, false, true]]])
 catchup.level_up
 frames(40)
-check("a Galda on a map stays where it is, and one only the world's log gave stays too", [$game_map.vehicle(:airship).spot, vehicle_map.call(:ship)], [[2, 237, 239], 0])
+check("a Galda on a map stays where it is", $game_map.vehicle(:airship).spot, [2, 237, 239])
 $game_map.vehicle(:airship).set_location(0, 0, 0)
 $game_player.vehicle = $game_map.vehicle(:airship)
 catchup.level_up

@@ -107,10 +107,10 @@
 # at their gates, the world's key items and chests, the skills, classes and races the story teaches
 # the roster, what its power-ups change of the characters, the player's own values it sets and the
 # vehicles it gave. The rows give only the history the world's story was past where its log starts;
-# the world's track replays the runs after it. Makina by level and the companions a player missed
-# once a route finished come by playing their page in the player's game (story_replay.rbx). A key
-# item or an item unlocking a job or a race that any player's event gave or used up comes with the
-# replay of that run (story_keys.rbx).
+# the world's track replays the runs after it, all but the vehicles, which come back from either.
+# Makina by level and the companions a player missed once a route finished come by playing their
+# page in the player's game (story_replay.rbx). A key item or an item unlocking a job or a race that
+# any player's event gave or used up comes with the replay of that run (story_keys.rbx).
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpWorldCatchup
@@ -879,12 +879,10 @@ module MGQ_MpWorldCatchup
   end
 
   # Keeps the vehicles to the story as the DLL found it: one no event that gives it is behind the
-  # player's story or the world's leaves its map (park_vehicle), one the story gave before the
-  # world's log that stands on no map comes back to its start (return_vehicle), and one only the
-  # log gave stays where its replay put it.
+  # player's story or the world's leaves its map (park_vehicle), and one the story gave that stands
+  # on no map comes back to its start (return_vehicle).
   #
-  # @param given [Array<Boolean, nil>] Whether the story gave each vehicle, by VEHICLE_TYPES: nil
-  #   where only the world's log did.
+  # @param given [Array<Boolean>] Whether the story gave each vehicle, by VEHICLE_TYPES.
   def self.place_vehicles(given)
     VEHICLE_TYPES.each_with_index do |type, id|
       vehicle = $game_map.vehicle(type)

@@ -2,6 +2,7 @@
 //  CatchupEngineTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Checked that Galda comes back for a player whose world's log holds its step
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-11-05: Read a chest without the flags only older games needed
 //                            - Expected the chest a replay plays as [kind, key], and handed and expected sites as plain values
@@ -268,6 +269,30 @@ public sealed class CatchupEngineTests
     }
 
     /// <summary>
+    /// Asserts that a Raid World player past Galda's step, which the world's log holds, gets Galda
+    /// back from the look at everything after a load, as no replay of that step places it, while a
+    /// player before the step does not.
+    /// </summary>
+    [Fact]
+    public void LoggedGaldaStep_BringsGaldaBack()
+    {
+        CatchupTables tables = Seed();
+        static RubyHash At(long progress) => new() { { "s", new RubyArray() }, { "v", new RubyArray { new RubyArray { 1001, progress } } }, { "ss", new RubyArray() } };
+        RubyValue Galda(long progress)
+        {
+            RubyHash request = Request(new RubyArray());
+            request["audit"] = true;
+            request["own"] = At(progress);
+            request["log"] = At(10);
+            var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
+            return engine.Check(tables, request)["actions"].AsArray().Single(action => action.AsArray()[0].AsText() == "vehicles").AsArray()[1].AsArray()[2];
+        }
+
+        Assert.Equal(RubyBool.True, Galda(40));
+        Assert.Equal(RubyBool.False, Galda(30));
+    }
+
+    /// <summary>
     /// Asserts that a companion the player missed joins by the replay of their recruit page once a
     /// route finished, once, whose fight the derived entry counts as won, and that the companion
     /// setting Off adds no one.
@@ -322,6 +347,12 @@ public sealed class CatchupEngineTests
         { "own", new RubyHash { { "s", new RubyArray() }, { "v", new RubyArray { new RubyArray { 1001, 40 }, new RubyArray { 1143, 20 } } }, { "ss", new RubyArray() } } },
         { "roster", roster }, { "items", new RubyHash() },
     };
+
+    /// <summary>
+    /// Reads the tables of the relay's seed, see <see cref="TableFiles"/>.
+    /// </summary>
+    /// <returns>The tables.</returns>
+    private static CatchupTables Seed() => Read(TableFiles.TablesText());
 
     /// <summary>
     /// Reads tables of the relay's rows.
