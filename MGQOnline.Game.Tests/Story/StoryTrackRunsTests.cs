@@ -2,7 +2,8 @@
 //  StoryTrackRunsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Expected the entries handed without waiting for the game to take the one before, whether the player is free or not
+//      Paulinchen  2026-11-13: Expected a run to name the found items it gave to the relay
+//                            - Expected the entries handed without waiting for the game to take the one before, whether the player is free or not
 //                            - Expected a run as the batch after its writes'
 //      Paulinchen  2026-11-11: Entered the story without a level, as the track now does
 //      Paulinchen  2026-11-09: Checked that an entry handed before the player fell behind is done when they come back
@@ -30,7 +31,7 @@ public sealed class StoryTrackRunsTests
 
     /// <summary>
     /// Asserts that a run goes to the relay as the batch after its writes', named as a stream of the
-    /// world's track it is sent on, with its opener.
+    /// world's track it is sent on, with its opener and the found items it gave, which name its gift.
     /// </summary>
     [Fact]
     public void Hand_SendsTheRunAfterItsWritesAsAStreamOfTheTrack()
@@ -40,7 +41,7 @@ public sealed class StoryTrackRunsTests
         track.Enter(false, "w1");
         track.Connection(true);
         track.Write([new StoryWrite("v50", "n1", "map:7:39:1")]);
-        track.Hand(Entry("gift", "story"), "Ana");
+        track.Hand(Entry("gift", "story") with { Found = true, Gives = [new(545, 1)] }, "Ana");
         Sync(track);
 
         using JsonDocument writes = JsonDocument.Parse(host.Sent[^2]);
@@ -50,6 +51,7 @@ public sealed class StoryTrackRunsTests
         Assert.Equal("v50", writes.RootElement.GetProperty("writes")[0][0].GetString());
         Assert.Equal(("gift", "map:7:39:1", "v50", 10, "Ana"), (run.GetProperty("id").GetString(), run.GetProperty("site").GetString(), run.GetProperty("keys")[0].GetString(),
             run.GetProperty("place")[0].GetInt32(), run.GetProperty("opener").GetString()));
+        Assert.Equal((545, 1), (run.GetProperty("gives")[0][0].GetInt32(), run.GetProperty("gives")[0][1].GetInt32()));
         Assert.Equal("raid:w1:world", wired.Stream);
     }
 

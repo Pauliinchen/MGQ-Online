@@ -4,7 +4,10 @@
 //  Changelog:
 //      Paulinchen  2026-11-18: Kept every frozen fight without the story values an earlier release's fight held, dropping those the world kept once at its first load with a log line
 //                            - Kept the keys the dropped holds named in the world's summary and told them with every whole track, so the games of the players who hold their real values write them again
-//      Paulinchen  2026-11-13: Kept the player whose write last changed each key in the store, so a run after a restart still finds it
+//      Paulinchen  2026-11-13: Named a gift by its event page and the found items it gave or used up, so a second run of it that found a key of its step changed already is known
+//                            - Handed every battle drop and shop purchase of a found item to the other players, as no event's gift is the same as another
+//                            - Handed a run that gave a found item to the other players once per world, event page and step, so a gift two players ran reaches the others once
+//                            - Kept the player whose write last changed each key in the store, so a run after a restart still finds it
 //                            - Numbered each batch by the game's session and refused a batch of an older save the player played past
 //                            - Told the relay's log of every batch, key and run it refused, dropped or took already
 //      Paulinchen  2026-11-11: Took a sync without a level as an unknown level, so a save loaded is never moved on by the level of the save before
@@ -1049,7 +1052,8 @@ export class StoryTracks {
    * was last changed there by the player's own write. Every key of its step the player's writes
    * changed counts once. A run that gave or used up a found item (`found`) goes on every other
    * player's own track too, so a player behind gets the item at once, and one that changed no key
-   * on the world's track, which later joiners walk. Called inside exclusive.
+   * on the world's track, which later joiners walk; but only the first run of its gift, see
+   * firstGift, since every later one would hand the item out again. Called inside exclusive.
    *
    * @param {string} player The player's id.
    * @param {string} track The player's track.
@@ -1067,12 +1071,42 @@ export class StoryTracks {
     }
 
     const targets = changed.length === 0 ? [] : [track];
-    if (run.found) {
+    if (run.found && (await this.firstGift(run, commit))) {
       const own = [...this.players.values()].map((record) => record.track?.id).filter((id) => id && id !== track);
       targets.push(...(run.keys.length === 0 ? [WORLD_TRACK] : []), ...own);
+    } else if (run.found) {
+      this.note("run", "gift", run.id);
     }
 
     return Promise.all([...new Set(targets)].map((target) => this.addRun(target, run, commit)));
+  }
+
+  /**
+   * Tells whether a run that gave or used up a found item is the world's first of its gift, and
+   * notes its gift in the world's summary if so, see giftOf. A world kept before gifts were noted
+   * takes those of its own track's runs. A run of the game
+   * itself, such as a battle's drops or a purchase in a shop, is no event's gift, so each one is a
+   * first.
+   *
+   * @param {object} run The run entry, see readRun.
+   * @param {object} commit The commit, which takes the world's summary.
+   * @returns {Promise<boolean>} Whether it is the first.
+   */
+  async firstGift(run, commit) {
+    if (run.site.startsWith("game")) {
+      return true;
+    }
+
+    const gifts = this.meta.gifts ?? (await this.trackRuns(WORLD_TRACK)).filter((entry) => entry.found).map(giftOf);
+    const gift = giftOf(run);
+
+    if (gifts.includes(gift)) {
+      return false;
+    }
+
+    this.meta = { ...this.meta, gifts: [...gifts, gift] };
+    commit.meta = this.meta;
+    return true;
   }
 
   /**
@@ -1869,22 +1903,24 @@ export class StoryTracks {
    * Reads a run entry: what the relay keeps it by, its id, site, the keys of its step and the place
    * its run started at, with who opened it and the packed replay the receivers' games play.
    *
-   * @param {unknown} run `id`, `site`, `keys` (the step's keys), `place` (the story markers v1001, v1141, v1142 and v1143, null for none), `opener` (a name, null for none) and `wire`.
+   * @param {unknown} run `id`, `site`, `keys` (the step's keys), `place` (the story markers v1001, v1141, v1142 and v1143, null for none), `opener` (a name, null for none), `found`, `gives` (the found items an event's run gave or used up, [item, change] each) and `wire`.
    * @returns {{run: {id: string, site: string, keys: string[], place: number[] | null, opener: string | null, wire: string}} | {error: string}} The entry, or why it is wrong.
    */
   readRun(run) {
-    const error = { error: `a run entry is id, site, keys (1 to ${this.limits.maxWrites} keys, none for a found item's run), place (up to 4 whole numbers or null), opener (a name or null), found (true or false) and wire, at most ${this.limits.maxRunLength} characters` };
+    const error = { error: `a run entry is id, site, keys (1 to ${this.limits.maxWrites} keys, none for a found item's run), place (up to 4 whole numbers or null), opener (a name or null), found (true or false), gives (up to ${this.limits.maxWrites} pairs of an item and its change) and wire, at most ${this.limits.maxRunLength} characters` };
 
     if (!run || typeof run !== "object" || Array.isArray(run) || JSON.stringify(run).length > this.limits.maxRunLength) {
       return error;
     }
 
-    const { id, site, keys, place = null, opener = null, found = false, wire } = run;
+    const { id, site, keys, place = null, opener = null, found = false, gives = [], wire } = run;
     const fits = typeof id === "string" && RUN_ID.test(id) && typeof site === "string" && SITE.test(site) && typeof found === "boolean"
       && Array.isArray(keys) && keys.length >= (found ? 0 : 1) && keys.length <= this.limits.maxWrites && keys.every((key) => typeof key === "string" && KEY.test(key))
       && (place === null || (Array.isArray(place) && place.length <= PLACE_MARKERS && place.every((marker) => Number.isSafeInteger(marker))))
-      && (opener === null || (typeof opener === "string" && opener.length <= 64)) && typeof wire === "string" && RUN_WIRE.test(wire);
-    return fits ? { run: { id, site, keys, place, opener, ...(found ? { found } : {}), wire } } : error;
+      && (opener === null || (typeof opener === "string" && opener.length <= 64)) && typeof wire === "string" && RUN_WIRE.test(wire)
+      && Array.isArray(gives) && gives.length <= this.limits.maxWrites
+      && gives.every((give) => Array.isArray(give) && give.length === 2 && Number.isSafeInteger(give[0]) && Number.isSafeInteger(give[1]) && give[1] !== 0);
+    return fits ? { run: { id, site, keys, place, opener, ...(found ? { found } : {}), ...(gives.length > 0 ? { gives } : {}), wire } } : error;
   }
 
   /**
@@ -2265,6 +2301,24 @@ export function nextPart(from, meta) {
 function summaryOf(meta, running) {
   const open = Object.keys(ROUTE_COUNTERS).filter((route) => routeRefusal(meta, running, route) === null);
   return { rev: meta.rev, part: meta.part, route: meta.route, done: [...meta.done], open, checkpoints: [...meta.checkpoints], start: meta.start ?? null };
+}
+
+/**
+ * Names the gift of a run that gave or used up a found item: its event's page and each item it
+ * gave (+) or used up (-), such as "map:371:20:1 545+", so the same page giving another item is a
+ * gift of its own. A run of an earlier game, which names no items, goes by its page and the keys of
+ * its step, such as "map:645:33:1 s1021,v1001".
+ *
+ *
+ * Not by the keys alone: a step holds only those the run found at another value, so a second run
+ * of the same gift may name fewer of them.
+ *
+ * @param {{site: string, keys: string[], gives?: number[][]}} run The run entry.
+ * @returns {string} The gift.
+ */
+function giftOf({ site, keys, gives }) {
+  const named = gives ? gives.map(([item, change]) => `${item}${change > 0 ? "+" : "-"}`) : keys;
+  return `${site} ${[...named].sort().join(",")}`;
 }
 
 /**

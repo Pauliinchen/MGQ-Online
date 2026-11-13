@@ -8,6 +8,7 @@
 //                            - Covered a silent run of the history that would give back a key item a run of the player's own gave
 //                            - Covered a silent run of the history given up for the tables at its first failure
 //      Paulinchen  2026-11-13: Covered the other key item of a talk whose silent run was given up for one still deriving a run of its own
+//                            - Expected a Raid World run that gave a key item to name the item in its entry
 //                            - Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
 //                            - Covered a key item bought in a shop reaching another player once, never the buyer again
 //                            - Covered a silent run of the history playing its own page, one every six frames, and given up for the tables after three failures
@@ -956,7 +957,7 @@ public sealed class StoryReplayTopicsTests
 
     /// <summary>
     /// Asserts that in a Raid World a talk that gave a key item goes to the player's track as the
-    /// world's, while one that gave a Makina, which every player gets by level, goes nowhere.
+    /// world's, naming the item, while one that gave a Makina, which every player gets by level, goes nowhere.
     /// </summary>
     [Fact]
     public void Ran_HandsARaidTalkThatGaveAKeyItemToTheWorldButNoMakina()
@@ -964,6 +965,7 @@ public sealed class StoryReplayTopicsTests
         RubyHash entry = RaidRan([new RubyArray { 613, 1 }]).AsHash();
 
         Assert.Equal(("world", "t2", true), (entry["scope"].AsText(), entry["stream"].AsText(), entry["found"] is RubyBool { Flag: true }));
+        Assert.Equal(new RubyArray { new RubyArray { 613, 1 } }, entry["gives"]);
         Assert.True(RaidRan([new RubyArray { 700, 1 }]).IsNil);
     }
 

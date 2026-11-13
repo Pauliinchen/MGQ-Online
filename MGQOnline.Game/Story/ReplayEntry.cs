@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Named the silent run of the history by its key items too, so each item of one event fails and is given up on its own
+//                            - Carried the found items a run of an event gave or used up, which name its gift on the relay
 //                            - Named a purchase in a shop as a site, like a battle's drops
 //                            - Made the entry of a silent run of the history's key items, which keeps its item alone
 //      Paulinchen  2026-11-10: Named the entry derived for a page apart from deriving it
@@ -277,6 +278,13 @@ public sealed record ReplayEntry(
     public IReadOnlyList<KeyValuePair<int, int>> Drops { get; init; } = [];
 
     /// <summary>
+    /// Gets the found items a run of an event gave or used up, each with its change, below 0 for
+    /// used up, in their order; the relay names the run's gift by them, so a second run of the same
+    /// gift is known whatever keys of its step it found changed already. Empty for any other run.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<int, int>> Gives { get; init; } = [];
+
+    /// <summary>
     /// Gets the key items a silent run of the history keeps alone, each with the change it keeps (1
     /// given, -1 taken); empty for any other run.
     /// </summary>
@@ -373,6 +381,7 @@ public sealed record ReplayEntry(
             Number = entry["n"].IsNil ? null : entry["n"].AsLong(),
             Found = entry["found"] is RubyBool { Flag: true },
             Drops = DropsOf(entry["drops"]),
+            Gives = DropsOf(entry["gives"]),
             Only = DropsOf(entry["only"]),
         };
     }
@@ -380,7 +389,7 @@ public sealed record ReplayEntry(
     /// <summary>
     /// Writes the entry as the scripts and the save hold it.
     /// </summary>
-    /// <returns>{"id", "site" (see <see cref="StoryPlain"/>), "stream", "scope" ("party" or "world"), "opener" (nil for none), "keys" (the rows of each key's value before, see <see cref="StoryPlain"/>), "place" ([markers] or nil), "start" (the rows of the start values), "inputs" ([[at, occurrence, kind, value], ...]), "derived", "found" for a found item's run, "drops" ([[item, count], ...]) for a battle's drops, "only" ([[item, change], ...]) for a silent run of the history's key items, and "n" for an entry of a track}.</returns>
+    /// <returns>{"id", "site" (see <see cref="StoryPlain"/>), "stream", "scope" ("party" or "world"), "opener" (nil for none), "keys" (the rows of each key's value before, see <see cref="StoryPlain"/>), "place" ([markers] or nil), "start" (the rows of the start values), "inputs" ([[at, occurrence, kind, value], ...]), "derived", "found" for a found item's run, "drops" ([[item, count], ...]) for a battle's drops, "gives" ([[item, change], ...]) for a run of an event that gave or used up found items, "only" ([[item, change], ...]) for a silent run of the history's key items, and "n" for an entry of a track}.</returns>
     public RubyHash Write()
     {
         RubyHash written = Fields();
@@ -392,6 +401,11 @@ public sealed record ReplayEntry(
         if (Drops.Count > 0)
         {
             written.Add("drops", new RubyArray(Drops.Select(drop => (RubyValue)new RubyArray { drop.Key, drop.Value })));
+        }
+
+        if (Gives.Count > 0)
+        {
+            written.Add("gives", new RubyArray(Gives.Select(pair => (RubyValue)new RubyArray { pair.Key, pair.Value })));
         }
 
         if (Only.Count > 0)
@@ -426,7 +440,8 @@ public sealed record ReplayEntry(
     };
 
     /// <summary>
-    /// Reads the found items a battle's drops gave, or the key items a silent run keeps.
+    /// Reads the found items a battle's drops gave, a run of an event gave or used up, or the key
+    /// items a silent run keeps.
     /// </summary>
     /// <param name="value">[[item, count], ...], nil for none.</param>
     /// <returns>Each item with how many, in their order.</returns>

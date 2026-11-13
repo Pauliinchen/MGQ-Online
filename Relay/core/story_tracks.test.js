@@ -4,7 +4,9 @@
 //  Changelog:
 //      Paulinchen  2026-11-18: Checked that a frozen fight comes in without held story values and those an earlier release kept drop at the first load
 //                            - Checked that the keys a dropped hold named go to every game with the whole track
-//      Paulinchen  2026-11-13: Kept the last writer of each key in the tracks' store
+//      Paulinchen  2026-11-13: Checked that every battle drop reaches the other players, never taken for a gift handed already
+//                            - Checked that a gift two players ran reaches every other player once, though the second run found a key of its step changed already, after a restart too, and a page or item that gives again reaches them again
+//                            - Kept the last writer of each key in the tracks' store
 //                            - Named the game's session in each batch
 //      Paulinchen  2026-11-11: Checked that a sync without a level keeps the gate shut whatever level the game named before
 //      Paulinchen  2026-11-08: Checked that a world's track keeps the route lock and the part checkpoints of the keyed story it starts from
@@ -590,6 +592,41 @@ test("a run that gave a found item and changed no key goes on the world's track 
 
   await world.say(BOB, { t: "write", session: "g1", seq: 1, track: WORLD_TRACK, run: run("nothing", [], 10) });
   assert.equal(world.answer(BOB).code, TRACK_CODE.bad, "a run without a key and without a found item is no entry");
+});
+
+test("a gift two players ran reaches every other player once, though the second run found a key of its step changed already, after a restart too, while another page or item reaches them again", async () => {
+  const store = memoryStore();
+  const world = await startedWorld(10, [BOB, DORA], { store });
+  await write(world, ALICE, 1, [["v1001", "n19"]]);
+  await world.enter(CARA, 3);
+  await world.say(CARA, { t: "sync", level: { best: 10, cap: null }, seed: { v1001: "n2" }, cursors: {} });
+  await write(world, CARA, 1, [["v1001", "n15"]], "t1");
+  const handed = (player) => world.heard(player).filter((frame) => frame.t === "run").map((frame) => frame.run.id);
+  const gift = (player, seq, id, keys, gives, site = "map:7:39:1") => world.say(player, { t: "write", session: "g1", seq, track: WORLD_TRACK, run: { ...run(id, keys, 19), site, found: true, gives } });
+  [ALICE, BOB, CARA, DORA].forEach((player) => world.heard(player));
+
+  await write(world, ALICE, 2, [["v50", "n1"]]);
+  await gift(ALICE, 3, "alicechest", ["v50"], [[613, 1]]);
+  await gift(BOB, 1, "bobchest", [], [[613, 1]]);
+  await gift(ALICE, 4, "alicepass", [], [[614, 1]]);
+  await gift(BOB, 2, "bobpass", [], [[614, 1]]);
+  assert.deepEqual([handed(DORA), handed(CARA)], [["alicechest", "alicepass"], ["alicechest", "alicepass"]], "a player on the world's track and one behind each get the gift once");
+
+  await gift(ALICE, 5, "alicedrop", [], [[613, 1]], "game:drop");
+  await gift(BOB, 3, "bobdrop", [], [[613, 1]], "game:drop");
+  assert.deepEqual(handed(DORA), ["alicedrop", "bobdrop"], "every battle drop reaches the other players, as the game's own runs are no event's gift");
+
+  const restarted = makeWorld({ store });
+  await restarted.enter(BOB, 1);
+  await restarted.say(BOB, { t: "sync", level: { best: 99, cap: null }, seed: { v1001: "n19" } });
+  await restarted.enter(DORA, 2);
+  await restarted.say(DORA, { t: "sync", level: { best: 99, cap: null }, seed: { v1001: "n19" } });
+  restarted.heard(DORA);
+  await restarted.say(BOB, { t: "write", session: "g2", seq: 1, track: WORLD_TRACK, run: { ...run("bobpassagain", [], 10), found: true, gives: [[614, 1]] } });
+  await restarted.say(BOB, { t: "write", session: "g2", seq: 2, track: WORLD_TRACK, run: { ...run("bobnextpage", [], 10), site: "map:7:39:2", found: true, gives: [[614, 1]] } });
+  await restarted.say(BOB, { t: "write", session: "g2", seq: 3, track: WORLD_TRACK, writes: [["v60", "n1", "map:7:39:1"]], run: { ...run("bobnextitem", ["v60"], 10), found: true, gives: [[615, 1]] } });
+  assert.deepEqual(restarted.heard(DORA).filter((frame) => frame.t === "run").map((frame) => frame.run.id), ["bobnextpage", "bobnextitem"],
+    "the relay still knows the gift after a restart, and the same event's other page or another item gives again");
 });
 
 test("a world that kept a keyed story starts its tracks from it, with no run entries before", async () => {

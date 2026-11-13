@@ -2,7 +2,8 @@
 //  StoryTrack.Runs.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Handed each entry of the player's track on as it came, noted taken once the save's log holds it, without waiting for the game to take the one before
+//      Paulinchen  2026-11-13: Sent the found items a run of an event gave or used up with its entry, which name its gift on the relay
+//                            - Handed each entry of the player's track on as it came, noted taken once the save's log holds it, without waiting for the game to take the one before
 //                            - Sent each run of the player's own as a numbered batch of its own
 //      Paulinchen  2026-11-09: Told which streams are a Raid World's tracks and which is the world's own
 //                            - Started the walk of another track from the save's cursor when the game took more of it than the relay knows
@@ -369,6 +370,20 @@ public sealed partial class StoryTrack
             if (entry.Found)
             {
                 writer.WriteBoolean("found", true);
+            }
+
+            if (entry.Gives.Count > 0)
+            {
+                writer.WriteStartArray("gives");
+                foreach ((int item, int change) in entry.Gives)
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(item);
+                    writer.WriteNumberValue(change);
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndArray();
             }
 
             writer.WriteString("wire", ReplayWire.Write(entry));
