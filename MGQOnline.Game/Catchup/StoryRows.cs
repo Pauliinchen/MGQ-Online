@@ -2,6 +2,7 @@
 //  StoryRows.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Ordered a key item's take against its give by the table's story order, side content too
 //      Paulinchen  2026-11-01: Read the side a row asks for as the side the player took along in Iliasville on a route too
 //      Paulinchen  2026-10-31: Found the joins a finished route carried a story past
 //      Paulinchen  2026-10-28: Created
@@ -244,11 +245,14 @@ public static class StoryRows
     public static bool Temporary(CatchupTables tables, CatchupJoin join) => TakingBack(tables, join).Count > 0;
 
     /// <summary>
-    /// Reports whether a story took a key item after a row gave it: a row of a later part, a later
-    /// row of the same part, one of the same step whose marks lie further, or one of the same event
-    /// and marks listed after it, that takes it. The routes share a rank, so a row of another route
-    /// never counts as later.
+    /// Reports whether a story took a key item after a row gave it: a row that takes it and stands
+    /// later in the table, which lists the rows in the story's order, unless the two lie on different
+    /// routes, which stand side by side.
     /// </summary>
+    /// <remarks>
+    /// The table's order is the only one that also orders side content without a part and a take
+    /// whose marks differ from those of its give.
+    /// </remarks>
     /// <param name="tables">The tables.</param>
     /// <param name="row">The row that gives it.</param>
     /// <param name="story">The story: the player's own, or the world's.</param>
@@ -260,20 +264,10 @@ public static class StoryRows
     {
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(row);
-        int at = IndexOf(tables.KeyItems, row);
-        for (int index = 0; index < tables.KeyItems.Count; index++)
+        for (int index = IndexOf(tables.KeyItems, row) + 1; index < tables.KeyItems.Count; index++)
         {
             CatchupKeyItem other = tables.KeyItems[index];
-            if (other.Item != row.Item || other.Amount >= 0 || other.Place.Part is null || row.Place.Part is null)
-            {
-                continue;
-            }
-
-            bool later = other.Place.Part != row.Place.Part ? Rank(other.Place.Part) > Rank(row.Place.Part)
-                : (other.Place.Step ?? 0) != (row.Place.Step ?? 0) ? (other.Place.Step ?? 0) > (row.Place.Step ?? 0)
-                : other.Place.Site == row.Place.Site && SameMarks(other.Place, row.Place) ? index > at
-                : MarksBeyond(other.Place, row.Place);
-            if (later && Passed(other.Place, story, own, notedSide, choiceKey))
+            if (other.Item == row.Item && other.Amount < 0 && !OtherRoute(other.Place, row.Place) && Passed(other.Place, story, own, notedSide, choiceKey))
             {
                 return true;
             }
@@ -281,6 +275,15 @@ public static class StoryRows
 
         return false;
     }
+
+    /// <summary>
+    /// Reports whether two rows lie on different routes.
+    /// </summary>
+    /// <param name="place">The one's place.</param>
+    /// <param name="other">The other's place.</param>
+    /// <returns>Whether they do.</returns>
+    private static bool OtherRoute(StoryPlace place, StoryPlace other) =>
+        place.Part is { } part && other.Part is { } otherPart && part != otherPart && StoryParts.Routes.Contains(part) && StoryParts.Routes.Contains(otherPart);
 
     /// <summary>
     /// Reports whether a companion is in the player's roster on a visit only: their own story passed a

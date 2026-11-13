@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Checked that Galda comes back for a player whose world's log holds its step
+//                            - Checked that the restock gives back a lost key item but none the story used up
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-11-05: Read a chest without the flags only older games needed
 //                            - Expected the chest a replay plays as [kind, key], and handed and expected sites as plain values
@@ -290,6 +291,38 @@ public sealed class CatchupEngineTests
 
         Assert.Equal(RubyBool.True, Galda(40));
         Assert.Equal(RubyBool.False, Galda(30));
+    }
+
+    /// <summary>
+    /// Asserts that the look at everything gives a Monster Realm player at step 46 back key item 591,
+    /// which they lost though the story never took it, but none of the key items the story used up:
+    /// the Mirror of Truth of a side quest without a part, the Dried Squid taken in the same step by an
+    /// event of other marks, and the two dolls taken in the same step.
+    /// </summary>
+    [Fact]
+    public void Restock_GivesALostKeyItemButNoneTheStoryUsedUp()
+    {
+        long[] items = [515, 591, 592, 593, 596];
+        RubyHash request = Request(new RubyArray());
+        request["audit"] = true;
+        request["own"] = new RubyHash
+        {
+            { "s", new RubyArray { 2251, 2619, 2625, 2626 } },
+            { "v", new RubyArray(new (long Id, long Value)[] { (1001, 40), (1016, 3), (1019, 6), (1071, 3), (1142, 46), (1175, 2), (1176, 4), (1214, 5), (1216, 5) }.Select(pair => (RubyValue)new RubyArray { pair.Id, pair.Value })) },
+            { "ss", new RubyArray { new RubyArray { 142, 45, "A" }, new RubyArray { 74, 16, "A" } } },
+        };
+        var held = new RubyHash();
+        foreach (long item in items)
+        {
+            held["i" + item] = 0;
+        }
+
+        request["items"] = held;
+        var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
+
+        RubyArray actions = engine.Check(Seed(), request)["actions"].AsArray();
+
+        Assert.Equal([591L], actions.Select(action => action.AsArray()).Where(action => action[0].AsText() == "give" && action[1].AsText() == "i" && items.Contains(action[2].AsLong())).Select(action => action[2].AsLong()));
     }
 
     /// <summary>
