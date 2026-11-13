@@ -2,6 +2,7 @@
 //  directory.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Told the world room each entering game's difficulty, squad settings and raid bosses, as it tells the mod settings
 //      Paulinchen  2026-11-08: Kept the versions of the creator's copies of a world's required mods that the website has
 //      Paulinchen  2026-11-06: Took the player's key from the X-MGQ-Player header only
 //      Paulinchen  2026-11-05: Let every game the version gate passes into a Raid World and dropped the mod settings feature
@@ -647,7 +648,7 @@ export class Directory {
    * @param {unknown} key The player's key.
    * @param {unknown} auth The auth key the player's game made from the world's token.
    * @param {string | null} [address] The game's address, whose entering a rate limit counts; null for none.
-   * @returns {Promise<{status: number, body: object, seats?: number, player?: string, type?: string, settings?: string}>} The world's seats, the player's id, the world's type and its mod settings, or why not.
+   * @returns {Promise<{status: number, body: object, seats?: number, player?: string, type?: string, settings?: string, told?: string[]}>} The world's seats, the player's id, the world's type, its mod settings and the frames of its settings an entering game is told, see enteringTexts; or why not.
    */
   async admit(id, key, auth, address = null) {
     if (!this.rates.joins.take(address)) {
@@ -664,7 +665,7 @@ export class Directory {
       return { status: 409, body: { error: "the world's starting save is still being uploaded", code: REFUSAL.pending } };
     }
 
-    return { status: 200, body: { seats: entry.seats, player }, seats: entry.seats, player, type: entry.type ?? WORLD_TYPE.classic, settings: entry.settings ?? "" };
+    return { status: 200, body: { seats: entry.seats, player }, seats: entry.seats, player, type: entry.type ?? WORLD_TYPE.classic, settings: entry.settings ?? "", told: enteringTexts(entry) };
   }
 
   /**
@@ -1257,6 +1258,22 @@ function sameSquad(a, b) {
  */
 export function squadText(squad) {
   return `${SQUAD_TEXT} ${squad.luka ? 1 : 0} ${squad.formation} ${squad.front} ${squad.raidFront}`;
+}
+
+/**
+ * Writes the text frames of a world's settings that every game hears as it enters the world room,
+ * as when they changed, so a change it missed while away reaches it: a Raid World's difficulty
+ * (when it sets one) and squad settings, a Classic world's raid bosses.
+ *
+ * @param {object} entry The world entry.
+ * @returns {string[]} The frames.
+ */
+export function enteringTexts(entry) {
+  if (entry.type !== WORLD_TYPE.raid) {
+    return [raidBossesText(entry.raidBosses === true)];
+  }
+
+  return [...(difficultyOk(entry.difficulty) ? [difficultyText(entry.difficulty)] : []), squadText(squadOk(entry.squad) ? cleanSquad(entry.squad) : SQUAD_DEFAULTS)];
 }
 
 /**

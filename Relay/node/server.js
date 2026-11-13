@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Logged per world each minute what the story tracks refused, dropped or took already, and each refused boss pool report
+//                            - Told each entering game the world's difficulty, squad settings and raid bosses after its mod settings
 //      Paulinchen  2026-11-11: Logged every served boss report the relay drops or refuses, and every pool defeat
 //      Paulinchen  2026-11-08: Dropped the mod catalog and the check of its links, whose routes answer the update refusal
 //                            - Started a world's tracks from its keyed story's route lock and part checkpoints too
@@ -1632,7 +1633,7 @@ export function createRelay({
    * Seats a game in its world room and passes its messages on.
    *
    * @param {{roomId: string, name: string}} route The world room and the player's name.
-   * @param {{seats: number, player: string, type?: string, settings?: string}} admission The world's seats, the player's id, its type and its mod settings, from the directory.
+   * @param {{seats: number, player: string, type?: string, settings?: string, told?: string[]}} admission The world's seats, the player's id, its type, its mod settings and the frames of its other settings, from the directory.
    * @param {import("ws").WebSocket} socket The game's WebSocket.
    * @param {string | null} version The version the game named in VERSION_HEADER, null for none.
    */
@@ -1658,6 +1659,10 @@ export function createRelay({
     worlds.set(route.roomId, peers);
     socket.send(seatText(seat, peers.map((other) => other.record.seat)));
     socket.send(modSettingsText(SETTINGS_BY.entering, admission.settings ?? ""));
+
+    for (const text of admission.told ?? []) {
+      socket.send(text);
+    }
 
     for (const other of peers) {
       other.socket.send(seatChangeText(IN, seat));

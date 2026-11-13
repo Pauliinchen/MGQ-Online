@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-11-13: Named the game's session in a story batch
 //                            - Checked that a minute's refused story batches, keys and boss reports of a world are logged as one line of ids
+//                            - Checked that every entering game hears the world's difficulty, squad settings and raid bosses as it hears its mod settings
 //      Paulinchen  2026-11-12: Named 0.7.1 as the version of the games and the lowest version served while the setting names none
 //      Paulinchen  2026-11-08: Tested the update refusal on every route of the retired mod catalog in place of its routes
 //      Paulinchen  2026-11-06: Tested that a 0.6.9.2 game asking for a PvP room gets the update refusal
@@ -280,8 +281,8 @@ async function until(condition) {
 }
 
 /**
- * Opens a WebSocket and collects what it receives, but for the world's mod settings every game
- * hears in a world room, which the test of the settings reads itself.
+ * Opens a WebSocket and collects what it receives, but for the world's settings every game hears
+ * as it enters a world room, which the tests of the settings read themselves.
  *
  * @param {string} address The address.
  * @param {object} [headers] The request's headers, GAME unless given.
@@ -292,7 +293,7 @@ async function open(address, headers = GAME) {
   socket.binaryType = "arraybuffer";
   const inbox = [];
   const waiting = [];
-  const settings = (data) => typeof data === "string" && data.startsWith("mod_settings ");
+  const settings = (data) => typeof data === "string" && /^(?:mod_settings|difficulty|squad|raid_bosses) /.test(data);
 
   socket.addEventListener("message", (event) => settings(event.data) || (waiting.length > 0 ? waiting.shift()(event.data) : inbox.push(event.data)));
   const closed = new Promise((resolve) => socket.addEventListener("close", (event) => resolve({ code: event.code, reason: event.reason })));
@@ -670,14 +671,16 @@ test("two players of a world commit a trade over HTTP, which each finds again un
  *
  * @param {string} address The address.
  * @param {object} headers The request's headers.
- * @returns {Promise<{socket?: WebSocketClient, first?: Promise<string>, status?: number, refusal?: string}>} The open socket with its first message, or the refusal's status and REFUSAL_HEADER.
+ * @returns {Promise<{socket?: WebSocketClient, first?: Promise<string>, heard?: string[], status?: number, refusal?: string}>} The open socket with its first message and every text it heard, or the refusal's status and REFUSAL_HEADER.
  */
 function openWithHeaders(address, headers) {
   return new Promise((resolve) => {
     const socket = new WebSocketClient(address, { headers });
     const first = new Promise((received) => socket.once("message", (data) => received(data.toString())));
+    const heard = [];
+    socket.on("message", (data) => heard.push(data.toString()));
 
-    socket.on("open", () => resolve({ socket, first }));
+    socket.on("open", () => resolve({ socket, first, heard }));
     socket.on("unexpected-response", (request, response) => {
       resolve({ status: response.statusCode, refusal: response.headers[REFUSAL_HEADER.toLowerCase()] });
       request.destroy();
@@ -1157,7 +1160,7 @@ test("the sweep deletes worlds whose starting save never came and trades kept lo
   game.socket.close();
 });
 
-test("every game of a Raid World hears its new difficulty once its creator changes it over HTTP", async () => {
+test("every game of a Raid World hears its difficulty as it enters and once its creator changes it over HTTP", async () => {
   const room = roomId(133);
   const created = await gameFetch(directoryBase, {
     method: "POST",
@@ -1168,8 +1171,9 @@ test("every game of a Raid World hears its new difficulty once its creator chang
   assert.equal((await listed(room)).difficulty, 1);
   const watcher = await openWithHeaders(`${worldBase}${room}?name=Watcher`, { [AUTH_HEADER]: AUTH, [PLAYER_HEADER]: playerKey(72), ...GAME });
   assert.equal(await watcher.first, "seat 0");
-  const heard = [];
-  watcher.socket.on("message", (data) => heard.push(data.toString()));
+  const { heard } = watcher;
+  await until(async () => heard.includes("squad 0 4 1 1"));
+  assert.deepEqual(heard.slice(1), ["mod_settings \t", "difficulty 1", "squad 0 4 1 1"], "an entering game hears the world's settings after its mod settings");
 
   const edit = await gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: CREATOR }, body: JSON.stringify({ seats: 4, difficulty: 3 }) });
   assert.equal(edit.status, 200);
@@ -1178,7 +1182,7 @@ test("every game of a Raid World hears its new difficulty once its creator chang
   assert.equal((await listed(room)).difficulty, 3);
 
   await gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: CREATOR }, body: JSON.stringify({ seats: 6 }) });
-  assert.deepEqual(heard.filter((text) => text.startsWith("difficulty")), ["difficulty 3"], "an edit without a difficulty tells none");
+  assert.deepEqual(heard.filter((text) => text.startsWith("difficulty")), ["difficulty 1", "difficulty 3"], "an edit without a difficulty tells none");
   watcher.socket.close();
 });
 
@@ -1195,8 +1199,7 @@ test("every game of a Raid World hears its new squad settings once its creator c
   assert.deepEqual((await listed(room)).squad, { luka: false, formation: 4, front: 1, raidFront: 1 });
   const watcher = await openWithHeaders(`${worldBase}${room}?name=Watcher`, { [AUTH_HEADER]: AUTH, [PLAYER_HEADER]: playerKey(97), ...GAME });
   assert.equal(await watcher.first, "seat 0");
-  const heard = [];
-  watcher.socket.on("message", (data) => heard.push(data.toString()));
+  const { heard } = watcher;
 
   const edit = await gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: creator }, body: JSON.stringify({ squad: { luka: true, formation: 6, front: 2, raidFront: 1 } }) });
   assert.equal(edit.status, 200);
@@ -1205,7 +1208,7 @@ test("every game of a Raid World hears its new squad settings once its creator c
   assert.deepEqual((await listed(room)).squad, { luka: true, formation: 6, front: 2, raidFront: 1 });
 
   await gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: creator }, body: JSON.stringify({ seats: 6, squad: { luka: true, formation: 6, front: 2, raidFront: 1 } }) });
-  assert.deepEqual(heard.filter((text) => text.startsWith("squad")), ["squad 1 6 2 1"], "an edit with the same squad settings tells none");
+  assert.deepEqual(heard.filter((text) => text.startsWith("squad")), ["squad 0 4 1 1", "squad 1 6 2 1"], "an entering game hears the squad settings, and an edit with the same ones tells none");
   watcher.socket.close();
 });
 
@@ -1222,8 +1225,7 @@ test("every game of a Classic world hears whether it fights raid bosses once its
   assert.equal((await listed(room)).raidBosses, false);
   const watcher = await openWithHeaders(`${worldBase}${room}?name=Watcher`, { [AUTH_HEADER]: AUTH, ...GAME, [PLAYER_HEADER]: playerKey(99) });
   assert.equal(await watcher.first, "seat 0");
-  const heard = [];
-  watcher.socket.on("message", (data) => heard.push(data.toString()));
+  const { heard } = watcher;
   const edit = (body) => gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: creator }, body: JSON.stringify(body) });
 
   const on = await edit({ raidBosses: true });
@@ -1235,7 +1237,7 @@ test("every game of a Classic world hears whether it fights raid bosses once its
   await edit({ seats: 6, raidBosses: true });
   await edit({ raidBosses: false });
   await until(async () => heard.includes("raid_bosses 0"));
-  assert.deepEqual(heard.filter((text) => text.startsWith("raid_bosses")), ["raid_bosses 1", "raid_bosses 0"], "an edit with the same value tells none");
+  assert.deepEqual(heard.filter((text) => text.startsWith("raid_bosses")), ["raid_bosses 0", "raid_bosses 1", "raid_bosses 0"], "an entering game hears the setting, and an edit with the same value tells none");
   watcher.socket.close();
 });
 
@@ -1286,11 +1288,11 @@ test("every game hears the world's mod settings as it enters and each change ove
     return socket;
   };
   const first = enter("First", 121, heard.first);
-  await until(async () => heard.first.length >= 2);
-  assert.deepEqual(heard.first, ["seat 0", "mod_settings \t@shared=o:1;a=i:1"]);
+  await until(async () => heard.first.length >= 3);
+  assert.deepEqual(heard.first, ["seat 0", "mod_settings \t@shared=o:1;a=i:1", "raid_bosses 0"]);
   const second = enter("Second", 122, heard.second);
-  await until(async () => heard.second.length >= 2);
-  assert.deepEqual(heard.second, ["seat 1 0", "mod_settings \t@shared=o:1;a=i:1"]);
+  await until(async () => heard.second.length >= 3);
+  assert.deepEqual(heard.second, ["seat 1 0", "mod_settings \t@shared=o:1;a=i:1", "raid_bosses 0"]);
 
   const edit = await gameFetch(`${directoryBase}/${room}/edit`, { method: "POST", headers: { [PLAYER_HEADER]: creator }, body: JSON.stringify({ settings: "@shared=o:1;a=i:0" }) });
   assert.equal(edit.status, 200);
