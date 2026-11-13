@@ -2,7 +2,11 @@
 //  CatchupEngine.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Counted the runs given up a look repaired
+//      Paulinchen  2026-11-14: Asked whether a run a look names was derived already
+//                            - Asked whether the save was seen holding a key item by the gift a step names, and handed on the gift steps a look found in the bag
+//                            - Read the key items the save was seen holding, and handed on those a look found in the bag
+//      Paulinchen  2026-11-13: Read the key items whose silent run of the history before the world's log was given up
+//                            - Counted the runs given up a look repaired
 //                            - Read the sites of the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the player's level after each look to the one that hears it
 //      Paulinchen  2026-11-05: Answered the catch-up of a Classic party's member as one look in the Classic settings, with the closures of their own keys and the party chests that gave their key items
@@ -63,6 +67,31 @@ public sealed class CatchupEngine
     /// rewards and companion joins a look gives instead; <see langword="null"/> for none.
     /// </summary>
     public Func<IReadOnlyCollection<string>>? GivenUp { get; init; }
+
+    /// <summary>
+    /// Gets what reads the key items whose silent run of the history before the world's log the
+    /// player's replay gave up, each with the change the run was to make (1 given, -1 taken), which a
+    /// look makes from its tables instead; <see langword="null"/> for none.
+    /// </summary>
+    public Func<IReadOnlyDictionary<int, int>>? HistoryGivenUp { get; init; }
+
+    /// <summary>
+    /// Gets what tells whether the player's save was seen holding a key item by a gift step of its
+    /// history, which a look's silent runs of the history never give back; <see langword="null"/> for none.
+    /// </summary>
+    public Func<ItemStep, bool>? KeyItemHeld { get; init; }
+
+    /// <summary>
+    /// Gets what notes the gift steps whose key item a look found in the bag; <see langword="null"/> for none.
+    /// </summary>
+    public Action<IEnumerable<ItemStep>>? KeyItemsSeen { get; init; }
+
+    /// <summary>
+    /// Gets what tells whether a run a look names for the scripts to derive (its "site" or "chest",
+    /// and "only" for a silent run of the history) was derived already: its entry waits in the save's
+    /// log, or the silent run was given up; <see langword="null"/> for none.
+    /// </summary>
+    public Func<RubyHash, bool>? ReplayDerived { get; init; }
 
     /// <summary>
     /// Gets how many sites of runs given up the looks repaired since the game started.

@@ -2,7 +2,14 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
+//      Paulinchen  2026-11-14: Covered the catch-up's look being told that a page of the history waiting in the log was derived already
+//                            - Covered a key item the story gives again after the own runs used it up coming by its later gift
+//                            - Covered a page of the history named by its site answering its choice by the branch that closes it
+//                            - Covered a silent run of the history that would give back a key item a run of the player's own gave
+//                            - Covered a silent run of the history given up for the tables at its first failure
+//      Paulinchen  2026-11-13: Covered the other key item of a talk whose silent run was given up for one still deriving a run of its own
+//                            - Covered a key item that never arrived coming back, and one the player sold or an own run used up before the track was known never coming back
+//                            - Covered a silent run of the history playing its own page, one every six frames, and given up for the tables after three failures
 //                            - Expected the key items a replay handed back keeps alone with the change it keeps
 //                            - Covered a key item lost from the bag coming back through a replay of the world's run that gave it, and the bag check giving up after three tries
 //                            - Covered a run whose replay asks while another waits for the answer being held until it came
@@ -73,6 +80,11 @@ public sealed class StoryReplayTopicsTests
     /// </summary>
     private readonly BridgeContext _context = new(1, new QuietLog());
 
+    /// <summary>
+    /// The topics, for what the catch-up asks them directly.
+    /// </summary>
+    private readonly StoryTopics _topics;
+
 
     /// <summary>
     /// Initializes the topics over a Makina-shaped chest on map 1: page 1 reads the story's progress,
@@ -91,7 +103,7 @@ public sealed class StoryReplayTopicsTests
     public StoryReplayTopicsTests()
     {
         int ids = 0;
-        StoryTopics topics = StoryTopics.Register(_context, new WorldSession());
+        StoryTopics topics = _topics = StoryTopics.Register(_context, new WorldSession());
         topics.RelayOf = id => id == "w1" ? new Uri("ws://relay.test") : null;
         topics.Run = work => work();
         topics.FetchMapping = (_, _) => JsonDocument.Parse(Mapping);
@@ -583,14 +595,17 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
-    /// Asserts that a page of the player's history the catch-up names at every look, whose replay did
-    /// not reach its step, is derived once and waits until what it read changes (issue 81: a Makina
-    /// chest the player could not unlock yet was derived and queued twice a second).
+    /// Asserts that a page of the player's history the catch-up names, whose replay did not reach its
+    /// step, is derived once and waits until what it read changes (issue 81: a Makina chest the player
+    /// could not unlock yet was derived and queued twice a second), and that the catch-up's look is
+    /// told it was derived, so it names it no more (a look naming it was never quiet and asked again
+    /// twice a second).
     /// </summary>
     [Fact]
     public void Derive_LeavesAPageThatDidNotCloseWaitingUntilWhatItReadChanges()
     {
         RubyHash request = new() { { "site", Page(1, 7, 1) }, { "closes", new RubyArray { Self(1, 7, "A") } }, { "party", true } };
+        bool derivedBefore = _topics.ReplayDerived(request);
         RubyHash derived = Call(StoryTopics.ReplayDeriveTopic, request).AsHash();
         Call(StoryTopics.ReplayQueueTopic, derived);
         Take(derived, [Row(Self(1, 7, "A"), false), Row(Variable(1001), 3)]);
@@ -600,6 +615,7 @@ public sealed class StoryReplayTopicsTests
             { "had", new RubyArray() }, { "has", new RubyArray() },
         });
 
+        Assert.Equal((false, true), (derivedBefore, _topics.ReplayDerived(request)));
         Assert.Equal(new RubyHash { { "waits", "derived:map:1:7:1" } }, Call(StoryTopics.ReplayDeriveTopic, request));
         Assert.Equal(new RubyArray { derived }, Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Variable(1001), 5) } } }));
     }
@@ -706,6 +722,75 @@ public sealed class StoryReplayTopicsTests
 
         Assert.True(unsent.IsNil);
         Assert.Equal(new RubyArray(), Bag(0));
+    }
+
+    /// <summary>
+    /// Asserts that a silent run of the history before the world's log, the talk that gives the found
+    /// item 665, plays its own page keeping that item alone, at most one every six frames; and that
+    /// its first failure gives it up for the catch-up's tables, which the save keeps, so it is derived
+    /// no more, while the talk's other key item still derives a run of its own.
+    /// </summary>
+    [Fact]
+    public void History_PlaysItsOwnPageAndIsGivenUpForTheTablesAtItsFirstFailure()
+    {
+        RubyHash Derive(int eventId, int item = 665) => Call(StoryTopics.ReplayDeriveTopic, new RubyHash
+        {
+            { "site", Page(1, eventId, 1) }, { "party", false }, { "only", new RubyArray { new RubyArray { item, 1 } } }, { "start", new RubyArray { Row(Variable(1001), 3) } },
+        }).AsHash();
+
+        RubyHash talk = Derive(15);
+        Call(StoryTopics.ReplayQueueTopic, talk);
+        Call(StoryTopics.ReplayQueueTopic, Derive(8));
+        Drain(10);
+        RubyHash first = Next();
+        RubyHash tooSoon = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } }) as RubyHash ?? [];
+        Done(talk, false, [], failed: true);
+
+        Assert.Equal(("derived:item:665:map:1:15:1", "replay", 1L, new RubyArray { new RubyArray { 665, 1 } }), (talk["id"].AsText(), first["do"].AsText(), first["page"].AsLong(), first["only"]));
+        Assert.False(tooSoon.ContainsKey("do"));
+        Assert.True(Derive(15).ContainsKey("waits"));
+        Assert.Equal("derived:item:666:map:1:15:1", Derive(15, 666)["id"].AsText());
+        Assert.Equal(new RubyArray { new RubyArray { 665, 1 } }, Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value).AsHash()["history_given_up"]);
+    }
+
+    /// <summary>
+    /// Asserts that a silent run of the history waiting to give back the found item 665, which a run of
+    /// the player's own gave meanwhile and the player sold since, is done without a replay, and that
+    /// the save keeps the item as held.
+    /// </summary>
+    [Fact]
+    public void History_NeverGivesBackAKeyItemARunOfThePlayersOwnGave()
+    {
+        RubyHash talk = Call(StoryTopics.ReplayDeriveTopic, new RubyHash
+        {
+            { "site", Page(1, 15, 1) }, { "party", false }, { "only", new RubyArray { new RubyArray { 665, 1 } } }, { "start", new RubyArray() },
+        }).AsHash();
+        Call(StoryTopics.ReplayQueueTopic, talk);
+        RaidRan([new RubyArray { 665, 1 }], site: Page(1, 15, 1));
+        Drain(10);
+
+        Assert.Equal("done", Next()["do"].AsText());
+        Assert.Equal(new RubyArray { new RubyArray { 665, "map:1:15" } }, Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value).AsHash()["held_gifts"]);
+    }
+
+    /// <summary>
+    /// Asserts that a key item the story gives again after a use, as 508 at 2:31, comes by the silent
+    /// run of its later gift for a player whose own runs got it by its first gift and used it up.
+    /// </summary>
+    [Fact]
+    public void History_GivesAKeyItemTheStoryGivesAgainAfterTheOwnRunsUsedItUp()
+    {
+        RaidRan([new RubyArray { 665, 1 }], site: Page(1, 15, 1));
+        RaidRan([new RubyArray { 665, -1 }], site: Page(1, 8, 1));
+        RubyHash regift = Call(StoryTopics.ReplayDeriveTopic, new RubyHash
+        {
+            { "site", Page(1, 16, 1) }, { "party", false }, { "only", new RubyArray { new RubyArray { 665, 1 } } }, { "start", new RubyArray() },
+        }).AsHash();
+        Call(StoryTopics.ReplayQueueTopic, regift);
+        Drain(10);
+        RubyHash next = Next();
+
+        Assert.Equal(("replay", new RubyArray { new RubyArray { 665, 1 } }), (next["do"].AsText(), next["only"]));
     }
 
     /// <summary>
@@ -818,6 +903,21 @@ public sealed class StoryReplayTopicsTests
 
         Assert.Equal(traded, derived["inputs"]);
         Assert.Equal(("replay", traded), (taken["do"].AsText(), taken["inputs"]));
+    }
+
+    /// <summary>
+    /// Asserts that a page of the player's history named by its site, as the catch-up names the event
+    /// of a Makina the world's level gives ("Give them to me / Not interested"), answers its choice by
+    /// the branch that turns on the self switch closing it, so its run asks the player nothing.
+    /// </summary>
+    [Fact]
+    public void Derive_AnswersAPagesChoiceByTheBranchThatClosesIt()
+    {
+        Call(StoryTopics.ReplayScopesTopic, new RubyHash { { "party", true } });
+
+        RubyHash derived = Call(StoryTopics.ReplayDeriveTopic, new RubyHash { { "site", Page(1, 13, 1) }, { "party", true } }).AsHash();
+
+        Assert.Equal(new RubyArray { new RubyArray { new RubyArray { Page(1, 13, 1), 102, 0 }, 0, "choice", 0 } }, derived["inputs"]);
     }
 
     /// <summary>
@@ -1024,7 +1124,7 @@ public sealed class StoryReplayTopicsTests
     /// <param name="changed">The keys it changed, see <see cref="Change"/>.</param>
     /// <param name="track">The track the player plays, <see langword="null"/> before the relay placed them.</param>
     /// <returns>The answer.</returns>
-    private RubyValue RaidRan(RubyArray found, RubyArray? changed = null, string? track = "t2") => Call(StoryTopics.ReplayRanTopic, new RubyHash
+    private RubyValue RaidRan(RubyArray found, RubyArray? changed = null, string? track = "t2", RubyArray? site = null) => Call(StoryTopics.ReplayRanTopic, new RubyHash
     {
         { "site", Page(1, 9, 1) }, { "party", false }, { "stream", track is null ? RubyNil.Value : track }, { "party_stream", RubyNil.Value }, { "owner", false }, { "changed", changed ?? [] },
         { "found", found }, { "start", new RubyArray() }, { "place", new RubyArray { 5, 0, 0, 0 } }, { "inputs", new RubyArray() }, { "opener", "Ana" },

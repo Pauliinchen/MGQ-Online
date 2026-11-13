@@ -2,7 +2,14 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Dropped from the bag check a key item a run of the player's own used up, also one handed to no stream
+//      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already, so a look whose runs all wait hands out none
+//                            - Noted a key item a run gave as held by the event that gave it and none a run used up, so a silent run of the history still gives a later gift
+//                            - Answered the choices of a derived run of a page by the branch that turns on the self switches closing it, so a Makina given by level asks the player nothing
+//                            - Noted the key items a run of the player's own or a replay gave or used up as held, and played no silent run of the history that would give one back
+//                            - Gave up a silent run of the history's key items at its first failure
+//      Paulinchen  2026-11-13: Derived the silent run of each key item of the history apart, so a run given up for one item of an event holds back none of its others
+//                            - Dropped from the bag check a key item a run of the player's own used up, also one handed to no stream
+//                            - Played the silent runs of the history's key items on their own page, one every six frames, given up after three failures
 //                            - Named the key items a replay handed back keeps alone with the change it keeps of each
 //                            - Handed back at quiet moments the run that gave a key item the bag lacks, for a replay that gives back only what is missing, counted as a repair and given up after three tries
 //                            - Gave up at once a run whose replay could not start, logging why
@@ -81,8 +88,10 @@ internal sealed partial class StoryTopics
     /// The topic that makes the entry of a page the player's own history or a feature names, see
     /// <see cref="ReplayEntry.Derive"/>: {"site" (or "chest", the key of a chest whose closing page
     /// is meant), "closes" ([key, ...]), "party", "letters" (the letters of the event the source
-    /// holds on, which answer its choices, see <see cref="DerivedAnswers"/>; nil for none)}, the keys
-    /// as <see cref="StoryPlain"/> names them; answers
+    /// holds on, which answer its choices, see <see cref="DerivedAnswers"/>; nil for none), "only"
+    /// ([[item, change]] for a silent run of the history's key items, see
+    /// <see cref="ReplayEntry.History"/>, with "start", the rows of the story markers at its step)},
+    /// the keys as <see cref="StoryPlain"/> names them; answers
     /// the entry, {"waits" => id} while its entry waits in the log, nil before the list came or
     /// without an events database for a chest.
     /// </summary>
@@ -212,6 +221,12 @@ internal sealed partial class StoryTopics
     private const int SummaryFrames = 3600;
 
     /// <summary>
+    /// Bridge frames between two silent runs of the history's key items, so a joiner's few dozen
+    /// spread over seconds of play and no frame carries two.
+    /// </summary>
+    private const int HistoryFrames = 6;
+
+    /// <summary>
     /// The kind of an input that answers a choice.
     /// </summary>
     private const string ChoiceInput = "choice";
@@ -265,6 +280,12 @@ internal sealed partial class StoryTopics
     /// How many key items replays handed back by the bag check gave back since the game started.
     /// </summary>
     private int _keyItemRepairs;
+
+    /// <summary>
+    /// The bridge frame the last silent run of the history's key items was handed to a replay,
+    /// <see langword="null"/> before the first.
+    /// </summary>
+    private long? _historyAt;
 
     /// <summary>
     /// Gets or sets how many runs given up the catch-up repaired, see
@@ -392,10 +413,12 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
-    /// Answers <see cref="ReplayDeriveTopic"/>.
+    /// Answers <see cref="ReplayDeriveTopic"/>: the entry's choices take the branch of the letters
+    /// asked for, else a chest's own letter, else the letters of the page's own event among the keys
+    /// that close it, so a derived run plays the way that closes it and never asks the player.
     /// </summary>
     /// <param name="request">{"site" or "chest", "closes" (the keys that close it; for a chest its
-    /// key, for a site the self switches its page turns on, when missing), "party"}, each key as
+    /// key, for a site the self switches its page turns on, when missing), "letters", "party"}, each key as
     /// [kind, key].</param>
     /// <returns>The entry, {"waits" => id} while its entry waits in the log, nil when it cannot be made yet.</returns>
     private RubyValue ReplayDerive(RubyHash request)
@@ -408,29 +431,120 @@ internal sealed partial class StoryTopics
 
         var match = new PageMatch(store);
         StoryKey? chest = request["chest"].IsNil ? null : StoryPlain.KeyOf(request["chest"]);
-        ReplaySite? site = chest is { } named ? match.ChestPage(named) : ReplaySite.Of(request["site"]);
-        if (site is not { } found)
+        if (DerivedSite(match, chest, request) is not { } found)
         {
             Log.Write($"replay: no page closes the chest {chest}, so it is not played");
             return RubyNil.Value;
         }
 
-        // The catch-up names a page at every look until its keys close, and a page that cannot close
-        // yet waits in the log until what it read changes; deriving it again would queue it anew.
-        string id = ReplayEntry.DerivedId(found);
-        if (_log.Waits(id))
+        // A page that cannot close yet waits in the log until what it read changes; deriving it again
+        // would queue it anew.
+        if (DerivedAlready(found, request) is { } id)
         {
             return new RubyHash { { "waits", id } };
+        }
+
+        if (!request["only"].IsNil)
+        {
+            return HistoryEntry(store, match, found, chest, request);
         }
 
         StoryKey[] closes = !request["closes"].IsNil
             ? [.. request["closes"].AsArray().Select(key => StoryPlain.KeyOf(key))]
             : chest is { } own ? [own] : [.. match.ClosingKeys(found)];
-        string[] letters = !request["letters"].IsNil ? [.. request["letters"].AsArray().Select(letter => letter.AsText())] : chest is { } shut ? [shut.Letter] : [];
+        string[] letters = !request["letters"].IsNil ? [.. request["letters"].AsArray().Select(letter => letter.AsText())] : chest is { } shut ? [shut.Letter] : OwnLetters(found, closes);
         ReplayEntry entry = ChestEntry(store, found, closes, letters, scopes);
         Log.Write($"replay: derived entry {entry.Id}, closed by {string.Join(", ", closes)}");
         return entry.Write();
     }
+
+    /// <summary>
+    /// Tells the catch-up's look whether a run it names was derived already (see
+    /// <see cref="DerivedAlready"/>), so it hands out no run whose derive would only answer that its
+    /// entry waits.
+    /// </summary>
+    /// <param name="request">The run as the look names it: "site" or "chest", and "only" for a silent run of the history.</param>
+    /// <returns>Whether it was; false without an events database or a page that closes the chest.</returns>
+    internal bool ReplayDerived(RubyHash request)
+    {
+        EventStore store = Events().Store;
+        StoryKey? chest = request["chest"].IsNil ? null : StoryPlain.KeyOf(request["chest"]);
+        return store.IsUsable && DerivedSite(new PageMatch(store), chest, request) is { } site && DerivedAlready(site, request) is not null;
+    }
+
+    /// <summary>
+    /// Finds the page a derive names: the page that closes its chest, else its site.
+    /// </summary>
+    /// <param name="match">The events database's pages.</param>
+    /// <param name="chest">The chest, <see langword="null"/> for a site.</param>
+    /// <param name="request">The derive's request, see <see cref="ReplayDerive"/>.</param>
+    /// <returns>The page, <see langword="null"/> when no page closes the chest.</returns>
+    private static ReplaySite? DerivedSite(PageMatch match, StoryKey? chest, RubyHash request) =>
+        chest is { } named ? match.ChestPage(named) : ReplaySite.Of(request["site"]);
+
+    /// <summary>
+    /// Names the entry of a derived run that is there already: it waits in the log, or, as a silent
+    /// run of the history, was given up.
+    /// </summary>
+    /// <param name="site">The run's page.</param>
+    /// <param name="request">The derive's request, see <see cref="ReplayDerive"/>.</param>
+    /// <returns>The entry's id, <see langword="null"/> for none.</returns>
+    private string? DerivedAlready(ReplaySite site, RubyHash request)
+    {
+        if (request["only"].IsNil)
+        {
+            string id = ReplayEntry.DerivedId(site);
+            return _log.Waits(id) ? id : null;
+        }
+
+        string history = ReplayEntry.HistoryId(site, ReplayEntry.DropsOf(request["only"]).Select(pair => pair.Key));
+        return _log.Waits(history) || _log.GivenUp(history) ? history : null;
+    }
+
+    /// <summary>
+    /// Makes the entry of a silent run of the history before the world's log that keeps one key item
+    /// alone, see <see cref="ReplayEntry.History"/>. Its choices take the branch that turns on the
+    /// letters the page closes with.
+    /// </summary>
+    /// <param name="store">The events database.</param>
+    /// <param name="match">The events database's pages.</param>
+    /// <param name="site">The page, a chest's closing page for a chest.</param>
+    /// <param name="chest">The chest, <see langword="null"/> for an event.</param>
+    /// <param name="request">"only" ([[item, change]]) and "start" (the rows of the story markers at its step).</param>
+    /// <returns>The entry.</returns>
+    private RubyValue HistoryEntry(EventStore store, PageMatch match, ReplaySite site, StoryKey? chest, RubyHash request)
+    {
+        IReadOnlyList<KeyValuePair<int, int>> only = ReplayEntry.DropsOf(request["only"]);
+        StoryKey[] closes = [.. (chest is { } own ? [own] : Array.Empty<StoryKey>()).Concat(match.ClosingKeys(site)).Distinct()];
+        string[] letters = OwnLetters(site, closes);
+        ReplayEntry entry = ReplayEntry.History(site, closes, ReplayEntry.KeysOf(request["start"]), only);
+        entry = letters.Length == 0 ? entry : entry with { Inputs = DerivedAnswers.Of(store, site, letters) };
+        Log.Write($"replay: derived entry {entry.Id} to {string.Join(", ", entry.Only.Select(pair => $"{(pair.Value > 0 ? "give" : "take")} the key item {pair.Key}"))} of the history before the world's log alone");
+        return entry.Write();
+    }
+
+    /// <summary>
+    /// Names the letters of a page's own event among the self switches that close it, whose branch
+    /// answers the page's choices, see <see cref="DerivedAnswers"/>.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <param name="closes">The keys that close it.</param>
+    /// <returns>The letters, none for a common event.</returns>
+    private static string[] OwnLetters(ReplaySite site, IEnumerable<StoryKey> closes) =>
+        [.. closes.Where(key => key.Kind == StoryKeyKind.SelfSwitch && key.Id == site.MapId && key.Event == site.EventId).Select(key => key.Letter).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Names the site of a gift step of a key item's history: its event, or the page that closes its
+    /// chest, as the chest's silent run plays it.
+    /// </summary>
+    /// <param name="gift">The gift step.</param>
+    /// <returns>The site, <see langword="null"/> for a chest no page of the events database closes.</returns>
+    private ReplaySite? GiftSite(ItemStep gift) => gift.Chest switch
+    {
+        null => gift.Site is { } site ? ReplaySite.Parse(site) : null,
+        { Kind: StoryKeyKind.SelfSwitch } chest => ReplaySite.Page(chest.Id, chest.Event, 0),
+        { } chest => Events().Store is { IsUsable: true } store ? new PageMatch(store).ChestPage(chest) : null,
+    };
 
     /// <summary>
     /// Makes the entry of a page the player's history or a feature names, its choices answered by the
@@ -550,7 +664,8 @@ internal sealed partial class StoryTopics
     /// Raid World's story or a Classic party's stream (user decision 2026-11-04). The entry is in a
     /// party's stream at once, and in a story's when the player owns it. A Raid World's run of a page
     /// no player hands over leaves no step, since no entry ever asks for it. A key item any run used
-    /// up leaves the bag check, see <see cref="RunLog.UsedUp"/>, also one not handed over.
+    /// up leaves the bag check, see <see cref="RunLog.UsedUp"/>, also one not handed over, and every
+    /// key item it gave counts as held by its gift, see <see cref="RunLog.NoteKeyItemsHeld"/>.
     /// </summary>
     /// <param name="request">The run.</param>
     /// <returns>The entry, nil, or {"unknown"=>true}.</returns>
@@ -558,7 +673,9 @@ internal sealed partial class StoryTopics
     {
         ReplaySite site = ReplaySite.Of(request["site"]);
         bool classic = request["party"] is RubyBool { Flag: true };
-        _log.UsedUp(FoundChanges(request["found"], classic).Where(change => change.Value < 0).Select(change => change.Key));
+        KeyValuePair<int, int>[] own = [.. FoundChanges(request["found"], classic)];
+        _log.UsedUp(own.Where(change => change.Value < 0).Select(change => change.Key));
+        _log.NoteKeyItemsHeld(site, own.Where(change => change.Value > 0).Select(change => change.Key));
         if (ScopesOf(classic) is not { } scopes)
         {
             Log.Write($"replay: the run of {site} is not logged, the story key list has not come yet");
@@ -744,7 +861,8 @@ internal sealed partial class StoryTopics
             _log.Release(RunHold.Question);
         }
 
-        while (_log.Next() is { } entry)
+        long frame = _context.Frame;
+        while (_log.Next(entry => entry.Only.Count == 0 || _historyAt is not { } last || frame - last >= HistoryFrames) is { } entry)
         {
             RubyHash answer = Decide(entry, values);
             if (answer.ContainsKey("needs"))
@@ -761,6 +879,7 @@ internal sealed partial class StoryTopics
             if (outcome is "replay" or "gain")
             {
                 _log.Playing(entry);
+                _historyAt = entry.Only.Count > 0 ? frame : _historyAt;
             }
             else
             {
@@ -787,6 +906,11 @@ internal sealed partial class StoryTopics
     /// <returns>The answer.</returns>
     private RubyHash Decide(ReplayEntry entry, IReadOnlyDictionary<string, string> values)
     {
+        if (entry.Only.Count > 0)
+        {
+            return DecideHistory(entry);
+        }
+
         IReadOnlyList<int>? repair = _log.RepairOf(entry.Id);
         if (repair is null && _log.Claims(entry))
         {
@@ -876,6 +1000,40 @@ internal sealed partial class StoryTopics
         _log.Pend(entry, own.Reads);
         Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {why}");
         return new RubyHash { { "do", "pending" }, { "why", why } };
+    }
+
+    /// <summary>
+    /// Decides a silent run of the history's key items: its own page is replayed, whatever page the
+    /// player's values show, since today's values show the event's later pages; no step of the log
+    /// claims it, as the bag check alone decides that its item is missing. A run that would give
+    /// back a key item the save held since by the same gift is done without a replay, as the player
+    /// gave it away or used it.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <returns>The answer.</returns>
+    private RubyHash DecideHistory(ReplayEntry entry)
+    {
+        int[] held = [.. entry.Only.Where(pair => pair.Value > 0 && _log.Held(pair.Key, entry.Site)).Select(pair => pair.Key)];
+        if (held.Length > 0)
+        {
+            _log.HistoryDone(entry);
+            return new RubyHash { { "do", "done" }, { "why", $"the save held the key items {string.Join(", ", held)} since, so a loss of them is the player's own" } };
+        }
+
+        EventStore store = Events().Store;
+        if (!store.IsUsable)
+        {
+            Refuse(entry, $"there is no events database: {store.Problem}");
+            return new RubyHash { { "unknown", true } };
+        }
+
+        Log.Write($"replay: entry {entry.Id} of {entry.Site} plays silently, keeping the key items {string.Join(", ", entry.Only.Select(pair => pair.Key))} alone");
+        return new RubyHash
+        {
+            { "do", "replay" }, { "page", entry.Site.IsCommon ? RubyNil.Value : entry.Site.PageNo + 1 }, { "sibling", false },
+            { "inputs", ReplayEntry.InputsArray(entry.Inputs) }, { "recorded", ReplayEntry.InputsArray(entry.Inputs) },
+            { "only", new RubyArray(entry.Only.Select(pair => (RubyValue)new RubyArray { pair.Key, pair.Value })) },
+        };
     }
 
     /// <summary>
@@ -1002,6 +1160,17 @@ internal sealed partial class StoryTopics
 
         ReplayEntry queued = _log.Queued.FirstOrDefault(waiting => waiting.Id == entry.Id) ?? entry;
         _log.Taken(entry);
+        if (request["reached"] is RubyBool { Flag: true })
+        {
+            _log.NoteKeyItemsHeld(entry.Site, FoundChanges(request["found"], false).Where(change => change.Value > 0).Select(change => change.Key));
+        }
+
+        if (entry.Only.Count > 0)
+        {
+            EndHistory(entry, request);
+            return DoneAnswer(null);
+        }
+
         if (_log.RepairOf(entry.Id) is not null)
         {
             bool kept = request["reached"] is RubyBool { Flag: true };
@@ -1051,6 +1220,31 @@ internal sealed partial class StoryTopics
         string? notice = ReplayNotice.Text(entry, ReplayNotice.Read(request["had"]), ReplayNotice.Read(request["has"]));
         Log.Write($"replay: entry {entry.Id} of {entry.Site} replayed{(notice is null ? string.Empty : $": {notice}")}");
         return DoneAnswer(notice);
+    }
+
+    /// <summary>
+    /// Ends a silent run of the history's key items, without a notice (user decision 2026-11-13): one
+    /// that changed its item is done, and logs what it gave or took; any other is given up at once,
+    /// and the catch-up gives or takes the item from its tables.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="request">The replay's end.</param>
+    private void EndHistory(ReplayEntry entry, RubyHash request)
+    {
+        if (request["reached"] is RubyBool { Flag: true })
+        {
+            _log.HistoryDone(entry);
+            KeyValuePair<int, int>[] changes = [.. FoundChanges(request["found"], false)];
+            string made = changes.Length == 0 ? "changed nothing, as the bag had come to hold what it keeps meanwhile"
+                : string.Join(", ", changes.Select(change => change.Value > 0 ? $"gave the key item {change.Key} back to the bag" : $"took the key item {change.Key}, which the story used up, from the bag"));
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} {made}");
+            return;
+        }
+
+        string why = request["unplayable"] is RubyString { Text: var unplayable } ? $"cannot be replayed, {unplayable}" : request["failed"] is RubyBool { Flag: true } ? "failed" : "did not change its key item";
+        _log.HistoryFailed(entry);
+        _givenUp++;
+        Log.Write($"replay: entry {entry.Id} of {entry.Site} {why} and is given up; the catch-up {(entry.Only.Any(pair => pair.Value > 0) ? "gives" : "takes")} the key items {string.Join(", ", entry.Only.Select(pair => pair.Key))} from its tables");
     }
 
     /// <summary>

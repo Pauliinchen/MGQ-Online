@@ -2,6 +2,9 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Ended a silent replay once it moved its key items, and stopped one still running after a quarter of a second
+#                            - Answered a choice that comes again in a silent replay with its next answer, so a menu that asks until its last ends
+#                            - Read what the player holds in a silent replay's checks the record lacks
 #      Paulinchen  2026-11-13: Looked at the bag at the next quiet moment once a run or replay gave or used up a found item
 #                            - Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
 #                            - Kept of a replay handed back for key items those items alone, without its experience, companions, skills, gold or key writes, and never asked the player in it
@@ -153,12 +156,21 @@ module MGQ_MpStoryReplay
   # slowest real replay logged took 0.77 s with its commit, which this limit leaves out.
   STEP_SECONDS = 5
 
+  # How many seconds a replay that keeps only some key items runs at most. The history's silent runs
+  # come one after another within a few frames, and the slowest that gave its item logged a run of
+  # under 0.05 s, so one that runs longer loops or waits and is given up instead.
+  SILENT_STEP_SECONDS = 0.25
+
   # How many commands a replay runs between two looks at the clock, so a loop that never yields
   # stops about a tenth of a second past the limit at most.
   CLOCK_COMMANDS = 100
 
-  # Stops a replay step that ran past STEP_SECONDS.
+  # Stops a replay step that ran past its time limit.
   class TimeUp < StandardError; end
+
+  # Ends a replay that keeps only some key items once it moved each of them, since it keeps nothing
+  # else of its run.
+  class ItemsMoved < StandardError; end
 
   # The command codes the replay leaves out, those the generator's gate (ReplayChannels.cs) classes
   # as the presentation or the opener's play alone: scrolling text, the timer, the battle music, the
@@ -1455,9 +1467,10 @@ module MGQ_MpStoryReplay
     # Reads a key press from the record, and the checks the replay follows the opener through: what
     # the party holds and the event's own self switches, so the receiver gets what the opener got. A
     # check of what the party holds that the record lacks passes, so a replay never waits on what
-    # the receiver holds. A self switch of the run's step reads the receiver's own, which tells
-    # whether they took the step already. Any other branch as the game does, noting a check whether
-    # a companion is in the party, which a waiting run waits on.
+    # the receiver holds, but in a silent replay, which waits for nothing and runs for a key item
+    # the bag lacks, it reads the receiver's own. A self switch of the run's step reads the
+    # receiver's own, which tells whether they took the step already. Any other branch as the game
+    # does, noting a check whether a companion is in the party, which a waiting run waits on.
     def command_111
       kind = BRANCH_INPUTS[@params[0]]
       unless kind
@@ -1466,7 +1479,7 @@ module MGQ_MpStoryReplay
       end
 
       own = own_branch
-      opener = @replay.flag(kind) { HOLDING_BRANCHES.include?(@params[0]) || own }
+      opener = @replay.flag(kind) { (HOLDING_BRANCHES.include?(@params[0]) && !@replay.silent?) || own }
       @branch[@indent] = step_switch? ? own : opener
       command_skip unless @branch[@indent]
     end
@@ -1737,6 +1750,13 @@ module MGQ_MpStoryReplay
       @own_way
     end
 
+    # Reports whether the replay keeps only some key items, which plays silently.
+    #
+    # @return [Boolean] Whether it does.
+    def silent?
+      !@only.nil?
+    end
+
     # Reports whether the replay ended.
     #
     # @return [Boolean] Whether it is done or failed.
@@ -1786,7 +1806,8 @@ module MGQ_MpStoryReplay
       MGQ_MpStoryReplay.choice_at(site, list, interpreter ? interpreter.place : index)
     end
 
-    # Runs a command, its inputs named by its place, and stops the step once it ran past STEP_SECONDS.
+    # Runs a command, its inputs named by its place, and stops the step once it ran past its time
+    # limit, or once a replay that keeps only some key items moved each of them.
     #
     # @param site [Array] The command's list.
     # @param list [Array<RPG::EventCommand>] The list's commands.
@@ -1795,7 +1816,8 @@ module MGQ_MpStoryReplay
     # @yield Runs the command.
     def at(site, list, index, interpreter)
       @commands += 1
-      raise TimeUp, "it ran #{STEP_SECONDS} s without ending, at #{site} place #{index}" if @commands % CLOCK_COMMANDS == 0 && Time.now > @deadline
+      raise ItemsMoved if @only && items_moved?
+      raise TimeUp, "it ran #{@limit} s without ending, at #{site} place #{index}" if @commands % CLOCK_COMMANDS == 0 && Time.now > @deadline
 
       @places.push([site, list, index, interpreter])
       begin
@@ -2008,6 +2030,7 @@ module MGQ_MpStoryReplay
       @reset = []
       @gained = {}
       @actors_read = []
+      @silent_answers = {}
       @place = nil
       @boarded = nil
       @own_way = false
@@ -2227,7 +2250,8 @@ module MGQ_MpStoryReplay
     def step
       @state = :running
       @commands = 0
-      @deadline = Time.now + STEP_SECONDS
+      @limit = @only ? SILENT_STEP_SECONDS : STEP_SECONDS
+      @deadline = Time.now + @limit
       @cost.measure(:run) { swapped { drive } }
       if reached?
         @cost.measure(:commit) { commit }
@@ -2255,16 +2279,26 @@ module MGQ_MpStoryReplay
       @committed ? "kept" : "its step not reached, #{@rolled}"
     end
 
-    # Resumes the fiber, answering the message as the message window would, until the list ends or
-    # an answer is missing.
+    # Resumes the fiber, answering the message as the message window would, until the list ends, an
+    # answer is missing, or a replay that keeps only some key items moved each of them.
     def drive
       loop do
         return if $game_message.busy? && !answer_message
         return @state = :done unless @interpreter.running?
-        raise TimeUp, "it waited #{STEP_SECONDS} s without ending, at #{@site}" if Time.now > @deadline
+        raise TimeUp, "it waited #{@limit} s without ending, at #{@site}" if Time.now > @deadline
 
         @interpreter.update
       end
+    rescue ItemsMoved
+      @state = :done
+    end
+
+    # Reports whether a replay that keeps only some key items moved each of them the way it keeps it.
+    #
+    # @return [Boolean] Whether it did.
+    def items_moved?
+      moved = @gained.select { |what, change| change != 0 && what.is_a?(RPG::Item) }.keys.map { |item| item.id }
+      @only.keys.all? { |id| moved.include?(id) }
     end
 
     # Answers the message as the message window does: text is shown and closed; a choice, a number,
@@ -2287,7 +2321,7 @@ module MGQ_MpStoryReplay
       if value.nil?
         value = kind == "choice" ? answered(at) : drawn(at, kind, window_start(at, kind, message))
       end
-      value = first_choice(at, message) if value.nil? && @only
+      value = silent_choice(at, message) if value.nil? && @only
       return ask(at, message, lines) if value.nil?
 
       apply(kind, message, value)
@@ -2313,17 +2347,23 @@ module MGQ_MpStoryReplay
 
     # Answers a choice the record lacks in a replay that keeps only some key items, which plays
     # silently and never asks the player: the opener's answer where their whole record holds one,
-    # else the first. A path that misses the item fails the replay, which the DLL counts.
+    # else the first, and each time the choice comes again the next, then the last. A path that misses
+    # the item fails the replay, which the DLL gives up.
     #
     # @param at [String] The choice.
     # @param message [Game_Message] The message.
     # @return [Object] The answer.
-    def first_choice(at, message)
+    def silent_choice(at, message)
       value = @opener.take(at, "choice")
       return value unless value.nil?
 
-      value = choices_of(message)[1].first
-      MGQ_MpStoryReplay.log("the replay of #{@site} answers the choice at #{at} with #{value}, its first: it plays silently")
+      # A menu that asks again until its last answer, such as questions until "I have no
+      # questions", would loop on its first answer for good.
+      values = choices_of(message)[1]
+      times = @silent_answers[at].to_i
+      @silent_answers[at] = times + 1
+      value = values[[times, values.size - 1].min]
+      MGQ_MpStoryReplay.log("the replay of #{@site} answers the choice at #{at} with #{value}, #{times == 0 ? 'its first' : "its answer #{times + 1}, as the choice came again"}: it plays silently")
       value
     end
 

@@ -2,6 +2,7 @@
 //  StoryRowsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Dropped the check of a take of another route, whose rule went with the restock of key items
 //      Paulinchen  2026-11-06: Dropped the recorded row cases and read the relay's seed
 //      Paulinchen  2026-10-28: Checked that a key item row of another route never takes back what a route gave
 //                            - Created
@@ -46,25 +47,6 @@ public sealed class StoryRowsTests
         Assert.Empty(without.Rules.LastingCompanions);
         Assert.False(story.Holds(new StoryMark(StoryKey.Variable(1001), 0)));
         Assert.True(new StoryValues([], [new KeyValuePair<int, long>(1001, 0)], []).Holds(new StoryMark(StoryKey.Variable(1001), 0)));
-    }
-
-    /// <summary>
-    /// Asserts that a key item row of another route at a later step never takes back what a route
-    /// gave, as the doll of Chaos 21 against the Monster Realm's 34.
-    /// </summary>
-    [Fact]
-    public void TakenSince_IgnoresARowOfAnotherRoute()
-    {
-        using JsonDocument rows = JsonDocument.Parse("""
-            {"key_items": [
-              {"item": 592, "amount": 1, "site": "map:1197:62:1", "part": "chaos", "step": 21, "side": null, "marks": [["v", 1143, 21]], "ran": true},
-              {"item": 592, "amount": -1, "site": "ce:480", "part": "mr", "step": 34, "side": null, "marks": [["v", 1142, 34]], "ran": true}]}
-            """);
-        CatchupTables tables = CatchupTables.Read(rows.RootElement);
-        var story = new StoryValues([], [new KeyValuePair<int, long>(1142, 34)], []);
-
-        Assert.True(StoryRows.Passed(tables.KeyItems[1].Place, story, story, null, _ => false));
-        Assert.False(StoryRows.TakenSince(tables, tables.KeyItems[0], story, story, null, _ => false));
     }
 
     /// <summary>

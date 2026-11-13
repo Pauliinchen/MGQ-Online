@@ -5,7 +5,10 @@
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
-//      Paulinchen  2026-11-13: Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
+//      Paulinchen  2026-11-14: Told the catch-up whether the save was seen holding a key item by the gift of a step, and took the gift steps its look found in the bag
+//                            - Told the catch-up the key items the save was seen holding, and took those its look found in the bag
+//      Paulinchen  2026-11-13: Told the catch-up the key items whose silent history run the player's replay gave up
+//                            - Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
 //                            - Held the writes of a run still going until it ends, and dropped those of a run whose battle was lost but the whole world's
 //                            - Wrote a line of how the runs handed to the player stand once a minute
 //                            - Numbered a Classic leader's story messages and told a member when it missed one or connected anew, see ClassicStream
@@ -236,6 +239,35 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// companion joins the catch-up gives instead, see <see cref="RunLog.GivenUpSites"/>.
     /// </summary>
     internal IReadOnlyCollection<string> GivenUpSites => _log.GivenUpSites();
+
+    /// <summary>
+    /// Gets the key items whose silent run of the history before the world's log was given up, which
+    /// the catch-up gives or takes from its tables instead, see <see cref="RunLog.HistoryGivenUp"/>.
+    /// </summary>
+    internal IReadOnlyDictionary<int, int> HistoryGivenUp => _log.HistoryGivenUp;
+
+    /// <summary>
+    /// Tells whether the save was seen holding a key item by the gift a step of its history names,
+    /// which the history's silent runs never give back, see <see cref="RunLog.Held"/>.
+    /// </summary>
+    /// <param name="gift">The gift step.</param>
+    /// <returns>Whether it was.</returns>
+    internal bool KeyItemHeld(ItemStep gift) => GiftSite(gift) is { } site && _log.Held(gift.Item, site);
+
+    /// <summary>
+    /// Notes the gift steps whose key item a look found in the bag, see <see cref="RunLog.NoteKeyItemsHeld"/>.
+    /// </summary>
+    /// <param name="gifts">The gift steps.</param>
+    internal void NoteKeyItemsHeld(IEnumerable<ItemStep> gifts)
+    {
+        foreach (ItemStep gift in gifts)
+        {
+            if (GiftSite(gift) is { } site)
+            {
+                _log.NoteKeyItemsHeld(site, [gift.Item]);
+            }
+        }
+    }
 
     /// <summary>
     /// Takes the player's level the catch-up's look read, which the relay's level gates hear.

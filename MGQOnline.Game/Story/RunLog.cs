@@ -2,7 +2,11 @@
 //  RunLog.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Kept each key item the save was seen holding with the event that gave it, and noted none a run used up, so a later gift still comes
+//                            - Kept the key items the save was seen holding, which the history's silent runs never give back
+//                            - Gave up a silent run of the history's key items at its first failure
 //      Paulinchen  2026-11-13: Forgot a key item once a look found it in the bag, and one a run of the player's own used up though handed to no stream, so the bag check never gives back a loss of the player's own
+//                            - Counted the failures of a silent run of the history's key items apart from the runs that wait, kept the key items whose run was given up, and picked the run due now past those not yet due
 //                            - Kept which run gave each key item the bag should hold, and handed it back for a replay when the bag lacks it, up to three times
 //                            - Gave up at once a run whose replay cannot start
 //                            - Named the sites of the runs of a Raid World's tracks given up
@@ -224,6 +228,18 @@ public sealed class RunLog
     private readonly Dictionary<string, int[]> _repairs = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// The key items whose silent run of the history before the world's log was given up, each with
+    /// the change the run was to make: 1 given, -1 taken.
+    /// </summary>
+    private readonly SortedDictionary<int, int> _historyGivenUp = [];
+
+    /// <summary>
+    /// The gifts of key items the save was seen holding, each item with its gift's name (see
+    /// <see cref="GiftOf"/>): a run of its own or a replay gave them, or a look found them in the bag.
+    /// </summary>
+    private readonly HashSet<(int Item, string Gift)> _heldGifts = [];
+
+    /// <summary>
     /// Initializes a log.
     /// </summary>
     /// <param name="start">The save's start place, see <see cref="StartPlace"/>.</param>
@@ -260,6 +276,12 @@ public sealed class RunLog
     /// Gets the key items the bag should hold, see <see cref="KeyItemGift"/>.
     /// </summary>
     public IEnumerable<KeyItemGift> KeyItemGifts => _gifts.Values;
+
+    /// <summary>
+    /// Gets the key items whose silent run of the history before the world's log was given up, each
+    /// with the change the run was to make (1 given, -1 taken), see <see cref="HistoryFailed"/>.
+    /// </summary>
+    public IReadOnlyDictionary<int, int> HistoryGivenUp => _historyGivenUp;
 
     /// <summary>
     /// Begins the empty log of a save at its first load.
@@ -398,7 +420,18 @@ public sealed class RunLog
     /// that cannot be decided yet, so no run holds back a later one.
     /// </summary>
     /// <returns>Its entry, <see langword="null"/> for none.</returns>
-    public ReplayEntry? Next() => _queued.Find(entry => !_playing.Contains(entry.Id) && !_held.ContainsKey(entry.Id));
+    public ReplayEntry? Next() => Next(_ => true);
+
+    /// <summary>
+    /// Picks the run due now among those a test lets be due, see <see cref="Next()"/>.
+    /// </summary>
+    /// <param name="due">Tells whether a run may be due now.</param>
+    /// <returns>Its entry, <see langword="null"/> for none.</returns>
+    public ReplayEntry? Next(Func<ReplayEntry, bool> due)
+    {
+        ArgumentNullException.ThrowIfNull(due);
+        return _queued.Find(entry => !_playing.Contains(entry.Id) && !_held.ContainsKey(entry.Id) && due(entry));
+    }
 
     /// <summary>
     /// Notes a run handed to a replay, which stays in the queue until the replay ended, see
@@ -478,6 +511,35 @@ public sealed class RunLog
         ArgumentNullException.ThrowIfNull(entry);
         _failures[entry.Id] = FailuresAllowed;
         Pend(entry, new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Gives up a silent run of the history's key items that did not change its item at its first
+    /// failure: its items go into <see cref="HistoryGivenUp"/>.
+    /// </summary>
+    /// <remarks>
+    /// A silent run takes the same answers from the same values each time, so a run that missed its
+    /// item once misses it again, and each try may cost a frame its whole time limit.
+    /// </remarks>
+    /// <param name="entry">The run's entry, see <see cref="ReplayEntry.Only"/>.</param>
+    public void HistoryFailed(ReplayEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _failures[entry.Id] = FailuresAllowed;
+        foreach ((int item, int change) in entry.Only)
+        {
+            _historyGivenUp[item] = change;
+        }
+    }
+
+    /// <summary>
+    /// Ends a silent run of the history's key items that changed its item: its failures are forgotten.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    public void HistoryDone(ReplayEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _failures.Remove(entry.Id);
     }
 
     /// <summary>
@@ -569,6 +631,44 @@ public sealed class RunLog
     }
 
     /// <summary>
+    /// Notes the gift of key items the save holds or held: the history's silent runs never give one
+    /// of them back by the same gift.
+    /// </summary>
+    /// <remarks>
+    /// Once the bag held an item, a later loss is the player's own, such as a sale, a use, a present
+    /// or the storehouse, which stays gone as the bag check's does. Only the gift is held back, as the
+    /// story gives some items again by another event after a use, such as 508 at 2:31.
+    /// </remarks>
+    /// <param name="gift">The event that gave them.</param>
+    /// <param name="items">The items.</param>
+    public void NoteKeyItemsHeld(ReplaySite gift, IEnumerable<int> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        foreach (int item in items)
+        {
+            _heldGifts.Add((item, GiftOf(gift)));
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the save was seen holding a key item by a gift, see <see cref="NoteKeyItemsHeld"/>.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="gift">The event that gives it.</param>
+    /// <returns>Whether it was.</returns>
+    public bool Held(int item, ReplaySite gift) => _heldGifts.Contains((item, GiftOf(gift)));
+
+    /// <summary>
+    /// Names a gift by its event, whatever page of it gave the item.
+    /// </summary>
+    /// <remarks>
+    /// The sides give some items on two pages of one event, such as 501 at map:2:5.
+    /// </remarks>
+    /// <param name="site">The run's site.</param>
+    /// <returns>The name, such as "map:340:23" or "ce:9001".</returns>
+    private static string GiftOf(ReplaySite site) => site.IsCommon || site.IsDrop ? site.ToString() : $"map:{site.MapId}:{site.EventId}";
+
+    /// <summary>
     /// Forgets each key item the bag holds, and hands back for a replay, first in the queue, each run
     /// that gave key items the bag lacks, once for all of them, and counts the try; a run tried
     /// <see cref="FailuresAllowed"/> times for an item, one that waits and one handed back already
@@ -586,6 +686,7 @@ public sealed class RunLog
         foreach (KeyItemGift arrived in _gifts.Values.Where(gift => !_repairs.ContainsKey(gift.Entry.Id) && held(gift.Item) > 0).ToList())
         {
             _gifts.Remove(arrived.Item);
+            _heldGifts.Add((arrived.Item, GiftOf(arrived.Entry.Site)));
         }
 
         var repairs = new List<(ReplayEntry, IReadOnlyList<KeyItemGift>)>();
@@ -689,7 +790,7 @@ public sealed class RunLog
     /// <summary>
     /// Writes the log as the save keeps it.
     /// </summary>
-    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...])}.</returns>
+    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...]), "history_given_up" ([[item, change], ...]), "held_gifts" ([[item, gift], ...])}.</returns>
     public RubyHash Write() => new()
     {
         { "version", Version },
@@ -700,11 +801,13 @@ public sealed class RunLog
         { "cursors", CursorsHash() },
         { "failures", NumbersHash(_failures.ToDictionary(pair => pair.Key, pair => (long)pair.Value, StringComparer.Ordinal)) },
         { "key_items", new RubyArray(_gifts.Values.Select(gift => (RubyValue)new RubyArray { gift.Item, gift.Entry.Write(), gift.Tries })) },
+        { "history_given_up", new RubyArray(_historyGivenUp.Select(pair => (RubyValue)new RubyArray { pair.Key, pair.Value })) },
+        { "held_gifts", new RubyArray(_heldGifts.OrderBy(held => held.Item).ThenBy(held => held.Gift, StringComparer.Ordinal).Select(held => (RubyValue)new RubyArray { held.Item, held.Gift })) },
     };
 
     /// <summary>
     /// Reads a log as the save keeps it, see <see cref="Write"/>; a step a save kept without track
-    /// numbers reads with none, a log kept without counts of failed replays or key items with none, and a run that
+    /// numbers reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
     /// waited on everything the player held or on an item they held waits to be taken once more.
     /// </summary>
     /// <param name="value">The log.</param>
@@ -767,6 +870,20 @@ public sealed class RunLog
                 RubyArray fields = gift.AsArray();
                 log._gifts[fields[0].AsInt()] = new KeyItemGift(fields[0].AsInt(), ReplayEntry.Read(fields[1]), fields[2].AsInt());
             }
+        }
+
+        if (!saved["history_given_up"].IsNil)
+        {
+            foreach (RubyValue given in saved["history_given_up"].AsArray())
+            {
+                RubyArray fields = given.AsArray();
+                log._historyGivenUp[fields[0].AsInt()] = fields[1].AsInt();
+            }
+        }
+
+        if (!saved["held_gifts"].IsNil)
+        {
+            log._heldGifts.UnionWith(saved["held_gifts"].AsArray().Select(held => (held.AsArray()[0].AsInt(), held.AsArray()[1].AsText())));
         }
 
         return log;

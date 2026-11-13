@@ -2,6 +2,7 @@
 //  CatchupTables.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Kept which keys a Raid World's story carries, from the story mapping
 //      Paulinchen  2026-11-11: Kept the items unlocking a job or race, as the events database lists them
 //      Paulinchen  2026-11-05: Dropped the counts of prizes, which the story replay hands over after the log
 //                            - Kept the items an event of the game takes away, which the reward repair never gives back
@@ -149,6 +150,12 @@ public sealed class CatchupTables
     public IReadOnlyList<SideEvent> SideEvents { get; private set; } = [];
 
     /// <summary>
+    /// Gets what tells whether a Raid World's story carries a key, as the relay's tracks keep the
+    /// world's keys (<see cref="NoteWorldKeys"/>); every key while none were noted.
+    /// </summary>
+    public Func<StoryKey, bool> WorldKeeps { get; private set; } = _ => true;
+
+    /// <summary>
     /// Gets the self switch of every chest of the game.
     /// </summary>
     public IReadOnlyList<StoryKey> PartyChests { get; private set; } = [];
@@ -237,6 +244,13 @@ public sealed class CatchupTables
             UnlockItems = new HashSet<long>(items.Select(id => (long)id));
         }
     }
+
+    /// <summary>
+    /// Keeps what tells whether a Raid World's story carries a key, from the story mapping the
+    /// tables came with.
+    /// </summary>
+    /// <param name="keeps">Tells whether the world's story carries a key, see <see cref="WorldKeeps"/>.</param>
+    public void NoteWorldKeys(Func<StoryKey, bool> keeps) => WorldKeeps = keeps ?? throw new ArgumentNullException(nameof(keeps));
 
     /// <summary>
     /// Reads the rows of a table that read.

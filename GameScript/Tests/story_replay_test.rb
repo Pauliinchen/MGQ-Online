@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Checked that the history's silent runs end on the game's question menus once they moved their item, or stop within their own time limit
 #      Paulinchen  2026-11-13: Checked that a replay that gave a found item has the next quiet moment look at the bag at once
 #                            - Checked that the game's snapshot at a battle's start keeps none of the story's writes
 #                            - Checked that a replay handed back for a key item keeps that item alone, without experience, skills, companions or switches, and asks nothing, and that one for a used-up key item takes it alone
@@ -784,6 +785,32 @@ MGQ_MpStoryReplay.receive(entry.merge("id" => "g2", "site" => ["map", 36, 31, 1]
 MGQ_MpStoryReplay.update
 check("a replay that keeps only a used-up key item takes it and nothing else",
       [$game_party.item_number(511), $game_party.gold, done.last["found"]], [0, 0, [[511, -1]]])
+
+# The history's silent runs on the game's question menus, which ask until "I have no questions"
+# (1650:1, a label and a jump back): one that gives its item before the menu ends there, one that
+# gives it once the menu is left takes the next answer each time the menu comes again, and one that
+# waits for good stops within the silent time limit, telling the DLL it failed; none asks.
+decide(fake) { |_request| { "do" => "replay", "page" => 1, "only" => [[511, 1]] } }
+menu = [c(118, "Ask"), c(102, ["About the spear", "About the others", "No questions"], 0), c(402, 0, "About the spear"), c(119, "Ask", indent: 1),
+        c(402, 1, "About the others"), c(119, "Ask", indent: 1), c(402, 2, "No questions"), c(404)]
+page(1650, 41, [c(126, 511, 0, 0, 1)] + menu)
+page(1650, 42, [c(111, 8, 511), c(0, indent: 1), c(411), c(126, 511, 0, 0, 1, indent: 1), c(0, indent: 1), c(412)] + menu)
+page(1650, 43, menu + [c(126, 511, 0, 0, 1)])
+page(1650, 44, [c(355, "Fiber.yield until $game_switches[9]"), c(126, 511, 0, 0, 1)])
+[[41, "gives its item before the menu"], [42, "gives its item past a check of the bag"], [43, "gives its item once the menu is left"]].each do |event, shape|
+  new_game
+  $asked = nil
+  began = Time.now
+  MGQ_MpStoryReplay.receive(entry.merge("id" => "h#{event}", "site" => ["map", 1650, event, 1], "keys" => [], "inputs" => []))
+  MGQ_MpStoryReplay.update
+  check("a silent run that #{shape} ends at once, keeps the item and asks nothing",
+        [Time.now - began < 0.2, $game_party.item_number(511), done.last["reached"], $asked], [true, 1, true, nil])
+end
+new_game
+began = Time.now
+lines = logged_lines { MGQ_MpStoryReplay.receive(entry.merge("id" => "h44", "site" => ["map", 1650, 44, 1], "keys" => [], "inputs" => [])); MGQ_MpStoryReplay.update }
+check("a silent run that waits for good stops within its time limit and tells the DLL it failed",
+      [Time.now - began < 0.6, $game_party.item_number(511), done.last["failed"], lines.grep(/waited 0.25 s without ending/).size], [true, 0, true, 1])
 
 # A choice without cancel hands none, and one with its own cancel branch hands the place after its
 # labels, whose answer it adds last.

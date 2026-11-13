@@ -2,6 +2,7 @@
 //  CatchupRows.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Added a step of a key item's history
 //      Paulinchen  2026-10-31: Dropped the chest flags of a world chest, which its replay turns on
 //      Paulinchen  2026-10-28: Added the steps of the story in free order to the rules
 //                            - Keyed a world chest the game shuts by a switch by that switch
@@ -73,6 +74,19 @@ public sealed record CatchupRemoval(int Actor, int Persona, StoryPlace Place, bo
 /// <param name="Place">Where the row stands.</param>
 /// <param name="Ran">Whether the marks show that the event ran.</param>
 public sealed record CatchupKeyItem(int Item, int Amount, StoryPlace Place, bool Ran);
+
+/// <summary>
+/// One step of a key item's history a story passed: a key item row, a world chest that holds the
+/// item, or a reward row that gives an item unlocking a job or a race.
+/// </summary>
+/// <param name="Item">The item.</param>
+/// <param name="Amount">How many it gives, below 0 taken.</param>
+/// <param name="Site">The event that gives or takes it, <see langword="null"/> for a chest.</param>
+/// <param name="Chest">The chest's key, <see langword="null"/> for an event.</param>
+/// <param name="Part">The part, <see langword="null"/> for side content.</param>
+/// <param name="Step">The step, <see langword="null"/> where nothing tells it.</param>
+/// <param name="History">Whether it lies before the world's log, whose runs bring what lies after.</param>
+public sealed record ItemStep(int Item, int Amount, string? Site, StoryKey? Chest, string? Part, long? Step, bool History);
 
 /// <summary>
 /// A chest that holds key items, which opens once for the whole world.

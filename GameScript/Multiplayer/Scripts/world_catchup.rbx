@@ -375,8 +375,9 @@ module MGQ_MpWorldCatchup
 
   # Keeps a look's question when its answer changed nothing in the game (see QUIET_ACTIONS) and
   # came from a look at the roster's growth too, so the same question would bring the same answer
-  # again: the DLL decides by the question, its tables, the save's notes and the runs the replays
-  # gave up alone, and every other call of the catch-up forgets the question kept (see call).
+  # again: the DLL decides by the question, its tables, the save's notes, the runs the replays gave
+  # up and the runs that wait in the save's log, which a look leaves out, alone, and every other
+  # call of the catch-up forgets the question kept (see call).
   #
   # @param stamp [Array] The world, the mapping's revision, how many runs the replays gave up
   #   (MGQ_MpStoryReplay.given_up) and the question without the growth.

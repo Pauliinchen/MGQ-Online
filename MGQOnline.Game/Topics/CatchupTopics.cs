@@ -2,7 +2,11 @@
 //  CatchupTopics.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Handed the engine the sites of the runs of the world's log the player's replay gave up
+//      Paulinchen  2026-11-14: Handed the engine what tells whether a run a look names was derived already
+//                            - Handed the engine what tells and notes the gifts of key items the save was seen holding
+//                            - Handed the engine what reads and notes the key items the save was seen holding
+//      Paulinchen  2026-11-13: Handed the engine the key items whose silent history run the player's replay gave up
+//                            - Handed the engine the sites of the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the player's level after each look to the story track the relay's gates read
 //      Paulinchen  2026-11-08: Told the scripts which classes of story keys are shared in a story
 //      Paulinchen  2026-11-05: Answered a Classic member's catch-up by the engine in its Classic settings
@@ -126,13 +130,18 @@ public static class CatchupTopics
     /// <param name="party">Reads what a Classic member's catch-up reads of the party beyond its tables, <see langword="null"/> for <see cref="ClassicParty.None"/>.</param>
     /// <param name="level">Hears the player's level after each look, see <see cref="CatchupEngine.LevelTaken"/>.</param>
     /// <param name="givenUp">Reads the sites of the runs the player's replay gave up, see <see cref="CatchupEngine.GivenUp"/>.</param>
+    /// <param name="historyGivenUp">Reads the key items whose silent history run the player's replay gave up, see <see cref="CatchupEngine.HistoryGivenUp"/>.</param>
+    /// <param name="keyItemHeld">Tells whether the save was seen holding a key item by a gift step, see <see cref="CatchupEngine.KeyItemHeld"/>.</param>
+    /// <param name="keyItemsSeen">Notes the gift steps whose key item a look found in the bag, see <see cref="CatchupEngine.KeyItemsSeen"/>.</param>
+    /// <param name="replayDerived">Tells whether a run a look names was derived already, see <see cref="CatchupEngine.ReplayDerived"/>.</param>
     /// <returns>The engine, for tests.</returns>
     public static CatchupEngine Register(BridgeContext context, Func<CatchupTables?> tables, Func<ClassicParty>? party = null, Action<StoryLevel>? level = null,
-        Func<IReadOnlyCollection<string>>? givenUp = null)
+        Func<IReadOnlyCollection<string>>? givenUp = null, Func<IReadOnlyDictionary<int, int>>? historyGivenUp = null, Func<ItemStep, bool>? keyItemHeld = null,
+        Action<IEnumerable<ItemStep>>? keyItemsSeen = null, Func<RubyHash, bool>? replayDerived = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(tables);
-        CatchupEngine engine = new() { LevelTaken = level, GivenUp = givenUp };
+        CatchupEngine engine = new() { LevelTaken = level, GivenUp = givenUp, HistoryGivenUp = historyGivenUp, KeyItemHeld = keyItemHeld, KeyItemsSeen = keyItemsSeen, ReplayDerived = replayDerived };
         context.Register(KeysTopic, (_, _) => tables() is { } held ? CatchupEngine.Keys(held) : null);
         context.Register(CheckTopic, (_, request) => engine.Check(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(NoteTopic, (_, request) => engine.Note(tables() ?? CatchupTables.Empty, request.AsHash()));

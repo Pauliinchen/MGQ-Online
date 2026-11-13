@@ -2,6 +2,7 @@
 //  StoryMapping.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Told the catch-up's tables which keys a Raid World's story carries
 //      Paulinchen  2026-11-05: Kept every variable the game uses as a place each player's own, whatever its row says
 //                            - Kept the found marks of the Makina alone, and no marks of used up items, which the story replay hands over
 //      Paulinchen  2026-11-01: Read the whole world's option of a shared self switch's row
@@ -64,7 +65,8 @@ public static class StoryMapping
     /// <summary>
     /// Reads the mapping into its table. A row this version cannot read is left out, so its key
     /// stays each player's own, and so does a variable the game uses as a place
-    /// (<see cref="StoryIds.PlaceVariables"/>), whatever its row says.
+    /// (<see cref="StoryIds.PlaceVariables"/>), whatever its row says. The catch-up's tables learn
+    /// which keys a Raid World's story carries.
     /// </summary>
     /// <param name="root">The answer: <c>rev</c>, <c>tables</c> (<c>keys</c>, <c>events</c>, <c>parts</c> and the catch-up's) and <c>index</c>.</param>
     /// <returns>The table.</returns>
@@ -143,7 +145,10 @@ public static class StoryMapping
             }
         }
 
-        return new StoryTable(rev, [.. switches], [.. variables], selfRules, index, localSteps, gates, catchup: CatchupTables.Read(tables), work: work);
+        var table = new StoryTable(rev, [.. switches], [.. variables], selfRules, index, localSteps, gates, catchup: CatchupTables.Read(tables), work: work);
+        KeyScopes scopes = KeyScopes.Raid(table);
+        table.Catchup.NoteWorldKeys(key => scopes.ScopeOf(key) is StoryScope.World or StoryScope.WholeWorld);
+        return table;
     }
 
     /// <summary>

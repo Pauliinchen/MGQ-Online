@@ -2,6 +2,10 @@
 //  CatchupEngineTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Checked that a key item gift behind the player's own self switch is left to its event
+//                            - Noted the key items of the history the save was seen holding by their gift steps
+//                            - Checked that the key item rows are judged by the keys the world's story carries
+//                            - Checked that a key item of the history the save was seen holding never comes back
 //      Paulinchen  2026-11-13: Checked that a run of the world's log whose replay was given up pays the rows of its site once
 //                            - Checked that Galda is left to the replay for a player whose world's log holds its step, unless that replay was given up
 //                            - Checked that the restock gives back a lost key item but none the story used up
@@ -25,10 +29,13 @@
 //----------------------------------------------------------------
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Catchup;
+using MGQOnline.Game.Story;
 
 namespace MGQOnline.Game.Tests.Catchup;
 
@@ -38,6 +45,17 @@ namespace MGQOnline.Game.Tests.Catchup;
 /// </summary>
 public sealed class CatchupEngineTests
 {
+    /// <summary>
+    /// The key items present at the end of Part 2 of a world that played all of Parts 1 and 2, by
+    /// the relay's seed: those whose last step of their history gives them.
+    /// </summary>
+    private static readonly long[] PresentAtPartTwo =
+    [
+        151, 152, 153, 154, 155, 156, 157, 500, 501, 502, 503, 504, 505, 506, 508, 510, 511, 513, 514, 516, 518, 519, 521, 522, 523, 525, 528,
+        529, 530, 531, 532, 533, 534, 535, 537, 538, 539, 540, 541, 542, 544, 545, 547, 548, 549, 550, 551, 552, 557, 558, 560, 606, 610, 614,
+        616, 621, 622, 631, 660, 956, 960,
+    ];
+
     /// <summary>
     /// Asserts that a join's persona is left once a change of the story at its place or later set
     /// another, as Granberia's return to 16 after the join of 17 in common event 9106, while the
@@ -326,35 +344,147 @@ public sealed class CatchupEngineTests
     }
 
     /// <summary>
-    /// Asserts that the look at everything gives a Monster Realm player at step 46 back key item 591,
-    /// which they lost though the story never took it, but none of the key items the story used up:
-    /// the Mirror of Truth of a side quest without a part, the Dried Squid taken in the same step by an
-    /// event of other marks, and the two dolls taken in the same step.
+    /// Asserts that a fresh joiner of a world whose log starts at the end of Part 2, which played
+    /// every event of Parts 1 and 2, gets each key item present there by one silent run of the event
+    /// or chest that gave it last, keeping that item alone, and none set by a row: not the Mirror of
+    /// Truth (515), which Part 2 used up, nor the Monster Realm's dolls (592, 593); the Pocket Castle,
+    /// the Slum Key and the Remina Key Card come whatever side the player took along.
     /// </summary>
     [Fact]
-    public void Restock_GivesALostKeyItemButNoneTheStoryUsedUp()
+    public void History_GivesAFreshJoinerExactlyTheKeyItemsPresentWhereTheLogStarts()
     {
-        long[] items = [515, 591, 592, 593, 596];
+        CatchupTables tables = Seed();
+        RubyHash partTwo = StoryOfParts(["1", "2"]);
         RubyHash request = Request(new RubyArray());
-        request["audit"] = true;
-        request["own"] = new RubyHash
+        request["own"] = partTwo;
+        request["told"] = partTwo;
+        request["log"] = partTwo;
+        request["items"] = new RubyHash();
+        foreach (string item in CatchupEngine.Keys(tables)["items"].AsArray().Select(item => item.AsText()).Where(item => item.StartsWith('i')))
         {
-            { "s", new RubyArray { 2251, 2619, 2625, 2626 } },
-            { "v", new RubyArray(new (long Id, long Value)[] { (1001, 40), (1016, 3), (1019, 6), (1071, 3), (1142, 46), (1175, 2), (1176, 4), (1214, 5), (1216, 5) }.Select(pair => (RubyValue)new RubyArray { pair.Id, pair.Value })) },
-            { "ss", new RubyArray { new RubyArray { 142, 45, "A" }, new RubyArray { 74, 16, "A" } } },
-        };
-        var held = new RubyHash();
-        foreach (long item in items)
-        {
-            held["i" + item] = 0;
+            request["items"].AsHash()[item] = 0;
         }
 
-        request["items"] = held;
+        var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
+        RubyArray[] runs = [.. engine.Check(tables, request)["actions"].AsArray().Select(action => action.AsArray())
+            .Where(action => action[0].AsText() == "replay" && action[1].AsHash().ContainsKey("only"))];
+        long[] items = [.. runs.Select(run => run[1].AsHash()["only"].AsArray()[0].AsArray()).Select(only => only[1].AsLong() == 1 ? only[0].AsLong() : -only[0].AsLong())];
+
+        Assert.Equal(PresentAtPartTwo, items.Order());
+        Assert.DoesNotContain(engine.Check(tables, request)["actions"].AsArray(), action => action.AsArray()[0].AsText() == "give");
+        Assert.Equal(new RubyArray { new RubyArray { 1, 1001, 33 } }, runs.Single(run => run[1].AsHash()["only"].AsArray()[0].AsArray()[0].AsLong() == 557)[1].AsHash()["start"]);
+    }
+
+    /// <summary>
+    /// Asserts that a save the old restock gave the Mirror of Truth (515) back to, which its story used
+    /// up in Part 2 (F83), loses it by a silent run of the event that used it up, which keeps that loss
+    /// alone, and that the bag holding none needs no run.
+    /// </summary>
+    [Fact]
+    public void History_TakesAKeyItemTheStoryUsedUpByTheRunThatUsedItUp()
+    {
+        RubyHash partTwo = StoryOfParts(["1", "2"]);
+        RubyArray Runs(long held)
+        {
+            RubyHash request = Request(new RubyArray());
+            request["own"] = partTwo;
+            request["log"] = partTwo;
+            request["items"] = new RubyHash { { "i515", held } };
+            var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
+            return new RubyArray(engine.Check(Seed(), request)["actions"].AsArray().Where(action => action.AsArray()[0].AsText() == "replay"));
+        }
+
+        Assert.Equal(new RubyArray
+        {
+            new RubyArray
+            {
+                "replay", new RubyHash { { "site", new RubyArray { "ce", 363 } }, { "only", new RubyArray { new RubyArray { 515, -1 } } }, { "start", new RubyArray { new RubyArray { 1, 1001, 29 } } } },
+                "the key item 515 the history before the world's log used up at ce:363",
+            },
+        }, Runs(1));
+        Assert.Empty(Runs(0));
+    }
+
+    /// <summary>
+    /// Asserts that a joiner from Part 1 into a world past Part 2 has a key item use judged by the
+    /// keys the world's story carries and a gift by all its marks: the Dried Squid (515) they hold
+    /// leaves by the run of the event that used it up, though its row names a self switch each player
+    /// keeps (515 was never derived in the game run of 2026-11-14), while item 532, whose gift event
+    /// sets its own self switch, which a silent run leaves off, is left to that event, so it never
+    /// comes twice.
+    /// </summary>
+    [Fact]
+    public void History_JudgesAUseByTheWorldsKeysAndAGiftByAllItsMarks()
+    {
+        using JsonDocument mapping = JsonDocument.Parse("{\"rev\": 1, \"tables\": " + TableFiles.TablesText() + "}");
+        StoryTable table = StoryMapping.Read(mapping.RootElement);
+        KeyScopes scopes = KeyScopes.Raid(table);
+        RubyHash world = Carried(StoryOfParts(["1", "2"]), key => scopes.ScopeOf(key) is StoryScope.World or StoryScope.WholeWorld);
+        RubyHash request = Request(new RubyArray());
+        request["own"] = StoryOfParts(["1"]);
+        request["told"] = world;
+        request["log"] = world;
+        request["items"] = new RubyHash { { "i515", 1 }, { "i532", 0 } };
         var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
 
-        RubyArray actions = engine.Check(Seed(), request)["actions"].AsArray();
+        RubyValue[] runs = [.. engine.Check(table.Catchup, request)["actions"].AsArray().Select(action => action.AsArray())
+            .Where(action => action[0].AsText() == "replay" && action[1].AsHash().ContainsKey("only")).Select(action => action[1].AsHash()["only"].AsArray()[0])];
 
-        Assert.Equal([591L], actions.Select(action => action.AsArray()).Where(action => action[0].AsText() == "give" && action[1].AsText() == "i" && items.Contains(action[2].AsLong())).Select(action => action[2].AsLong()));
+        Assert.Contains(new RubyArray { 515, -1 }, runs);
+        Assert.DoesNotContain(new RubyArray { 532, 1 }, runs);
+    }
+
+    /// <summary>
+    /// Asserts that a key item of the history whose silent run the player's replay gave up comes from
+    /// the tables instead, once per save, with a log line and without a notice (user decision
+    /// 2026-11-13), and that no run is derived for it any more.
+    /// </summary>
+    [Fact]
+    public void History_GivesAKeyItemFromTheTablesOnceItsRunWasGivenUp()
+    {
+        RubyHash partTwo = StoryOfParts(["1", "2"]);
+        RubyHash request = Request(new RubyArray());
+        request["own"] = partTwo;
+        request["log"] = partTwo;
+        request["items"] = new RubyHash { { "i557", 0 } };
+        var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } }, HistoryGivenUp = () => new Dictionary<int, int> { [557] = 1 } };
+
+        RubyArray first = engine.Check(Seed(), request)["actions"].AsArray();
+        RubyArray again = engine.Check(Seed(), request)["actions"].AsArray();
+
+        Assert.Contains(first, action => action.Equals(new RubyArray { "give", "i", 557, 1, "h:i557:1", false }));
+        Assert.Contains(first, action => action.AsArray()[0].AsText() == "log" && action.AsArray()[1].AsText().StartsWith("gave the key item 557 from the catch-up's tables", StringComparison.Ordinal));
+        Assert.DoesNotContain(first, action => action.AsArray()[0].AsText() == "replay");
+        Assert.DoesNotContain(again, action => action.AsArray()[0].AsText() is "give" or "replay");
+    }
+
+    /// <summary>
+    /// Asserts that a look notes a key item of the history the bag holds, and that once the bag lacks
+    /// it, as the player sold it, it comes back neither by a silent run nor from the tables after its
+    /// run was given up (user decision 2026-11-13).
+    /// </summary>
+    [Fact]
+    public void History_NeverBringsBackAKeyItemTheSaveWasSeenHolding()
+    {
+        RubyHash partTwo = StoryOfParts(["1", "2"]);
+        var held = new HashSet<ItemStep>();
+        RubyArray Look(long count, Dictionary<int, int> givenUp)
+        {
+            RubyHash request = Request(new RubyArray());
+            request["own"] = partTwo;
+            request["log"] = partTwo;
+            request["items"] = new RubyHash { { "i557", count } };
+            var engine = new CatchupEngine
+            {
+                Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } }, HistoryGivenUp = () => givenUp, KeyItemHeld = held.Contains, KeyItemsSeen = held.UnionWith,
+            };
+            return new RubyArray(engine.Check(Seed(), request)["actions"].AsArray().Where(action => action.AsArray()[0].AsText() is "give" or "replay"));
+        }
+
+        Assert.Empty(Look(1, []));
+        Assert.Empty(Look(0, []));
+        Assert.Empty(Look(0, new Dictionary<int, int> { [557] = 1 }));
+        Assert.Equal([557], held.Select(gift => gift.Item));
     }
 
     /// <summary>
@@ -400,6 +530,74 @@ public sealed class CatchupEngineTests
         Assert.Equal(("w1", 0, "2"), (notes["world"].AsText(), notes["done"].AsHash().Count, notes["checkpoint"].AsText()));
         Assert.True(again["ledger"].IsNil);
     }
+
+    /// <summary>
+    /// Builds the story of a world that played every event of some parts, as the relay's seed places
+    /// them: every mark of their rows and their endings holds, a variable at the highest any asks
+    /// for, and their world chests are open.
+    /// </summary>
+    /// <param name="parts">The parts, such as "1" and "2".</param>
+    /// <returns>The story, as a snapshot carries it.</returns>
+    private static RubyHash StoryOfParts(string[] parts)
+    {
+        var switches = new SortedSet<long>();
+        var variables = new SortedDictionary<long, long>();
+        var selves = new HashSet<(long, long, string)>();
+        IEnumerable<JsonElement> marks = TableFiles.Rows("parts").Where(part => parts.Contains(part.GetProperty("id").GetString())).SelectMany(part => part.GetProperty("ending").EnumerateArray());
+        foreach (string table in (string[])["key_items", "rewards", "joins", "removals", "lessons", "class_levels", "actor_changes", "settings", "vehicles"])
+        {
+            marks = marks.Concat(TableFiles.Rows(table).Where(row => row.GetProperty("part").GetString() is { } part && parts.Contains(part)).SelectMany(row => row.GetProperty("marks").EnumerateArray()));
+        }
+
+        foreach (JsonElement mark in marks)
+        {
+            switch (mark[0].GetString())
+            {
+                case "s":
+                    switches.Add(mark[1].GetInt64());
+                    break;
+                case "v":
+                    variables[mark[1].GetInt64()] = Math.Max(variables.GetValueOrDefault(mark[1].GetInt64()), mark[2].GetInt64());
+                    break;
+                default:
+                    selves.Add((mark[1].GetInt64(), mark[2].GetInt64(), mark[3].GetString()!));
+                    break;
+            }
+        }
+
+        foreach (JsonElement chest in TableFiles.Rows("chests").Where(row => row.GetProperty("part").GetString() is { } part && parts.Contains(part)))
+        {
+            string[] key = chest.GetProperty("key").GetString()!.TrimStart('s').Split('.');
+            if (key.Length == 3)
+            {
+                selves.Add((long.Parse(key[0], CultureInfo.InvariantCulture), long.Parse(key[1], CultureInfo.InvariantCulture), key[2]));
+            }
+            else
+            {
+                switches.Add(long.Parse(key[0], CultureInfo.InvariantCulture));
+            }
+        }
+
+        return new RubyHash
+        {
+            { "s", new RubyArray(switches.Select(id => (RubyValue)id)) },
+            { "v", new RubyArray(variables.Select(pair => (RubyValue)new RubyArray { pair.Key, pair.Value })) },
+            { "ss", new RubyArray(selves.Select(key => (RubyValue)new RubyArray { key.Item1, key.Item2, key.Item3 })) },
+        };
+    }
+
+    /// <summary>
+    /// Keeps of a story the keys a world's story carries, as the relay's track holds it.
+    /// </summary>
+    /// <param name="story">The story, as a snapshot carries it.</param>
+    /// <param name="carries">Tells whether the world's story carries a key.</param>
+    /// <returns>The world's story.</returns>
+    private static RubyHash Carried(RubyHash story, Func<StoryKey, bool> carries) => new()
+    {
+        { "s", new RubyArray(story["s"].AsArray().Where(id => carries(StoryKey.Switch((int)id.AsLong())))) },
+        { "v", new RubyArray(story["v"].AsArray().Where(pair => carries(StoryKey.Variable((int)pair.AsArray()[0].AsLong())))) },
+        { "ss", new RubyArray(story["ss"].AsArray().Where(key => carries(StoryKey.SelfSwitch((int)key.AsArray()[0].AsLong(), (int)key.AsArray()[1].AsLong(), key.AsArray()[2].AsText())))) },
+    };
 
     /// <summary>
     /// Builds a look's request in world w1 of a story at Chaos 20, with a roster.

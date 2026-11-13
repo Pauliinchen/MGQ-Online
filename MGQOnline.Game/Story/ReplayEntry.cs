@@ -2,6 +2,8 @@
 //  ReplayEntry.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Named the silent run of the history by its key items too, so each item of one event fails and is given up on its own
+//                            - Made the entry of a silent run of the history's key items, which keeps its item alone
 //      Paulinchen  2026-11-10: Named the entry derived for a page apart from deriving it
 //      Paulinchen  2026-11-05: Wrote an entry's keys, start values, site and inputs' places as plain values, and read the texts of a save's entry once
 //                            - Read the story markers from StoryIds
@@ -248,11 +250,52 @@ public sealed record ReplayEntry(
     public IReadOnlyList<KeyValuePair<int, int>> Drops { get; init; } = [];
 
     /// <summary>
+    /// Gets the key items a silent run of the history keeps alone, each with the change it keeps (1
+    /// given, -1 taken); empty for any other run.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<int, int>> Only { get; init; } = [];
+
+    /// <summary>
     /// Names the entry derived for a page.
     /// </summary>
     /// <param name="site">The page.</param>
     /// <returns>The id, such as "derived:map:112:7:1".</returns>
     public static string DerivedId(ReplaySite site) => $"{DerivedStream}:{site}";
+
+    /// <summary>
+    /// Names the entry of a silent run of the history's key items, apart from the chest and Makina
+    /// runs of the same page and from the runs of the page's other key items, so the run of each
+    /// item fails and is given up on its own.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <param name="items">The key items it keeps alone.</param>
+    /// <returns>The id, such as "derived:item:545:map:142:45:1".</returns>
+    public static string HistoryId(ReplaySite site, IEnumerable<int> items) => $"{DerivedStream}:item:{string.Join(".", items)}:{site}";
+
+    /// <summary>
+    /// Makes the entry of a silent run of the history before the world's log that keeps one key item
+    /// alone: it starts from the player's current values, with the keys that close the page read as
+    /// off and the story markers at its step; it has no step and no place, so nothing the log holds
+    /// claims it, and only the change of its items counts.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <param name="closes">The keys that close it.</param>
+    /// <param name="markers">The story markers at its step, with their values as the tracks write them.</param>
+    /// <param name="only">The items it keeps alone, each 1 given or -1 taken.</param>
+    /// <returns>The entry.</returns>
+    public static ReplayEntry History(ReplaySite site, IReadOnlyCollection<StoryKey> closes, IReadOnlyDictionary<StoryKey, string> markers, IReadOnlyList<KeyValuePair<int, int>> only)
+    {
+        ArgumentNullException.ThrowIfNull(closes);
+        ArgumentNullException.ThrowIfNull(markers);
+        ArgumentNullException.ThrowIfNull(only);
+        var start = closes.Distinct().ToDictionary(key => key, _ => "0");
+        foreach ((StoryKey key, string value) in markers)
+        {
+            start[key] = value;
+        }
+
+        return new ReplayEntry(HistoryId(site, only.Select(pair => pair.Key)), site, DerivedStream, StoryScope.World, null, new Dictionary<StoryKey, string>(), null, start, [], true) { Only = only };
+    }
 
     /// <summary>
     /// Makes the entry of a page the player's own history or a feature names, which has no opener
@@ -303,13 +346,14 @@ public sealed record ReplayEntry(
             Number = entry["n"].IsNil ? null : entry["n"].AsLong(),
             Found = entry["found"] is RubyBool { Flag: true },
             Drops = DropsOf(entry["drops"]),
+            Only = DropsOf(entry["only"]),
         };
     }
 
     /// <summary>
     /// Writes the entry as the scripts and the save hold it.
     /// </summary>
-    /// <returns>{"id", "site" (see <see cref="StoryPlain"/>), "stream", "scope" ("party" or "world"), "opener" (nil for none), "keys" (the rows of each key's value before, see <see cref="StoryPlain"/>), "place" ([markers] or nil), "start" (the rows of the start values), "inputs" ([[at, occurrence, kind, value], ...]), "derived", "found" for a found item's run, "drops" ([[item, count], ...]) for a battle's drops, and "n" for an entry of a track}.</returns>
+    /// <returns>{"id", "site" (see <see cref="StoryPlain"/>), "stream", "scope" ("party" or "world"), "opener" (nil for none), "keys" (the rows of each key's value before, see <see cref="StoryPlain"/>), "place" ([markers] or nil), "start" (the rows of the start values), "inputs" ([[at, occurrence, kind, value], ...]), "derived", "found" for a found item's run, "drops" ([[item, count], ...]) for a battle's drops, "only" ([[item, change], ...]) for a silent run of the history's key items, and "n" for an entry of a track}.</returns>
     public RubyHash Write()
     {
         RubyHash written = Fields();
@@ -321,6 +365,11 @@ public sealed record ReplayEntry(
         if (Drops.Count > 0)
         {
             written.Add("drops", new RubyArray(Drops.Select(drop => (RubyValue)new RubyArray { drop.Key, drop.Value })));
+        }
+
+        if (Only.Count > 0)
+        {
+            written.Add("only", new RubyArray(Only.Select(pair => (RubyValue)new RubyArray { pair.Key, pair.Value })));
         }
 
         if (Number is { } number)
@@ -350,11 +399,11 @@ public sealed record ReplayEntry(
     };
 
     /// <summary>
-    /// Reads the found items a battle's drops gave.
+    /// Reads the found items a battle's drops gave, or the key items a silent run keeps.
     /// </summary>
     /// <param name="value">[[item, count], ...], nil for none.</param>
     /// <returns>Each item with how many, in their order.</returns>
-    /// <exception cref="RubyValueException">A drop is no such pair.</exception>
+    /// <exception cref="RubyValueException">A pair is no such pair.</exception>
     public static IReadOnlyList<KeyValuePair<int, int>> DropsOf(RubyValue value)
     {
         ArgumentNullException.ThrowIfNull(value);

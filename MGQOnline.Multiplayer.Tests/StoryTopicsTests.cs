@@ -4,7 +4,8 @@
 //  Changelog:
 //      Paulinchen  2026-11-18: Checked that the hold of an earlier release's frozen fight is dropped and the world's value laid
 //                            - Checked that the player's own value of a key a dropped hold held goes to the relay again, once
-//      Paulinchen  2026-11-13: Answered the player's batch by its session
+//      Paulinchen  2026-11-13: Checked that a Raid look brings the untranslated game's job items by a silent run of their event
+//                            - Answered the player's batch by its session
 //      Paulinchen  2026-11-12: Checked that the world's Queen's Cup won is laid over the player's own last step in the Arena
 //      Paulinchen  2026-11-11: Checked that a Raid look owes the untranslated game's job items by the events database
 //                            - Checked that the relay hears the level of the catch-up's look, a visiting companion and the cap as the catch-up counts them
@@ -163,12 +164,12 @@ public sealed class StoryTopicsTests
     }
 
     /// <summary>
-    /// Asserts that a Raid look of the untranslated game owes a job item a reward row gave behind its
-    /// event's own self switch to a player who holds none, found by the events database's tag
-    /// 【転職用】, and nothing to a player who holds one.
+    /// Asserts that a Raid look of the untranslated game brings a job item a reward row gave behind its
+    /// event's own self switch to a player who holds none, by a silent run of that event, found by the
+    /// events database's tag 【転職用】, and nothing to a player who holds one.
     /// </summary>
     [Fact]
-    public void Catchup_OwesTheUntranslatedGamesJobItemsByTheEventsDatabase()
+    public void Catchup_BringsTheUntranslatedGamesJobItemsByTheEventsDatabase()
     {
         GameEvents events = TinyEvents.Of(new TinyGame()
             .Entry("Data/Items.rvdata2", "RPG::Item", 601, ("name", "商人の証"), ("itype_id", 2), ("description", "【転職用】所持していれば「商人」に転職できる"))
@@ -183,7 +184,7 @@ public sealed class StoryTopicsTests
         Call(StoryTopics.EnterTopic, new RubyHash { { "world", "w1" }, { "fresh", false } });
         Drain(1);
         Drain(2);
-        RubyArray Gives(long held)
+        RubyArray Runs(long held)
         {
             var own = new RubyHash { { "s", new RubyArray() }, { "v", new RubyArray() }, { "ss", new RubyArray { new RubyArray { 36, 18, "A" }, new RubyArray { 36, 19, "A" } } } };
             RubyHash answer = Call(CatchupTopics.CheckTopic, new RubyHash
@@ -191,11 +192,11 @@ public sealed class StoryTopicsTests
                 { "world", "w1" }, { "mode", "world" }, { "look", "tick" }, { "audit", true }, { "own", own }, { "told", own },
                 { "roster", new RubyArray { new RubyArray { 1, 1, 10, RubyNil.Value } } }, { "items", new RubyHash { { "i601", held }, { "i602", 0 } } },
             }).AsHash();
-            return new RubyArray(answer["actions"].AsArray().Where(action => action.AsArray()[0].AsText() == "give"));
+            return new RubyArray(answer["actions"].AsArray().Where(action => action.AsArray()[0].AsText() is "give" or "replay").Select(action => action.AsArray()[1]));
         }
 
-        Assert.Equal(new RubyArray { new RubyArray { "give", "i", 601, 1, "g:map:36:18:1:i601:owed", true } }, Gives(0));
-        Assert.Empty(Gives(1));
+        Assert.Equal(new RubyArray { new RubyHash { { "site", new RubyArray { "map", 36, 18, 1 } }, { "only", new RubyArray { new RubyArray { 601, 1 } } }, { "start", new RubyArray() } } }, Runs(0));
+        Assert.Empty(Runs(1));
     }
 
     /// <summary>

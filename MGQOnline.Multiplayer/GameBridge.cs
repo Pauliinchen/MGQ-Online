@@ -3,7 +3,11 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-18: Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
-//      Paulinchen  2026-11-13: Handed the story the catch-up's count of repairs
+//      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
+//                            - Handed the catch-up the gifts of key items the save was seen holding
+//                            - Handed the catch-up the key items the save was seen holding
+//      Paulinchen  2026-11-13: Handed the catch-up the key items whose silent history run the player's replay gave up
+//                            - Handed the story the catch-up's count of repairs
 //                            - Handed the catch-up the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the story's lay the values the frozen fights hold
 //                            - Registered the mod topics without the Patch folder scripts, whose topic went
@@ -187,7 +191,8 @@ internal static unsafe class GameBridge
         WorldRoomTopics.Register(context);
         StoryTopics story = StoryTopics.Register(context);
         fights.HoldsDropped = story.LayAgain;
-        CatchupEngine catchup = CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel, () => story.GivenUpSites);
+        CatchupEngine catchup = CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel, () => story.GivenUpSites, () => story.HistoryGivenUp,
+            story.KeyItemHeld, story.NoteKeyItemsHeld, story.ReplayDerived);
         story.Repairs = () => catchup.Repairs;
         ServedTopics.Register(context, BattleSession.Current);
         context.Register(SnapTopic, (_, request) => Snap(request.AsArray()));

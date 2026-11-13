@@ -2,7 +2,15 @@
 //  CatchupLook.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Gave the rewards and companion joins of each run of the world's log the player's replay gave up, once
+//      Paulinchen  2026-11-14: Left out a run to derive whose entry waits in the save's log or was given up, so a look whose runs all wait is quiet
+//                            - Judged the world's story past a key item gift by all its marks again, so a silent run never leaves its event open to give the item twice
+//                            - Judged the world's story past a key item row by the keys it carries alone
+//                            - Held back a key item of the history only when the save was seen holding it by the gift of its last step, so a gift after a use still comes
+//                            - Brought back no key item of the history the save was seen holding, and noted those the bag holds
+//                            - Logged a key item of the history from the tables as given up at its run's first failure
+//      Paulinchen  2026-11-13: Brought the bag to the key items of the history before the world's log by silent runs of their events, by the tables once a run was given up
+//                            - Dropped the restock of key items and unlock items and the take of used-up key items by the rows in a Raid World
+//                            - Gave the rewards and companion joins of each run of the world's log the player's replay gave up, once
 //                            - Left a vehicle only the world's log gave to the replay that parks it, but one whose replay the player gave up
 //      Paulinchen  2026-11-11: Took the items unlocking a job or race from the events database instead of the snapshot
 //                            - Read the player's level as the relay's gates read it, visiting companions left out
@@ -369,6 +377,7 @@ internal sealed class CatchupLook
             answer["orbs"] = _mode == "world" && OrbsDue();
             CheckMakina();
             MissedCompanions();
+            HistoryItems();
             CheckCounts();
         }
 
@@ -508,7 +517,7 @@ internal sealed class CatchupLook
         var covered = new HashSet<int>();
         foreach (KeyItemChest chest in _party.KeyItemChests([.. _tables.PartyChests.Where(on.Contains)], [.. _owed.Select(owed => owed.Item)]))
         {
-            Act("replay", new RubyHash { { "chest", StoryPlain.Plain(chest.Key) } }, "o:" + chest.Key);
+            Replay(new RubyHash { { "chest", StoryPlain.Plain(chest.Key) } }, "o:" + chest.Key);
             covered.UnionWith(chest.Items);
         }
 
@@ -546,7 +555,7 @@ internal sealed class CatchupLook
 
             done[mark] = true;
             var letters = new RubyArray(Letters.Where(letter => on.Contains(StoryKey.SelfSwitch(key.Id, key.Event, letter))).Select(letter => (RubyValue)letter));
-            Act("replay", new RubyHash { { "chest", StoryPlain.Plain(key) }, { "letters", letters } }, mark);
+            Replay(new RubyHash { { "chest", StoryPlain.Plain(key) }, { "letters", letters } }, mark);
         }
     }
 
@@ -670,6 +679,24 @@ internal sealed class CatchupLook
     private void Act(params RubyValue[] action) => _actions.Add(new RubyArray(action));
 
     /// <summary>
+    /// Adds a run for the scripts to derive, unless it was derived already (see
+    /// <see cref="CatchupEngine.ReplayDerived"/>).
+    /// </summary>
+    /// <remarks>
+    /// A run that waits in the save's log is named by every look until it plays, and a look that names
+    /// one is never quiet, so the scripts would ask again every half second.
+    /// </remarks>
+    /// <param name="fields">The run: "site" or "chest", and the fields a derive takes beside.</param>
+    /// <param name="why">What names it, for the log.</param>
+    private void Replay(RubyHash fields, RubyValue why)
+    {
+        if (_engine.ReplayDerived?.Invoke(fields) != true)
+        {
+            Act("replay", fields, why);
+        }
+    }
+
+    /// <summary>
     /// Reads the save's notes, started anew for another world.
     /// </summary>
     /// <returns>The notes.</returns>
@@ -772,6 +799,52 @@ internal sealed class CatchupLook
     /// <returns>Whether it does.</returns>
     private bool BeforeLog(StoryPlace place) => _log is null || Passed(place, _log, _own);
 
+    /// <summary>
+    /// Reports whether a story is past a key item row, on either side, see <see cref="StoryRows.Passed"/>.
+    /// </summary>
+    /// <param name="place">The row's place.</param>
+    /// <param name="story">The story.</param>
+    /// <param name="own">The player's story.</param>
+    /// <returns>Whether it is.</returns>
+    private bool ItemPassed(StoryPlace place, StoryValues story, StoryValues own) => StoryRows.Passed(place, story, own, RowSide(), ChoiceKey, anySide: true);
+
+    /// <summary>
+    /// Reports whether the player's story or the world's is past a key item row, on either side.
+    /// </summary>
+    /// <param name="place">The row's place.</param>
+    /// <param name="amount">How many the row gives, below 0 used up.</param>
+    /// <returns>Whether one is.</returns>
+    private bool ItemPassed(StoryPlace place, int amount) => ItemPassed(place, _own, _own) || (_told is not null && ItemPassed(WorldMarks(place, amount), _told, _own));
+
+    /// <summary>
+    /// Reports whether a key item row lies before the world's log, on either side, see <see cref="BeforeLog"/>.
+    /// </summary>
+    /// <param name="place">The row's place.</param>
+    /// <param name="amount">How many the row gives, below 0 used up.</param>
+    /// <returns>Whether it does.</returns>
+    private bool ItemBeforeLog(StoryPlace place, int amount) => _log is null || ItemPassed(WorldMarks(place, amount), _log, _own);
+
+    /// <summary>
+    /// Leaves out of the marks of a key item row that uses up an item those on keys the world's story
+    /// never carries, by which the world's story is judged past the row.
+    /// </summary>
+    /// <remarks>
+    /// A self switch each player keeps, such as the Dried Squid's use (ss74.16.A), never holds in the
+    /// world's story; a gift keeps it, as its silent run leaves that self switch off and the event
+    /// would give the item again.
+    /// </remarks>
+    /// <param name="place">The row's place.</param>
+    /// <param name="amount">How many the row gives, below 0 used up.</param>
+    /// <returns>The place, of a use with the marks the world's story carries and the choices' outcomes, which the player's own story holds.</returns>
+    private StoryPlace WorldMarks(StoryPlace place, int amount) => amount >= 0 || place.Marks.All(WorldJudges) ? place : place with { Marks = [.. place.Marks.Where(WorldJudges)] };
+
+    /// <summary>
+    /// Reports whether a row's mark counts when the world's story is judged past the row: its key is
+    /// one the world's story carries, or a choice's outcome, which the player's own story holds.
+    /// </summary>
+    /// <param name="mark">The mark.</param>
+    /// <returns>Whether it counts.</returns>
+    private bool WorldJudges(StoryMark mark) => _tables.WorldKeeps(mark.Key) || (mark.Key.Kind != StoryKeyKind.SelfSwitch && ChoiceKey(mark.Key));
     /// <summary>
     /// Names a row in the notes.
     /// </summary>
@@ -1150,8 +1223,6 @@ internal sealed class CatchupLook
         StoryValues? world = PlayedWorldStory;
         RubyHash done = Done();
         MissingSkills(story, world);
-        RestockKeyItems(story, _told);
-        RestockUnlockItems(story, _told);
         RepairRewards(story);
         MissingCompanions(story, _told, done);
         DismissStrangers();
@@ -1575,13 +1646,12 @@ internal sealed class CatchupLook
                 continue;
             }
 
-            Act("replay", new RubyHash { { "chest", StoryPlain.Plain(row.Key) } }, key);
+            Replay(new RubyHash { { "chest", StoryPlain.Plain(row.Key) } }, key);
         }
 
-        RestockKeyItems(story, told);
-        if (_settings.UnlockItems)
+        if (_settings.KeyItemsByPartyChests)
         {
-            RestockUnlockItems(story, told);
+            OweKeyItems(story, told);
         }
     }
 
@@ -1605,89 +1675,42 @@ internal sealed class CatchupLook
     }
 
     /// <summary>
-    /// Hands out every key item the story's place owes the player and they hold fewer of; in the
-    /// Classic settings owes it once per row, for the scripts to hand over by the party chests that
-    /// gave it first.
+    /// Owes a Classic member every key item the story's place gives them and they hold fewer of, once
+    /// per row, for the scripts to hand over by the party chests that gave it first: the items whose
+    /// last row the story passed gives them (<see cref="StoryRows.LastSteps"/>).
     /// </summary>
     /// <param name="story">The player's story.</param>
     /// <param name="told">The world's story.</param>
-    private void RestockKeyItems(StoryValues story, StoryValues? told)
+    private void OweKeyItems(StoryValues story, StoryValues? told)
     {
-        var owed = new List<(int Item, int Amount)>();
         RubyHash done = Done();
-        foreach (CatchupKeyItem row in _tables.KeyItems)
+        bool Counts(StoryPlace place) => BeforeLog(place) && (ItemPassed(place, story, story) || (told is not null && ItemPassed(place, told, story)));
+        foreach (ItemStep last in StoryRows.LastSteps(KeyItemSteps(row => Counts(row.Place), _ => true), []))
         {
-            if (row.Amount <= 0 || !BeforeLog(row.Place) || !PassedAny(row.Place, story, told) || TakenSince(row, story, story) || (told is not null && TakenSince(row, told, story)))
+            string mark = $"o:k:{last.Site}:{last.Item}:{last.Amount}";
+            if (last.Amount <= 0 || Truthy(done[mark]))
             {
                 continue;
             }
 
-            if (_settings.KeyItemsByPartyChests)
+            done[mark] = true;
+            long missing = _items.TryGetValue("i" + last.Item, out long count) ? last.Amount - count : 0;
+            if (missing > 0)
             {
-                string mark = "o:" + KeyOf(row);
-                if (Truthy(done[mark]))
-                {
-                    continue;
-                }
-
-                done[mark] = true;
-            }
-
-            int at = owed.FindIndex(entry => entry.Item == row.Item);
-            if (at < 0)
-            {
-                owed.Add((row.Item, Math.Max(0, row.Amount)));
-            }
-            else
-            {
-                owed[at] = (row.Item, Math.Max(owed[at].Amount, row.Amount));
-            }
-        }
-
-        foreach ((int item, int amount) in owed)
-        {
-            long missing = _items.TryGetValue("i" + item, out long count) ? amount - count : 0;
-            if (missing <= 0)
-            {
-                continue;
-            }
-
-            if (_settings.KeyItemsByPartyChests)
-            {
-                _owed.Add((item, missing));
-                _items["i" + item] = count + missing;
-            }
-            else
-            {
-                Give("i", item, missing, $"k:owed:{item}");
+                _owed.Add((last.Item, missing));
+                _items["i" + last.Item] = count + missing;
             }
         }
     }
 
     /// <summary>
-    /// Reports whether a story took a key item after a row gave it, see <see cref="StoryRows.TakenSince"/>.
+    /// Lists the key item rows a story passed as steps of their items' history, in the table's order.
     /// </summary>
-    /// <param name="row">The row that gives it.</param>
-    /// <param name="told">The story.</param>
-    /// <param name="story">The player's story.</param>
-    /// <returns>Whether it did.</returns>
-    private bool TakenSince(CatchupKeyItem row, StoryValues told, StoryValues story) => StoryRows.TakenSince(_tables, row, told, story, RowSide(), ChoiceKey);
-
-    /// <summary>
-    /// Hands out every item unlocking a job or race a reward row gives behind its own self switch.
-    /// </summary>
-    /// <param name="story">The player's story.</param>
-    /// <param name="told">The world's story.</param>
-    private void RestockUnlockItems(StoryValues story, StoryValues? told)
-    {
-        foreach (CatchupReward row in _tables.Rewards.Where(row => row.Kind == "item" && row.Ran && OwnSwitchMark(row.Place) && _tables.UnlockItems.Contains(row.Id)))
-        {
-            if (BeforeLog(row.Place) && PassedAny(row.Place, story, told) && _items.TryGetValue("i" + row.Id, out long count) && count == 0)
-            {
-                Give("i", row.Id, 1, KeyOf(row) + ":owed");
-            }
-        }
-    }
+    /// <param name="passed">Tells whether the story passed a row.</param>
+    /// <param name="history">Tells whether a row lies before the world's log.</param>
+    /// <returns>The steps.</returns>
+    private IEnumerable<ItemStep> KeyItemSteps(Func<CatchupKeyItem, bool> passed, Func<CatchupKeyItem, bool> history) =>
+        _tables.KeyItems.Where(passed).Select(row => new ItemStep(row.Item, row.Amount, row.Place.Site, null, row.Place.Part, row.Place.Step, history(row)));
 
     /// <summary>
     /// Reports whether a row's marks hold a self switch of its own map event.
@@ -2202,7 +2225,7 @@ internal sealed class CatchupLook
                 continue;
             }
 
-            Act("replay", new RubyHash { { "site", StoryPlain.SiteOf(row.Site) } }, $"makina:{row.Item} at level {row.Level}");
+            Replay(new RubyHash { { "site", StoryPlain.SiteOf(row.Site) } }, $"makina:{row.Item} at level {row.Level}");
         }
     }
 
@@ -2242,8 +2265,147 @@ internal sealed class CatchupLook
             }
 
             done[key] = true;
-            Act("replay", new RubyHash { { "site", StoryPlain.SiteOf(row.Place.Site) } }, key);
+            Replay(new RubyHash { { "site", StoryPlain.SiteOf(row.Place.Site) } }, key);
         }
+    }
+
+    /// <summary>
+    /// Brings the bag to the key items of the history before the world's log, as a story laid over
+    /// the player's leaves them (user decision 2026-11-13): an item whose last step the story passed
+    /// (<see cref="StoryRows.LastSteps"/>) gives it and the bag lacks comes by a silent run of that
+    /// step's event or chest, one whose last step used it up and the bag holds leaves by a silent run
+    /// of the event that used it up. Each run keeps that item alone; one the replay gave up comes or
+    /// goes by the tables instead, once. An item the save was seen holding by the gift of its last
+    /// step never comes back, as its loss is the player's own, a sale or a use (user decision
+    /// 2026-11-13), and the gifts whose item the bag holds are noted so.
+    /// </summary>
+    /// <remarks>
+    /// An item whose last step lies in the world's log is left to the replays of the log's runs.
+    /// </remarks>
+    private void HistoryItems()
+    {
+        if (!_settings.HistoryRuns)
+        {
+            return;
+        }
+
+        IReadOnlyDictionary<int, int> givenUp = _engine.HistoryGivenUp?.Invoke() ?? new Dictionary<int, int>();
+        var seen = new List<ItemStep>();
+        foreach (ItemStep last in StoryRows.LastSteps(KeyItemSteps(row => ItemPassed(row.Place, row.Amount), row => ItemBeforeLog(row.Place, row.Amount)), HistoryGifts()))
+        {
+            if (!last.History || IsMakina(last.Item) || !_items.TryGetValue("i" + last.Item, out long held))
+            {
+                continue;
+            }
+
+            bool gift = last.Amount > 0;
+            if (gift && held > 0)
+            {
+                seen.Add(last);
+            }
+
+            int change = gift ? (held == 0 && _engine.KeyItemHeld?.Invoke(last) != true ? 1 : 0) : (held > 0 ? -1 : 0);
+            if (change == 0)
+            {
+                continue;
+            }
+
+            string where = last.Chest is { } shut ? $"the chest {shut}" : last.Site ?? "";
+            if (givenUp.TryGetValue(last.Item, out int sign) && sign == change)
+            {
+                HistoryFromTables(last, change, held, where);
+                continue;
+            }
+
+            var fields = new RubyHash();
+            if (last.Chest is { } chest)
+            {
+                fields["chest"] = StoryPlain.Plain(chest);
+            }
+            else
+            {
+                fields["site"] = StoryPlain.SiteOf(where);
+            }
+
+            fields["only"] = new RubyArray { new RubyArray { last.Item, change } };
+            fields["start"] = MarkerRows(last.Part, last.Step);
+            Replay(fields, $"the key item {last.Item} the history before the world's log {(change > 0 ? "gave" : "used up")} at {where}");
+        }
+
+        if (seen.Count > 0)
+        {
+            _engine.KeyItemsSeen?.Invoke(seen);
+        }
+    }
+
+    /// <summary>
+    /// Gives or takes once per save the key item of the history whose silent run the replay gave up
+    /// (user decision 2026-11-13, as row 205 for rewards), without a notice.
+    /// </summary>
+    /// <param name="last">The item's last step.</param>
+    /// <param name="change">1 to give, -1 to take.</param>
+    /// <param name="held">How many the bag holds.</param>
+    /// <param name="where">Its event or chest, for the log.</param>
+    private void HistoryFromTables(ItemStep last, int change, long held, string where)
+    {
+        string mark = $"h:i{last.Item}:{change}";
+        RubyHash done = Done();
+        if (Truthy(done[mark]))
+        {
+            return;
+        }
+
+        done[mark] = true;
+        Give("i", last.Item, change > 0 ? Math.Max(last.Amount, 1) : -held, mark, gift: false);
+        Log($"{(change > 0 ? "gave" : "took")} the key item {last.Item} from the catch-up's tables: the silent run of {where}, which {(change > 0 ? "gave" : "used up")} it before the world's log, was given up");
+    }
+
+    /// <summary>
+    /// Lists the gifts of key items outside the key item rows a story passed, as steps of their
+    /// history: the world chests the player's story or the world's opened, history while the world's
+    /// story had opened it where its log starts, and the reward rows that give an item unlocking a job
+    /// or race behind their own self switch.
+    /// </summary>
+    /// <returns>The steps, chests first, each table in its order.</returns>
+    private IEnumerable<ItemStep> HistoryGifts()
+    {
+        foreach (CatchupChest row in _tables.Chests)
+        {
+            var opened = new StoryMark(row.Key);
+            if (!_own.Holds(opened) && !(_told is not null && _told.Holds(opened)))
+            {
+                continue;
+            }
+
+            bool history = _log is null || _log.Holds(opened);
+            foreach (int item in row.Items)
+            {
+                yield return new ItemStep(item, 1, null, row.Key, row.Part, row.Step, history);
+            }
+        }
+
+        foreach (CatchupReward row in _tables.Rewards.Where(row => row.Kind == "item" && row.Ran && OwnSwitchMark(row.Place) && _tables.UnlockItems.Contains(row.Id) && ItemPassed(row.Place, row.Amount)))
+        {
+            yield return new ItemStep(row.Id, row.Amount, row.Place.Site, null, row.Place.Part, row.Place.Step, ItemBeforeLog(row.Place, row.Amount));
+        }
+    }
+
+    /// <summary>
+    /// Writes the story marker of a step as a run's start values: the main story's progress for
+    /// Parts 1 to 3, a route's own variable on the route.
+    /// </summary>
+    /// <param name="part">The part, <see langword="null"/> for side content.</param>
+    /// <param name="step">The step, <see langword="null"/> where nothing tells it.</param>
+    /// <returns>[[kind, variable, step]], none for side content or no step.</returns>
+    private static RubyArray MarkerRows(string? part, long? step)
+    {
+        if (part is null || step is not { } at)
+        {
+            return [];
+        }
+
+        int route = StoryParts.Routes.ToList().IndexOf(part);
+        return [new RubyArray { StoryPlain.VariableKind, route < 0 ? StoryIds.MainProgress : StoryIds.RouteVariables[route], at }];
     }
 
     /// <summary>

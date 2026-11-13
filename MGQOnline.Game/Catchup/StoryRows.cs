@@ -2,7 +2,8 @@
 //  StoryRows.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Ordered a key item's take against its give by the table's story order, side content too
+//      Paulinchen  2026-11-13: Found whether a key item is present by the last step of its history a story passed, and counted a key item row on either side
+//                            - Ordered a key item's take against its give by the table's story order, side content too
 //      Paulinchen  2026-11-01: Read the side a row asks for as the side the player took along in Iliasville on a route too
 //      Paulinchen  2026-10-31: Found the joins a finished route carried a story past
 //      Paulinchen  2026-10-28: Created
@@ -18,8 +19,9 @@ namespace MGQOnline.Game.Catchup;
 
 /// <summary>
 /// How the rows of the catch-up's tables stand against a story, as world_catchup.rbx decides it:
-/// which rows a story is past, which key items a later row took back, which joins a removal takes
-/// back again, which companions are on a visit, and where a player moves on to.
+/// which rows a story is past, which key items are present by the last step of their history,
+/// which joins a removal takes back again, which companions are on a visit, and where a player
+/// moves on to.
 /// </summary>
 public static class StoryRows
 {
@@ -48,15 +50,20 @@ public static class StoryRows
     /// marks hold, so an optional event nobody played is never past; a route's rows also once the
     /// route is finished, whose return clears its marks. Side content counts by its marks alone. The
     /// row's side and the choices' outcomes among its marks are the player's own, always read from
-    /// their story.
+    /// their story; a key item row reaches every player whatever their side.
     /// </summary>
+    /// <remarks>
+    /// The Pocket Castle, the Slum Key and the Remina Key Card have rows of each side, which are not
+    /// choice specific (user decision 2026-11-13).
+    /// </remarks>
     /// <param name="place">The row's place.</param>
     /// <param name="story">The story: the player's own, or the world's.</param>
     /// <param name="own">The player's own story, the same unless the story is the world's.</param>
     /// <param name="notedSide">The side the save notes the player chose before the Great Decision, <see langword="null"/> for none.</param>
     /// <param name="choiceKey">Tells whether a key is a choice's outcome, which only the player's own story holds.</param>
+    /// <param name="anySide">Whether the row counts on either side, as a key item row does.</param>
     /// <returns>Whether it is.</returns>
-    public static bool Passed(StoryPlace place, StoryValues story, StoryValues own, string? notedSide, Func<StoryKey, bool> choiceKey)
+    public static bool Passed(StoryPlace place, StoryValues story, StoryValues own, string? notedSide, Func<StoryKey, bool> choiceKey, bool anySide = false)
     {
         ArgumentNullException.ThrowIfNull(place);
         ArgumentNullException.ThrowIfNull(story);
@@ -73,7 +80,7 @@ public static class StoryRows
             }
         }
 
-        if (place.Side is not null && place.Side != SideFor(place, own, notedSide))
+        if (!anySide && place.Side is not null && place.Side != SideFor(place, own, notedSide))
         {
             return false;
         }
@@ -245,45 +252,48 @@ public static class StoryRows
     public static bool Temporary(CatchupTables tables, CatchupJoin join) => TakingBack(tables, join).Count > 0;
 
     /// <summary>
-    /// Reports whether a story took a key item after a row gave it: a row that takes it and stands
-    /// later in the table, which lists the rows in the story's order, unless the two lie on different
-    /// routes, which stand side by side.
+    /// Finds the last step of each key item's history a story passed, which tells whether the item is
+    /// present: it is while that step gives it. The key item rows count in the table's order, which
+    /// also orders side content without a part and a take whose marks differ from those of its give;
+    /// a chest or reward row counts at its part and step, after a row of the same step.
     /// </summary>
-    /// <remarks>
-    /// The table's order is the only one that also orders side content without a part and a take
-    /// whose marks differ from those of its give.
-    /// </remarks>
-    /// <param name="tables">The tables.</param>
-    /// <param name="row">The row that gives it.</param>
-    /// <param name="story">The story: the player's own, or the world's.</param>
-    /// <param name="own">The player's own story.</param>
-    /// <param name="notedSide">The side the save notes, <see langword="null"/> for none.</param>
-    /// <param name="choiceKey">Tells whether a key is a choice's outcome.</param>
-    /// <returns>Whether it did.</returns>
-    public static bool TakenSince(CatchupTables tables, CatchupKeyItem row, StoryValues story, StoryValues own, string? notedSide, Func<StoryKey, bool> choiceKey)
+    /// <param name="rows">The key item rows the story passed, in the table's order.</param>
+    /// <param name="gifts">The chests and reward rows the story passed, in their tables' order.</param>
+    /// <returns>The last step of each item, by item.</returns>
+    public static IReadOnlyList<ItemStep> LastSteps(IEnumerable<ItemStep> rows, IEnumerable<ItemStep> gifts)
     {
-        ArgumentNullException.ThrowIfNull(tables);
-        ArgumentNullException.ThrowIfNull(row);
-        for (int index = IndexOf(tables.KeyItems, row) + 1; index < tables.KeyItems.Count; index++)
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(gifts);
+        var last = new SortedDictionary<int, ItemStep>();
+        foreach (ItemStep row in rows)
         {
-            CatchupKeyItem other = tables.KeyItems[index];
-            if (other.Item == row.Item && other.Amount < 0 && !OtherRoute(other.Place, row.Place) && Passed(other.Place, story, own, notedSide, choiceKey))
-            {
-                return true;
-            }
+            last[row.Item] = row;
         }
 
-        return false;
+        Dictionary<int, ItemStep> byRows = new(last);
+        foreach (ItemStep gift in gifts)
+        {
+            if (last.TryGetValue(gift.Item, out ItemStep? before))
+            {
+                int order = PlaceOf(gift).CompareTo(PlaceOf(before));
+                if (order < 0 || (order == 0 && ReferenceEquals(before, byRows.GetValueOrDefault(gift.Item))))
+                {
+                    continue;
+                }
+            }
+
+            last[gift.Item] = gift;
+        }
+
+        return [.. last.Values];
     }
 
     /// <summary>
-    /// Reports whether two rows lie on different routes.
+    /// Orders a step of a key item's history by its place in the story.
     /// </summary>
-    /// <param name="place">The one's place.</param>
-    /// <param name="other">The other's place.</param>
-    /// <returns>Whether they do.</returns>
-    private static bool OtherRoute(StoryPlace place, StoryPlace other) =>
-        place.Part is { } part && other.Part is { } otherPart && part != otherPart && StoryParts.Routes.Contains(part) && StoryParts.Routes.Contains(otherPart);
+    /// <param name="step">The step.</param>
+    /// <returns>Its rank and step, a step not told counting as 0.</returns>
+    private static (int Rank, long Step) PlaceOf(ItemStep step) => (Rank(step.Part), step.Step ?? 0);
 
     /// <summary>
     /// Reports whether a companion is in the player's roster on a visit only: their own story passed a
@@ -387,27 +397,6 @@ public static class StoryRows
     /// <param name="choiceKey">Tells whether a key is a choice's outcome.</param>
     /// <returns>Whether it is.</returns>
     private static bool IsChoice(StoryMark mark, Func<StoryKey, bool> choiceKey) => mark.Key.Kind != StoryKeyKind.SelfSwitch && choiceKey(mark.Key);
-
-    /// <summary>
-    /// Finds a row's index in its table by identity.
-    /// </summary>
-    /// <typeparam name="T">The row.</typeparam>
-    /// <param name="rows">The table.</param>
-    /// <param name="row">The row.</param>
-    /// <returns>Its index, -1 for a row of another table.</returns>
-    private static int IndexOf<T>(IReadOnlyList<T> rows, T row)
-        where T : class
-    {
-        for (int index = 0; index < rows.Count; index++)
-        {
-            if (ReferenceEquals(rows[index], row))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
 
     /// <summary>
     /// Orders marks for <see cref="SameMarks"/>: by kind, id, event, letter and least value.
