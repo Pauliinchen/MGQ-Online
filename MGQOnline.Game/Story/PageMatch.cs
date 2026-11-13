@@ -2,6 +2,7 @@
 //  PageMatch.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Read every condition of every page of a run's event as it picks the page, so the values the receiver lacks are asked in one round
 //      Paulinchen  2026-11-12: Picked a replay's page without reading what the receiver holds, as the opener's game picked it
 //      Paulinchen  2026-11-11: Found a choice by its code and its number among its list's commands of that code, in a list of any shape
 //                            - Named an input of an earlier release's entry by its command's code and number
@@ -91,6 +92,8 @@ public sealed class PageMatch(EventStore store)
     /// <summary>
     /// Picks the page: the last page of the run's event whose conditions hold, replayed when it is
     /// the run's page or writes a key of the run's step. A common event runs while its switch is on.
+    /// Every condition of every page is read, so a state that notes the values it lacks names all
+    /// of them at once.
     /// </summary>
     /// <param name="site">Where the run started.</param>
     /// <param name="state">The values the replay reads: the run's start values of world and work keys, the receiver's own otherwise.</param>
@@ -107,12 +110,15 @@ public sealed class PageMatch(EventStore store)
                 : new PagePick(PickResult.NoPage, 0);
         }
 
-        PageRow? shown = PagesOf(site).Where(page => Holds(page, site, state)).Select(page => (PageRow?)page).LastOrDefault();
-        if (shown is not { } page)
+        PageRow[] pages = [.. PagesOf(site)];
+        bool[] holds = [.. pages.Select(page => Holds(page, site, state))];
+        int shown = Array.LastIndexOf(holds, true);
+        if (shown < 0)
         {
             return new PagePick(PickResult.NoPage, 0);
         }
 
+        PageRow page = pages[shown];
         if (page.PageNo == site.PageNo)
         {
             return new PagePick(PickResult.Replay, page.PageNo);
@@ -341,19 +347,26 @@ public sealed class PageMatch(EventStore store)
     /// <remarks>
     /// A replay never waits on what the receiver holds (user decision 2026-11-12), and the opener's
     /// game passed over each later page, so a later page that needs the item a run's page gives, the
-    /// game's "already got it" page, never takes the place of that run.
+    /// game's "already got it" page, never takes the place of that run. No condition is skipped
+    /// after one fails, so the receiver's values are asked in one round, not one round per condition.
     /// </remarks>
     /// <param name="page">The page.</param>
     /// <param name="site">Where the run started.</param>
     /// <param name="state">The values.</param>
     /// <returns>Whether they do.</returns>
-    private static bool Holds(PageRow page, ReplaySite site, IReplayState state) =>
-        (page.CondSwitch1 is not { } first || state.Switch(first))
-        && (page.CondSwitch2 is not { } second || state.Switch(second))
-        && (page.CondVariable is not { } variable || state.Variable(variable) >= page.CondValue)
-        && (page.CondSelfSwitch is not { } letter || state.SelfSwitch(page.MapId, page.EventId, letter))
-        && (page.CondItem is null || page.PageNo <= site.PageNo)
-        && (page.CondActor is not { } actor || state.InParty(actor));
+    private static bool Holds(PageRow page, ReplaySite site, IReplayState state)
+    {
+        bool[] checks =
+        [
+            page.CondSwitch1 is not { } first || state.Switch(first),
+            page.CondSwitch2 is not { } second || state.Switch(second),
+            page.CondVariable is not { } variable || state.Variable(variable) >= page.CondValue,
+            page.CondSelfSwitch is not { } letter || state.SelfSwitch(page.MapId, page.EventId, letter),
+            page.CondItem is null || page.PageNo <= site.PageNo,
+            page.CondActor is not { } actor || state.InParty(actor),
+        ];
+        return Array.TrueForAll(checks, check => check);
+    }
 
     /// <summary>
     /// Adds the keys a page's conditions check.

@@ -2,6 +2,7 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Logged once why a run the player's game cannot decide yet waits, with the values it still lacks
 //      Paulinchen  2026-11-12: Picked a replay's page without asking for an item the player holds
 //                            - Counted every failed replay, by a script error too, not only one that ran out of time
 //                            - Counted a replay that ran out of time and left its run waiting for good after the third
@@ -190,6 +191,15 @@ internal sealed partial class StoryTopics
     /// The save's log.
     /// </summary>
     private RunLog _log = RunLog.Begin(null);
+
+    /// <summary>
+    /// Why each run the player's game could not decide yet waits, as logged last, by its entry's id.
+    /// </summary>
+    /// <remarks>
+    /// The scripts try such a run again in its turn, every few frames, so a refusal logged at each
+    /// try would flood the log.
+    /// </remarks>
+    private readonly Dictionary<string, string> _refusals = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The scopes read last, with the list and world type they were read for.
@@ -649,6 +659,7 @@ internal sealed partial class StoryTopics
         if (answer.ContainsKey("do"))
         {
             _log.Taken(entry);
+            _refusals.Remove(entry.Id);
         }
 
         return answer;
@@ -690,16 +701,22 @@ internal sealed partial class StoryTopics
         EventStore store = Events().Store;
         if (!store.IsUsable)
         {
-            Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, there is no events database: {store.Problem}");
+            Refuse(entry, $"there is no events database: {store.Problem}");
             return new RubyHash { { "unknown", true } };
         }
 
         var own = new OwnValues(values);
         var match = new PageMatch(store);
         PagePick pick = match.Pick(entry.Site, new ReplayView(entry.Start, own), entry.Keys.Keys);
-        if (own.Needs() is { } needs)
+        if (own.Missing.Count > 0)
         {
-            return needs;
+            // The first ask carries no values; a later one that still lacks some was not answered whole.
+            if (values.Count > 0)
+            {
+                Refuse(entry, $"it still lacks the player's own {string.Join(", ", own.Missing)}");
+            }
+
+            return NeedsOf(own.Missing);
         }
 
         if (pick.Replays)
@@ -707,7 +724,7 @@ internal sealed partial class StoryTopics
             IReadOnlyList<ReplayInput> recorded = Renamed(entry, match);
             if (OpenersInputs(entry, recorded, match) is not { } inputs)
             {
-                Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, who keeps each key has not been read yet");
+                Refuse(entry, "who keeps each key has not been read yet");
                 return new RubyHash { { "unknown", true } };
             }
 
@@ -723,6 +740,22 @@ internal sealed partial class StoryTopics
         _log.Pend(entry, own.Reads);
         Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {why}");
         return new RubyHash { { "do", "pending" }, { "why", why } };
+    }
+
+    /// <summary>
+    /// Logs why a run the player's game cannot decide yet waits, once for each reason.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="why">Why it waits.</param>
+    private void Refuse(ReplayEntry entry, string why)
+    {
+        if (_refusals.GetValueOrDefault(entry.Id) == why)
+        {
+            return;
+        }
+
+        _refusals[entry.Id] = why;
+        Log.Write($"replay: entry {entry.Id} of {entry.Site} cannot be decided yet and waits behind the later runs, {why}");
     }
 
     /// <summary>
@@ -877,6 +910,7 @@ internal sealed partial class StoryTopics
     private RubyArray LoadLog(RubyHash request)
     {
         RunPlace? place = ReplayEntry.PlaceOf(request["place"]);
+        _refusals.Clear();
         if (request["log"].IsNil)
         {
             _log = RunLog.Begin(place);
@@ -944,9 +978,9 @@ internal sealed partial class StoryTopics
     private sealed class OwnValues(IReadOnlyDictionary<string, string> values) : IReplayState
     {
         /// <summary>
-        /// The values read that the request lacks.
+        /// Gets the values read that the request lacks, by name.
         /// </summary>
-        private readonly SortedSet<string> _missing = new(StringComparer.Ordinal);
+        public SortedSet<string> Missing { get; } = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Gets the values read that the request held.
@@ -972,12 +1006,6 @@ internal sealed partial class StoryTopics
         public bool InParty(int actor) => Read(string.Create(CultureInfo.InvariantCulture, $"{StoryPlain.ActorKind}{actor}")) == StoryPlain.OnText;
 
         /// <summary>
-        /// Answers the values lacking.
-        /// </summary>
-        /// <returns>The answer, see <see cref="NeedsOf"/>; <see langword="null"/> when the request held every value read.</returns>
-        public RubyHash? Needs() => _missing.Count == 0 ? null : NeedsOf(_missing);
-
-        /// <summary>
         /// Reads a value, noting it.
         /// </summary>
         /// <param name="name">Its name.</param>
@@ -989,7 +1017,7 @@ internal sealed partial class StoryTopics
                 return Reads[name] = value;
             }
 
-            _missing.Add(name);
+            Missing.Add(name);
             return null;
         }
     }

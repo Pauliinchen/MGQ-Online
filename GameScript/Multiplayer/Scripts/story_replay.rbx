@@ -2,6 +2,7 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Put a run the DLL cannot decide yet behind the other waiting runs, so it holds back none of them
 #      Paulinchen  2026-11-12: Ran a replay on the player's own holdings and undid a run it does not keep from one copy, instead of merging a staged copy back
 #                            - Ran a replay that asks the player again from its start with the answer and the inputs its earlier run read
 #                            - Read no item the player holds for the DLL, which picks a replay's page without one
@@ -419,13 +420,22 @@ module MGQ_MpStoryReplay
   end
 
   # Takes the oldest run that waits, one a frame so a queue of runs never holds one frame, while the
-  # player stands free on the map, and asks now and then whether a waiting run is due again. Called
-  # after the map's update.
+  # player stands free on the map, and asks now and then whether a waiting run is due again. A run
+  # the DLL cannot decide yet goes behind the others and is tried again in its turn. Called after
+  # the map's update.
   def self.update
     return unless free?
 
     due if MGQ_Multiplayer::Bridge.frame_number - @due_at >= DUE_FRAMES
-    @waiting.shift unless @waiting.empty? || @asking || !take(@waiting.first)
+    return if @waiting.empty? || @asking
+
+    entry = @waiting.shift
+    taken = false
+    begin
+      taken = take(entry)
+    ensure
+      @waiting << entry unless taken
+    end
   rescue => e
     log_once([:update, e.class], "taking a run failed: #{e.class}: #{e.message}")
   end

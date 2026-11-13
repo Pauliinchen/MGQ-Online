@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Checked that a run the DLL cannot decide yet holds back no later run
 #      Paulinchen  2026-11-12: Checked that a replay undone after it changed the party's order and the gear a companion wears leaves both as they were
 #                            - Checked that a replay that asks runs again on its first run's draw, and that a join held back before it asks reaches the DLL once
 #                            - Checked that a replay logs its time split into its snapshot, run, commit and rollback
@@ -732,6 +733,16 @@ fake.answer("story.replay_due") { |request| request["values"].any? { |kind, _key
 MGQ_MpStoryReplay.instance_variable_set(:@due_at, -MGQ_MpStoryReplay::DUE_FRAMES)
 MGQ_MpStoryReplay.update
 check("a run that waits is dropped from the queue, and replayed once the DLL names it due", [waited, $game_party.item_number(606)], [[0, []], 1])
+
+# A run the DLL cannot decide yet goes behind the runs after it, which are taken in their turn.
+new_game
+fake.answer("story.replay_take") { |request| request["entry"]["id"] == "stuck" ? { "needs" => [[0, 9]] } : { "do" => "replay", "page" => 1 } }
+MGQ_MpStoryReplay.receive(entry.merge("id" => "stuck"))
+MGQ_MpStoryReplay.receive(entry)
+2.times { MGQ_MpStoryReplay.update }
+check("a run the DLL cannot decide holds back no later run, and waits on to be tried again",
+      [$game_party.item_number(606), MGQ_MpStoryReplay.waiting.map { |waiting| waiting["id"] }], [1, ["stuck"]])
+MGQ_MpStoryReplay.waiting.clear
 
 # Issue 73's class: a chest that turns on a switch another event reads. The opener already had 2045,
 # so their run changed the chest's A alone; the member whose 2045 is off still gets the Makina and

@@ -2,6 +2,7 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Covered a run whose page shows by four of the receiver's values, all asked at once
 //      Paulinchen  2026-11-12: Covered the replay of a found item's page and of a page that needs an item, neither waiting on what the receiver holds
 //                            - Covered a save of 0.7.0.1 whose run waited on an item the player held
 //                            - Covered a save of 0.7.0 whose run waited on everything the player held
@@ -75,7 +76,9 @@ public sealed class StoryReplayTopicsTests
     /// 140 turns 300 on and gives a potion; a trade like the Fortune Teller's, whose first answer
     /// takes a wrist, gives the permit and turns B on; and a text that asks a number, then a choice
     /// between the world's 303 and 304, a draw and the world's 305; and a talk whose first page gives
-    /// the found item 665, while its second, once the party holds it, turns 300 on and gives a potion.
+    /// the found item 665, while its second, once the party holds it, turns 300 on and gives a potion;
+    /// and a page that turns 301 on and shows only by the player's own switches 1004 and 1005, their
+    /// variable 1006 at 2 and companion 7 in the party.
     /// </summary>
     public StoryReplayTopicsTests()
     {
@@ -106,7 +109,9 @@ public sealed class StoryReplayTopicsTests
                 C(101, "", 0, 0, 2), C(401, "How many?"), C(103, 200, 2),
                 C(102, "Yes", 2), C(402, 0, "Yes"), At(121, 1, 303, 303, 0), At(0, 1), C(402, 1, "No"), At(121, 1, 304, 304, 0), At(0, 1), C(404),
                 C(122, 201, 201, 0, 2, 1, 6), C(121, 305, 305, 0)]))
-            .MapEvent(1, 15, 8, 0, new TinyPage([C(126, 665, 0, 0, 1)]), new TinyPage([C(121, 300, 300, 0), C(126, 1, 0, 0, 1)], Item: 665)));
+            .MapEvent(1, 15, 8, 0, new TinyPage([C(126, 665, 0, 0, 1)]), new TinyPage([C(121, 300, 300, 0), C(126, 1, 0, 0, 1)], Item: 665))
+            .MapEvent(1, 16, 9, 0, new TinyPage([C(121, 300, 300, 0)]),
+                new TinyPage([C(121, 301, 301, 0)], Switch1: 1004, Switch2: 1005, Variable: 1006, VariableValue: 2, Actor: 7)));
         topics.Events = () => events;
         Call(StoryTopics.MappingTopic, "w1");
         Drain(1);
@@ -320,6 +325,26 @@ public sealed class StoryReplayTopicsTests
         Assert.Equal("pending", Take(entry, [Row(Self(1, 7, "A"), true)])["do"].AsText());
         Assert.Equal(new RubyArray(), Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Self(1, 7, "A"), true) } } }));
         Assert.Equal(new RubyArray { entry }, Call(StoryTopics.ReplayDueTopic, new RubyHash { { "values", new RubyArray { Row(Self(1, 7, "A"), false) } } }));
+    }
+
+    /// <summary>
+    /// Asserts that a run whose page shows by four of the receiver's own values asks for all four at
+    /// once and is replayed at the next ask, within the three asks the scripts make; asked one
+    /// condition after another, it never was.
+    /// </summary>
+    [Fact]
+    public void Take_AsksEveryValueThePageReadsAtOnce()
+    {
+        RubyHash entry = Entry();
+        entry["site"] = Page(1, 16, 2);
+        entry["keys"] = new RubyArray { Row(Switch(301), false) };
+        RubyArray companion = ["actor", 7];
+
+        RubyHash first = Take(entry, []);
+        RubyHash second = Take(entry, [Row(companion, true), Row(Switch(1004), true), Row(Switch(1005), true), Row(Variable(1006), 2)]);
+
+        Assert.Equal(new RubyArray { companion, Switch(1004), Switch(1005), Variable(1006) }, first["needs"]);
+        Assert.Equal(("replay", 2L), (second["do"].AsText(), second["page"].AsLong()));
     }
 
     /// <summary>

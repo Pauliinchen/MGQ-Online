@@ -2,6 +2,7 @@
 //  TinyGame.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Wrote the second switch, the variable and the companion a page needs
 //      Paulinchen  2026-11-12: Wrote the item a page needs the party to hold
 //      Paulinchen  2026-10-31: Wrote the game's scripts
 //      Paulinchen  2026-10-30: Wrote entries of named parts with a note, features or effects
@@ -29,7 +30,12 @@ namespace MGQOnline.Game.Tests.Events;
 /// <param name="Switch1">The switch it needs on, <see langword="null"/> for none.</param>
 /// <param name="SelfSwitch">The self switch it needs on, <see langword="null"/> for none.</param>
 /// <param name="Item">The item it needs the party to hold, <see langword="null"/> for none.</param>
-internal sealed record TinyPage(object[][] Commands, int Trigger = 0, int? Switch1 = null, string? SelfSwitch = null, int? Item = null);
+/// <param name="Switch2">The second switch it needs on, <see langword="null"/> for none.</param>
+/// <param name="Variable">The variable it needs at <paramref name="VariableValue"/> or above, <see langword="null"/> for none.</param>
+/// <param name="VariableValue">The least value of the variable.</param>
+/// <param name="Actor">The companion it needs in the party, <see langword="null"/> for none.</param>
+internal sealed record TinyPage(object[][] Commands, int Trigger = 0, int? Switch1 = null, string? SelfSwitch = null, int? Item = null,
+    int? Switch2 = null, int? Variable = null, int VariableValue = 0, int? Actor = null);
 
 /// <summary>
 /// A game of a few events and common events, written as the game's RPG objects in Marshal, for the
@@ -427,10 +433,17 @@ internal sealed class TinyGame : IGameDataFiles
                 "RPG::Event::Page::Condition",
                 ("switch1_valid", () => w.Bool(pages[place].Switch1 is not null)),
                 ("switch1_id", () => w.Int(pages[place].Switch1 ?? 1)),
+                ("switch2_valid", () => w.Bool(pages[place].Switch2 is not null)),
+                ("switch2_id", () => w.Int(pages[place].Switch2 ?? 1)),
+                ("variable_valid", () => w.Bool(pages[place].Variable is not null)),
+                ("variable_id", () => w.Int(pages[place].Variable ?? 1)),
+                ("variable_value", () => w.Int(pages[place].VariableValue)),
                 ("self_switch_valid", () => w.Bool(pages[place].SelfSwitch is not null)),
                 ("self_switch_ch", () => w.Text(pages[place].SelfSwitch ?? "A")),
                 ("item_valid", () => w.Bool(pages[place].Item is not null)),
-                ("item_id", () => w.Int(pages[place].Item ?? 1)))),
+                ("item_id", () => w.Int(pages[place].Item ?? 1)),
+                ("actor_valid", () => w.Bool(pages[place].Actor is not null)),
+                ("actor_id", () => w.Int(pages[place].Actor ?? 1)))),
             ("trigger", () => w.Int(pages[place].Trigger)),
             ("list", () => w.List(pages[place].Commands))))));
 
