@@ -66,7 +66,7 @@ While the mod is installed, the game keeps running when its window is in the bac
 |---|---|
 | **B** | Action wheel: invite, duel, trade, chat, report a bug, teleport to the leader (other members from the World overview) |
 | **T** | Chat: **/g** everyone, **/m** your map, **/p** your party, **/w** one player, **/help** |
-| **E** | Emote wheel |
+| **E** | Emote wheel (**G** in the WASD layout) |
 | **F11** | World overview, in a world and in single player |
 | **Y** / **N** | Accept / decline the first invite among the notices, or answer a question box |
 | **M** | Make the party box small or full; in a raid boss battle, shrink the boss's HP bar to the bars alone or back |

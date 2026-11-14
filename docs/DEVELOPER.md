@@ -578,7 +578,7 @@ A co-op battle of two or more players goes to the relay's battle server where th
 
 - **The framework owns it:** looks, places (arranged with the left Alt), text boxes, question box, notices, wheels and menus. The look and box places 0.6 kept in `Player.ini` are not carried over (user decision 2026-11-07): MGQ Online's boxes start in their default places once, and every UI id carries the `mgq_online_` prefix.
 - **Avatars:** the Leader HUD and the World overview's heads and reading pane show characters through the framework's `avatar`, so MGQ Online keeps no face or sprite drawing of its own.
-- **Hotkeys:** action wheel B, emote wheel E, chat T, World overview F11, party box size M, Leader HUD size H, join battle J, bug report F3; accept and decline invites are the framework's Y and N.
+- **Hotkeys:** action wheel B, emote wheel E (G in WASD), chat T, World overview F11, party box size M, Leader HUD size H, join battle J, bug report F3; accept and decline invites are the framework's Y and N.
 - A wheel's choice runs in the next frame, so its confirm never reaches the screen it opens.
 - The mod's timers count frames; a countdown converts with `MGQ_MpActions.lapse_in`. The emote cooldown counts the bridge's frames in C# (`Emotes`), so a load or new game does not end it.
 - The DLL's `AltMenuGuard` swallows `SC_KEYMENU` for a lone Alt and while a text screen takes the keyboard, since letting Alt go would open the window's menu, in which the game waits.

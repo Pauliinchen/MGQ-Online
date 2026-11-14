@@ -2,6 +2,7 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Gave the Emote Wheel G in the WASD layout, where E confirms
 #      Paulinchen  2026-11-06: Read whether a mod types through the UI layer
 #                            - Moved the Party Box Size hotkey from Tab to M
 #      Paulinchen  2026-10-31: Defined the hotkeys through the Mod Framework, whose own Accept and Decline the notices read
@@ -38,14 +39,16 @@ module MGQ_MpHotkeys
   # A hotkey MGQ Online defines.
   #
   # @!attribute action [Symbol] Its action in the Mod Framework.
-  # @!attribute key [Integer] Windows' code of its key until the player binds another.
+  # @!attribute key [Integer] Windows' code of its key in the Classic layout until the player binds another.
   # @!attribute setting [String] Its setting in Player.ini.
   # @!attribute name [String] Its row's name, without the group.
   # @!attribute help [String] Its row's help.
-  Hotkey = Struct.new(:action, :key, :setting, :name, :help)
+  # @!attribute wasd_key [Integer, nil] Windows' code of its key in the WASD layout until the player binds
+  #   another, nil where its key is free in WASD and so stays the same.
+  Hotkey = Struct.new(:action, :key, :setting, :name, :help, :wasd_key)
 
   # The hotkeys MGQ Online defines, by the short name the scripts ask by. The keys are ones neither
-  # the game's Input nor its gamepad plugin reads.
+  # the game's Input nor its gamepad plugin reads, in both layouts.
   HOTKEYS = {
     :wheel => Hotkey.new(:mgq_online_wheel, 0x42, "key_wheel", "Action Wheel",
                          "The hotkey that opens and closes the action wheel on the map of a world."),
@@ -54,7 +57,7 @@ module MGQ_MpHotkeys
     :overview => Hotkey.new(:mgq_online_overview, 0x7A, "key_overview", "World Overview",
                             "The hotkey that opens and closes the World overview, in a world and in single player."),
     :emotes => Hotkey.new(:mgq_online_emotes, 0x45, "key_emotes", "Emote Wheel",
-                          "The hotkey that opens and closes the emote wheel on the map of a world: jump, or show a balloon above your character."),
+                          "The hotkey that opens and closes the emote wheel on the map of a world: jump, or show a balloon above your character.", 0x47),
     :party_box => Hotkey.new(:mgq_online_party_box, 0x4D, "key_party_box", "Party Box Size",
                              "The hotkey that makes the party box at the top right small, with only names and pings, and full again.\n" \
                              "In a raid boss battle, it shows the boss's HP bar with or without its title and name."),
@@ -78,8 +81,10 @@ module MGQ_MpHotkeys
   # Defines every hotkey of HOTKEYS through the Mod Framework.
   def self.define_all
     refused = HOTKEYS.reject do |_, hotkey|
-      Mod_Framework::Hotkeys.define(hotkey.action, :key => hotkey.key, :name => GROUP + hotkey.name, :help => hotkey.help,
-                                                   :store => MGQ_Multiplayer::Player, :setting => hotkey.setting, :log => self)
+      options = { :key => hotkey.key, :name => GROUP + hotkey.name, :help => hotkey.help, :store => MGQ_Multiplayer::Player,
+                  :setting => hotkey.setting, :log => self }
+      options[:wasd_key] = hotkey.wasd_key if hotkey.wasd_key
+      Mod_Framework::Hotkeys.define(hotkey.action, options)
     end
     log("hotkeys: #{summary}")
     log("hotkeys the Mod Framework refused, see its log: #{refused.keys.join(', ')}") unless refused.empty?

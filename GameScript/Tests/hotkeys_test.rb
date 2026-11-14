@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-14: Kept the unreadable key in Player.ini from the start, since the Mod Framework reads a key again only once one is bound
 #                            - Named the key bound in the row instead of one written into Player.ini behind the framework
+#      Paulinchen  2026-11-14: Checked that the Emote Wheel moves to G in WASD while the other hotkeys keep their keys
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Held the keys in $down down too, as the Mod Framework reads a hotkey's key
 #                            - Reached the Mod Framework's engine under its own name
@@ -66,6 +67,9 @@ check("the eight hotkeys are defined with their rows' names, keys and settings i
        [:mgq_online_overview, "[MGQ Online Hotkeys] World Overview", 0x7A, "key_overview"], [:mgq_online_emotes, "[MGQ Online Hotkeys] Emote Wheel", 0x45, "key_emotes"],
        [:mgq_online_party_box, "[MGQ Online Hotkeys] Party Box Size", 0x4D, "key_party_box"], [:mgq_online_leader_hud, "[MGQ Online Hotkeys] Leader HUD Size", 0x48, "key_leader_hud"],
        [:mgq_online_join_battle, "[MGQ Online Hotkeys] Join Battle", 0x4A, "key_join_battle"], [:mgq_online_bug_report, "[MGQ Online Hotkeys] Report a Bug", 0x72, "key_bug_report"]])
+own = keys::HOTKEYS.values.map { |hotkey| hotkey.action }
+check("in WASD the Emote Wheel moves to G, since E confirms there, and the other hotkeys keep their keys",
+      own.map { |action| Mod_Framework::Hotkeys.code(action, :wasd) }, own.map { |action| action == :mgq_online_emotes ? 0x47 : Mod_Framework::Hotkeys.code(action, :classic) })
 check("Accept and Decline are the framework's own, kept in its settings", [:accept, :decline].map { |action| defined[action].store }, [Mod_Framework::Settings] * 2)
 check("which MGQ Online asks by name without defining them", [keys::HOTKEYS.key?(:accept), keys.code(:accept), keys.label(:decline)], [false, 0x59, "N"])
 

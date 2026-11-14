@@ -23,7 +23,7 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 |---|---|
 | **B** | Opens the action wheel. |
 | **T** | Opens the chat. |
-| **E** | Opens the emote wheel. |
+| **E** | Opens the emote wheel; **G** in the WASD layout, where **E** confirms. |
 | **F11** | Opens the World overview, in a world and in single player. |
 | **Y** / **N** | Accepts / declines the first invite among the notices, and answers a question box (see [Notices](#notices)). |
 | **M** | Makes the party box small or full. In a raid boss battle, shrinks the boss's HP bar to the bars alone, without its title and the names, or back. |
@@ -34,7 +34,7 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 This guide names the default hotkeys. To bind others, open *Options → Mods → MGQ Online Hotkeys*, confirm the hotkey's row (*Action Wheel*, *Chat*, *World Overview*, *Emote Wheel*, *Party Box Size*, *Leader HUD Size*, *Join Battle* or *Report a Bug*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under *Mod Framework Hotkeys*, since they answer the notices and question boxes of every mod.
 
 - The keys that can't be bound are listed in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#hotkeys). Neither can a key another hotkey already uses.
-- Your hotkeys are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the hotkeys you bound.
+- Your hotkeys are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the hotkeys you bound. The Classic and WASD layouts of *Options → Mods → Mod Framework → Controls* each keep their own keys.
 
 ## Interface
 
