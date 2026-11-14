@@ -2,6 +2,7 @@
 #  ui_trade.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Named the keys that step the bag by ten through the Mod Framework, so the key help follows the layout
 #      Paulinchen  2026-11-08: Started the cursor on the bag's Items tab
 #                            - Gave its UI ids the mgq_online_ prefix
 #                            - Moved the cursor into the bag's tabs as the screen shows, since autofocus: never reaches tabs that take the focus one by one
@@ -65,7 +66,7 @@ module MGQ_MpTradeUi
   # Lines the status takes at most.
   STATUS_LINES = 2
 
-  # Items one press of Q or W offers more or fewer.
+  # Items one press of the page keys (the game's L and R) offers more or fewer.
   PAGE_STEP = 10
 
   # The window's id.
@@ -208,7 +209,7 @@ module MGQ_MpTradeUi
                   on_side: ->(item, step) { MGQ_MpTradeUi.guard("the bag") { step_bag(item, step) } },
                   on_submit: ->(item) { MGQ_MpTradeUi.guard("the bag") { all_or_none(item) } },
                   on_page: ->(step) { MGQ_MpTradeUi.guard("the bag") { step_bag(bag_item, step * PAGE_STEP) if bag_item } }
-        key_help entries: [{ key: "Left/Right", text: "1 more or less" }, { key: "Q/W", text: "10 more or less" }, { button: :C, text: "All or none" },
+        key_help entries: [{ key: "Left/Right", text: "1 more or less" }, { button: [:L, :R], text: "10 more or less" }, { button: :C, text: "All or none" },
                            { button: :B, text: "Back" }]
       end
     end
