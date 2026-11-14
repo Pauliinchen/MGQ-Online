@@ -2,6 +2,7 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey, which follows the layout and the key the player bound
 #      Paulinchen  2026-11-13: Sent the story writes of the event a telling told before its end, so the revision it ends at holds them
 #      Paulinchen  2026-11-11: Kept a story common event that runs by itself under the same holds as a story event of the map, through one shared check
 #                            - Handed a sort the values the DLL names until it names no new one, and logged why an ask gave no answer
@@ -233,9 +234,10 @@ module MGQ_MpCoopEvents
   PAGE_OVER_TOPIC = "pages.over"
   PAGE_ENDED_TOPIC = "pages.ended"
 
-  # The game's message skip, held: its message window passes every page while it is down (the
-  # keyboard's A key).
-  SKIP_BUTTON = :X
+  # The Mod Framework's game hotkey of the game's message skip, held: its message window passes
+  # every page while it is down. It follows the layout and the key the player bound, where the
+  # game's X button alone would miss a moved skip.
+  SKIP_HOTKEY = :game_skip_messages
 
   # Frames a member's game shows the part of a long page that fits the window before it shows the
   # rest, two and a half seconds, as the leader's game shows the whole page at once.
@@ -1442,11 +1444,11 @@ module MGQ_MpCoopEvents
     log("telling a message failed: #{e.class}: #{e.message}")
   end
 
-  # Reports whether the player holds the game's message skip (SKIP_BUTTON).
+  # Reports whether the player holds the game's message skip (SKIP_HOTKEY).
   #
   # @return [Boolean] Whether they do.
   def self.skip_held?
-    Input.press?(SKIP_BUTTON) ? true : false
+    Mod_Framework::Hotkeys.held?(SKIP_HOTKEY) ? true : false
   rescue
     false
   end
@@ -1572,7 +1574,7 @@ module MGQ_MpCoopEvents
     lead = page_teller
     known = lead.is_a?(MGQ_MpOverworldSync::Peers::Peer)
     asked = [known ? MGQ_MpOverworldSync.who(lead) : nil, known && MGQ_MpCoop::Scope.telling?(lead) ? true : false, MGQ_MpCoop::Scope.raid?,
-             giving_way?, Input.trigger?(:C) ? true : false, Input.press?(SKIP_BUTTON) ? true : false]
+             giving_way?, Input.trigger?(:C) ? true : false, skip_held?]
     return false if page_held?(asked)
 
     @page_asked = nil

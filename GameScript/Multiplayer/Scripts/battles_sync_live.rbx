@@ -2,6 +2,7 @@
 #  battles_sync_live.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey
 #      Paulinchen  2026-11-11: Handed every change of the gold and items of another player's character in a co-op battle to its owner's bag
 #                            - Forgot the gold the players sent as a command phase opens
 #                            - Had the owner play the Slots and Poker of their character in a co-op battle and took their result
@@ -691,11 +692,11 @@ module MGQ_MpBattlesSync
       window.pause = false
     end
 
-    # Names the game's message skip button.
+    # Names the Mod Framework's game hotkey of the game's message skip.
     #
-    # @return [Symbol] MGQ_MpCoopEvents::SKIP_BUTTON, :X without coop_events.rbx.
-    def self.skip_button
-      defined?(MGQ_MpCoopEvents::SKIP_BUTTON) ? MGQ_MpCoopEvents::SKIP_BUTTON : :X
+    # @return [Symbol] MGQ_MpCoopEvents::SKIP_HOTKEY, :game_skip_messages without coop_events.rbx.
+    def self.skip_hotkey
+      defined?(MGQ_MpCoopEvents::SKIP_HOTKEY) ? MGQ_MpCoopEvents::SKIP_HOTKEY : :game_skip_messages
     end
 
     # Reports whether the held message skip passes a battle message at once: always, but during
@@ -705,7 +706,7 @@ module MGQ_MpBattlesSync
     # @param window [Window_Message] The message window.
     # @return [Boolean] Whether it does.
     def self.skip_held?(window)
-      return false unless Input.press?(skip_button)
+      return false unless Mod_Framework::Hotkeys.held?(skip_hotkey)
 
       !window.respond_to?(:message_skip_mode) || window.message_skip_mode >= INSTANT_SKIP
     end

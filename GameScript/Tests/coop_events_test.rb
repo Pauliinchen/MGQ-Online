@@ -2,6 +2,7 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Held the message skip through the Mod Framework's Skip Messages hotkey, run with its DLL
 #      Paulinchen  2026-11-13: Read the runs handed to the player from the DLL's log, the replay keeping none
 #                            - Checked that a member drops a change of the leader's story it missed one before and asks for the whole story again
 #      Paulinchen  2026-11-11: Checked that a story common event that runs by itself waits for a watched telling's story and during a follow, as a story event of the map does
@@ -301,6 +302,8 @@ module Graphics; def self.brightness; $brightness || 255; end; end
 clock_from { $frame_count }
 # The buttons: confirm pressed while $confirm is set, the skip held while $skipping is.
 module Input; def self.trigger?(button); button == :C && $confirm ? true : false; end; def self.press?(button); button == :X && $skipping ? true : false; end; end
+# The Mod Framework runs with its DLL, so its Skip Messages hotkey, which the mirror asks, reads the skip held.
+Mod_Framework.available = true
 $frame_count = 0
 # Stands in for the game's interpreter, running while busy is set.
 class Game_Interpreter
