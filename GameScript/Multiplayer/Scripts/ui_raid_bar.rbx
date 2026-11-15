@@ -2,6 +2,7 @@
 #  ui_raid_bar.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-15: Called the hotkeys keybinds in the help players read
 #      Paulinchen  2026-11-10: Asked the DLL for a boss's bar on the map only when the bar shown is due again, and looked at the frozen fights' bosses every SCAN_FRAMES, instead of every frame
 #      Paulinchen  2026-11-09: Framed the gauges by the Mod Framework's border: :theme two pixels thick, which replaced framed:
 #      Paulinchen  2026-11-08: Listed the tiles of a boss's events in place of counting the steps to them
@@ -112,7 +113,7 @@ module MGQ_MpRaidBar
   OPTION_HELPS = {
     :map => "Shows a raid boss's HP bar above it on the map, or at the top while it stands out of sight.\n" \
             "Outside Raid Worlds only: single player and Classic worlds with raid bosses.",
-    :battle => "Shows a raid boss's HP bar at the top of the battle; the Party Box hotkey shows its gauges alone.\n" \
+    :battle => "Shows a raid boss's HP bar at the top of the battle; the Party Box keybind shows its gauges alone.\n" \
                "Outside Raid Worlds only: single player and Classic worlds with raid bosses.",
   }
 

@@ -31,7 +31,7 @@ Worlds, Raid Worlds, parties and co-op battles are a **prototype**: expect bugs,
 
 - **Monster Girl Quest! Paradox RPG 3.06** on Windows, or on Linux with Wine or Proton, untranslated or with the English or Russian translation. Everyone needs the same game version and the same version of this mod. A translated and an untranslated game can play together; each shows battles in its own language. The mod does not run on JoiPlay.
 - **The community's mod loader:** the `Patch.rb` from [*Patch.rb (enable Type 1 mods)*](https://mgq.miraheze.org/wiki/Paradox_mods#Patch.rb_(enable_Type_1_mods)) on the MGQ wiki, in your `Patch` folder. The Russian translation brings its own `Patch.rb`, which loads the mod too: keep it and skip the wiki one.
-- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.0 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings and hotkeys are in its *Options → Mods*. Without it the game says so as it starts, and the mod stays off.
+- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.0 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings are in its *Options → Mods*, its keybinds in *Options → Keybinds*. Without it the game says so as it starts, and the mod stays off.
 
 Optional:
 
@@ -47,7 +47,7 @@ You then have `Multiplayer.rb` in your `Patch` folder, and next to it a `Multipl
 
 While the mod is installed, the game keeps running when its window is in the background. A gamepad does nothing meanwhile.
 
-**Update:** the mod has no updater of its own; the Mod Framework updates it like any mod of the website. When the server needs a newer release, *Multiplayer* on the title screen asks for it, as does the title after the server turned your version away in a world; until then worlds, duels and trades stay off. *Update and restart* installs the release and starts the game again in the Multiplayer menu. Your name, hotkeys, favourites and worlds are kept. If the game cannot start after an update, download the release again and extract it over the old one. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
+**Update:** the mod has no updater of its own; the Mod Framework updates it like any mod of the website. When the server needs a newer release, *Multiplayer* on the title screen asks for it, as does the title after the server turned your version away in a world; until then worlds, duels and trades stay off. *Update and restart* installs the release and starts the game again in the Multiplayer menu. Your name, keybinds, favourites and worlds are kept. If the game cannot start after an update, download the release again and extract it over the old one. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
 
 **Coming from 0.6:** install the Mod Framework 0.2.0 first, from the [website](https://mgqonline.org/mods) or its [GitHub release](https://github.com/Pauliinchen/MGQ-Mod-Framework/releases), then MGQ Online 0.7 as above; 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update itself as you pick *Multiplayer*, but it brings 0.7 without the framework: the game then says MGQ Online needs the Mod Framework, and the mod stays off until you install it. Under Wine and Proton, 0.6.9.2 cannot update itself: close the game, install the framework, extract the 0.7 zip into the game folder by hand and delete `Patch\0_ModConfigRemake.rb`, which 0.6 brought and the framework replaces.
 
@@ -60,9 +60,9 @@ While the mod is installed, the game keeps running when its window is in the bac
 3. Everyone confirms on that world and picks *Enter the world*.
 4. On the map, stand next to a friend, press **B** and pick *Invite to a party*; they accept in their own wheel. You now play the leader's story together and fight co-op battles. In a Raid World everyone plays the world's story, and a party gets the first places in battles.
 
-## Hotkeys
+## Keybinds
 
-| Hotkey | What it does |
+| Keybind | What it does |
 |---|---|
 | **B** | Action wheel: invite, duel, trade, chat, report a bug, teleport to the leader (other members from the World overview) |
 | **T** | Chat: **/g** everyone, **/m** your map, **/p** your party, **/w** one player, **/help** |
@@ -74,7 +74,7 @@ While the mod is installed, the game keeps running when its window is in the bac
 | **J** | Join the battle of a player next to you in a Raid World, fight a raid boss alongside a full boss battle, or fight a raid boss again where it beat you |
 | **F3** | Report a bug, with a screenshot and your logs, anywhere but the title and game over screens |
 
-Rebind them in *Options → Mods → MGQ Online Hotkeys*, Y and N in *Mod Framework Hotkeys*. The mod's settings are in *Options → Mods → MGQ Online Settings*, those for single player in *MGQ Online SP*.
+Rebind them in *Options → Keybinds*, under MGQ Online, and Y and N under the Mod Framework. The mod's settings are in *Options → Mods → MGQ Online Settings*, those for single player in *MGQ Online SP*.
 
 ## Documentation
 

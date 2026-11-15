@@ -174,7 +174,7 @@ relay (Node) -- battle server (Ruby + the game's scripts + MGQOnline.ServerCore.
 ### Reaching the game
 
 - `core_game_access.rbx` reads and writes what the game keeps private, by key, in one place, so a game update that renames a field is followed in one script. The game's classes get no accessors of the mod's own, since another mod's could clash with them.
-- Hotkeys are defined through the framework and keep their keys in `Player.ini`, since `$game_system.conf` lives in each save. A hotkey is refused while any mod types (`UI.typing?`) or the question box is open, so nothing opens under them; while a mod types, a key is a letter typed and no refusal is logged.
+- Keybinds are defined through the framework (`Hotkeys.define`) and keep their keys in `Player.ini`, since `$game_system.conf` lives in each save. A hotkey is refused while any mod types (`UI.typing?`) or the question box is open, so nothing opens under them; while a mod types, a key is a letter typed and no refusal is logged.
 - The game's cancel as the player bound it, plus Numpad 0, closes every screen of the mod (`UI.cancel?`). Every text box is the framework's `text_field`; a new screen should take it too.
 
 ## The bridge

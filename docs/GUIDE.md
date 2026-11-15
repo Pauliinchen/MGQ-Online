@@ -2,7 +2,7 @@
 
 Everything Monster Girl Quest! Online does, for players. To install the mod, see the [README](../README.md).
 
-- [Hotkeys](#hotkeys)
+- [Keybinds](#keybinds)
 - [Interface](#interface)
 - [Single player](#single-player)
 - [Mods](#mods)
@@ -17,9 +17,9 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 - [Connection and privacy](#connection-and-privacy)
 - [Troubleshooting](#troubleshooting)
 
-## Hotkeys
+## Keybinds
 
-| Hotkey | What it does |
+| Keybind | What it does |
 |---|---|
 | **B** | Opens the action wheel. |
 | **T** | Opens the chat. |
@@ -33,8 +33,8 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 
 This guide names the default hotkeys. To bind others, open *Options → Mods → MGQ Online Hotkeys*, confirm the hotkey's row (*Action Wheel*, *Chat*, *World Overview*, *Emote Wheel*, *Party Box Size*, *Leader HUD Size*, *Join Battle* or *Report a Bug*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under *Mod Framework Hotkeys*, since they answer the notices and question boxes of every mod.
 
-- The keys that can't be bound are listed in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#hotkeys). Neither can a key another hotkey already uses.
-- Your hotkeys are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the hotkeys you bound. The Classic and WASD layouts of *Options → Mods → Mod Framework → Controls* each keep their own keys.
+- The keys that can't be bound are listed in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#hotkeys). Neither can a key another keybind already uses.
+- Your keybinds are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the keys you bound. The Classic and WASD layouts of *Options → Mods → Mod Framework → Controls* each keep their own keys.
 
 ## Interface
 
@@ -71,7 +71,7 @@ They apply at once and are kept in `Patch\Multiplayer\Player.ini`, so they hold 
 
 ## Mods
 
-MGQ Online needs the [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework), which you install first (see the [README](../README.md#install)). The framework installs, updates and removes the mods of the [website](https://mgqonline.org/mods), MGQ Online too, which has no updater of its own; its [guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md) tells how. MGQ Online's settings and hotkeys are in *Options → Mods*: *MGQ Online Settings*, *MGQ Online SP* and *MGQ Online Hotkeys*.
+MGQ Online needs the [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework), which you install first (see the [README](../README.md#install)). The framework installs, updates and removes the mods of the [website](https://mgqonline.org/mods), MGQ Online too, which has no updater of its own; its [guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md) tells how. MGQ Online's settings are in *Options → Mods*: *MGQ Online Settings* and *MGQ Online SP*; its keybinds in *Options → Keybinds*.
 
 When the server needs a newer release of MGQ Online, the mod asks the framework for it: on the title screen as you pick *Multiplayer*, and at the title after the server turned your version away in a world. *Update and restart* installs it and starts the game again in the Multiplayer menu. Until you update, worlds, duels and trades stay off. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
 
@@ -186,7 +186,7 @@ The details show the mods as chips in their colors, as many as fit the row, and 
 - A new version only reaches players the next time they enter.
 - A mod the creator had no version or copy of, such as one added by name, only needs to be installed and on.
 
-**The creator's settings.** With *Shared Mod Settings* ticked in the create or edit form, or switched *On* in *Options → Mods → MGQ Online Settings → Shared Mod Settings* while the creator plays in the world, the creator's options of the world's mods, required or listed, are the world's settings. Every player in the world gets them at once, and again whenever the creator changes an option; a notice says what the world sets, and the menu shows those options greyed out as set by the world. Every player sees the row, but only the creator can switch it. Hotkeys and other personal options stay yours, and your own saves keep your own settings. MGQ Online's admins can change a world's settings too; every player in the world is told what changed.
+**The creator's settings.** With *Shared Mod Settings* ticked in the create or edit form, or switched *On* in *Options → Mods → MGQ Online Settings → Shared Mod Settings* while the creator plays in the world, the creator's options of the world's mods, required or listed, are the world's settings. Every player in the world gets them at once, and again whenever the creator changes an option; a notice says what the world sets, and the menu shows those options greyed out as set by the world. Every player sees the row, but only the creator can switch it. Keybinds and other personal options stay yours, and your own saves keep your own settings. MGQ Online's admins can change a world's settings too; every player in the world is told what changed.
 
 ### Turning off other mods
 
@@ -315,7 +315,7 @@ The mod's invites and messages show among the Mod Framework's notices, in the co
 
 **Y** accepts the first offer (a challenge only on the map) and **N** declines it, or click an offer's *Accept* or *Decline*. A declined invite's player reads that you declined, and it stays away until they invite you anew. The cancel key never answers an offer.
 
-**Questions.** Some choices ask first, in a box in the middle of the screen: leaving your party, removing a member, cancelling a trade. The box names its two answers; the safe one starts picked. **Y** takes the first answer, **N**, the cancel key or numpad **0** the second; **Left** and **Right** move the pick and confirm takes the picked one; a hint under the answers says so. While the box is open, the hotkeys below it do nothing, so a **Y** never answers an invite by mistake.
+**Questions.** Some choices ask first, in a box in the middle of the screen: leaving your party, removing a member, cancelling a trade. The box names its two answers; the safe one starts picked. **Y** takes the first answer, **N**, the cancel key or numpad **0** the second; **Left** and **Right** move the pick and confirm takes the picked one; a hint under the answers says so. While the box is open, the keybinds below it do nothing, so a **Y** never answers an invite by mistake.
 
 ## Parties
 
@@ -331,7 +331,7 @@ Stand next to another player, open the wheel and pick *Invite to a party*. "Invi
 
 - Party members are fully visible with green names; everyone else is slightly see-through, in white, except in a Raid World, where everyone on the map is fully visible.
 - A party's size shows after its players' names and above your head ("2 / 4"), and its leader has a crown. Discord shows it as "(2 of 4)".
-- **The party box** at the top right lists your party, its leader first and then by name: the crown, the icon of what they're doing, their name (yours in yellow, the others in green, a long one cut with "..."), the highest level in their formation, their ping in its own column ("999+ ms" at most) and where they are on a smaller line. A member whose connection dropped shows dimmed with the away icon until they're back. The title names the hotkey that resizes the box: **M** makes it small, with only icons, names and pings, and full again; it stays as you left it. The box fades in and out.
+- **The party box** at the top right lists your party, its leader first and then by name: the crown, the icon of what they're doing, their name (yours in yellow, the others in green, a long one cut with "..."), the highest level in their formation, their ping in its own column ("999+ ms" at most) and where they are on a smaller line. A member whose connection dropped shows dimmed with the away icon until they're back. The title names the keybind that resizes the box: **M** makes it small, with only icons, names and pings, and full again; it stays as you left it. The box fades in and out.
 - **In a Raid World** the party box also lists the other players on your map, and outside a party it becomes the map box, see [On the map](RAID_WORLDS.md#on-the-map) of the Raid World page.
 
 ### Your squad

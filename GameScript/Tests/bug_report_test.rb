@@ -2,6 +2,8 @@
 #  bug_report_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-15: Expected the help to call the binding a keybind
+#                            - Expected the bug report hotkey named Bug Report
 #      Paulinchen  2026-11-13: Checked that the facts tell how the runs handed to the player stand
 #      Paulinchen  2026-11-07: Dropped the check of a Mod Framework older than the one the mod needs
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
@@ -392,8 +394,8 @@ check("the DLL's sounds play, its messages go to the box, its lines to the battl
       [["buzzer"], [[:bug_report, "Sending the bug report . . .", 600], [:bug_report, "A bug report waits to open already.", 180]],
        ["The bug report opens after the battle."]])
 check("and a refused hotkey is logged under the hotkeys", $log.grep(/ignored/),
-      ["keys: hotkey F3 (Report a Bug) ignored: the game shows the title or game over screen"])
+      ["keys: hotkey F3 (Bug Report) ignored: the game shows the title or game over screen"])
 reset
 
 # The texts.
-check("the hotkey's help names it a hotkey", MGQ_MpHotkeys::HOTKEYS[:bug_report].help.start_with?("The hotkey"), true)
+check("the hotkey's help names it a keybind", MGQ_MpHotkeys::HOTKEYS[:bug_report].help.start_with?("The keybind"), true)

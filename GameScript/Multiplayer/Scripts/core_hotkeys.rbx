@@ -2,6 +2,8 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-15: Called the hotkeys keybinds in the help players read
+#                            - Renamed the Report a Bug hotkey Bug Report
 #      Paulinchen  2026-11-14: Gave the Emote Wheel G in the WASD layout, where E confirms
 #      Paulinchen  2026-11-06: Read whether a mod types through the UI layer
 #                            - Moved the Party Box Size hotkey from Tab to M
@@ -51,23 +53,23 @@ module MGQ_MpHotkeys
   # the game's Input nor its gamepad plugin reads, in both layouts.
   HOTKEYS = {
     :wheel => Hotkey.new(:mgq_online_wheel, 0x42, "key_wheel", "Action Wheel",
-                         "The hotkey that opens and closes the action wheel on the map of a world."),
+                         "The keybind that opens and closes the action wheel on the map of a world."),
     :chat => Hotkey.new(:mgq_online_chat, 0x54, "key_chat", "Chat",
-                        "The hotkey that opens the chat box of a world, on the map and in battles."),
+                        "The keybind that opens the chat box of a world, on the map and in battles."),
     :overview => Hotkey.new(:mgq_online_overview, 0x7A, "key_overview", "World Overview",
-                            "The hotkey that opens and closes the World overview, in a world and in single player."),
+                            "The keybind that opens and closes the World overview, in a world and in single player."),
     :emotes => Hotkey.new(:mgq_online_emotes, 0x45, "key_emotes", "Emote Wheel",
-                          "The hotkey that opens and closes the emote wheel on the map of a world: jump, or show a balloon above your character.", 0x47),
+                          "The keybind that opens and closes the emote wheel on the map of a world: jump, or show a balloon above your character.", 0x47),
     :party_box => Hotkey.new(:mgq_online_party_box, 0x4D, "key_party_box", "Party Box Size",
-                             "The hotkey that makes the party box at the top right small, with only names and pings, and full again.\n" \
+                             "The keybind that makes the party box at the top right small, with only names and pings, and full again.\n" \
                              "In a raid boss battle, it shows the boss's HP bar with or without its title and name."),
     :leader_hud => Hotkey.new(:mgq_online_leader_hud, 0x48, "key_leader_hud", "Leader HUD Size",
-                              "The hotkey that makes the Leader HUD at the top left of the map small, with the map sprite and the bars alone,\n" \
+                              "The keybind that makes the Leader HUD at the top left of the map small, with the map sprite and the bars alone,\n" \
                               "and large again."),
     :join_battle => Hotkey.new(:mgq_online_join_battle, 0x4A, "key_join_battle", "Join Battle",
-                               "The hotkey that joins the battle of a player near you in a Raid World, while the prompt below your character shows."),
-    :bug_report => Hotkey.new(:mgq_online_bug_report, 0x72, "key_bug_report", "Report a Bug",
-                              "The hotkey that opens the bug report. Its screenshot is taken at the press."),
+                               "The keybind that joins the battle of a player near you in a Raid World, while the prompt below your character shows."),
+    :bug_report => Hotkey.new(:mgq_online_bug_report, 0x72, "key_bug_report", "Bug Report",
+                              "The keybind that opens the bug report. Its screenshot is taken at the press."),
   }
 
   # The Mod Framework's own hotkeys the scripts ask by, with their names for the log.
