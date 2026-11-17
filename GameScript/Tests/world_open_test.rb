@@ -2,6 +2,7 @@
 #  world_open_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Dropped the checks of the Discord invite carried through the restart on the way back to the title
 #      Paulinchen  2026-11-11: Dropped the checks of the entry's members no script calls
 #                            - Opened the screen's own question of deleting a world before a refusal of this version, in place of the DLL's confirmation step
 #      Paulinchen  2026-11-06: Dropped the stand-ins of the mouse and the held buttons, which no check reads
@@ -429,9 +430,8 @@ module Mod_Framework
     def self.require(name, version, options = {}, &done); $required << [name, version, options, done]; :asking; end
   end
 end
-# The action after the framework's restart that opens the world screen, and the way back to the
-# title, which starts no game again until a test says so.
-module MGQ_Multiplayer; module Stages; OPEN_ACTION = "multiplayer.open" unless const_defined?(:OPEN_ACTION); def self.restart_needed?; false; end; end; end
+# The action after the framework's restart that opens the world screen.
+module MGQ_Multiplayer; module Stages; OPEN_ACTION = "multiplayer.open" unless const_defined?(:OPEN_ACTION); end; end
 $required = []
 title_scene = Scene_Title.new
 title_scene.instance_variable_set(:@command_window, TitleMenu.new)
@@ -566,9 +566,8 @@ MGQ_MpWorld.on_title_update(asking)
 check("a new game that started keeps the world", MGQ_MpWorld.open?, true)
 MGQ_MpWorld.instance_variable_set(:@world, nil)
 
-# A world entered under the Mod Framework, which restarts the game on every way back to the title
-# once the player entered: the world enters only right before its save loads, or at the title right
-# before its New Game, never before the world screen goes back to the title.
+# A world entered under the Mod Framework: the world enters only right before its save loads, or at
+# the title right before its New Game, never before the world screen goes back to the title.
 entered = []
 module MGQ_Multiplayer; module Stages; end; end
 MGQ_Multiplayer::Stages.define_singleton_method(:staged?) { true }
@@ -582,7 +581,7 @@ fresh = local_world("abcdef012345", {})
 fresh.define_singleton_method(:latest_save) { nil }
 MGQ_MpWorldMods.note_session(modded)
 MGQ_MpWorld.start(fresh, leaving)
-check("a world without a save goes back to the title for its new game before it enters, so the title does not restart the game", [$went_back, entered], [:title, []])
+check("a world without a save goes back to the title for its new game before it enters, so only the world's mods load", [$went_back, entered], [:title, []])
 starting = Scene_Title.new
 starting.instance_variable_set(:@command_window, TitleCommands.new)
 MGQ_MpWorld.on_title_update(starting)
@@ -632,19 +631,6 @@ $called = nil
 MGQ_MpWorld.on_title_update(asking)
 check("and only once, since the screen takes the invite from the DLL", $called, nil)
 
-# An invite taken during a game the Mod Framework entered, whose way back to the title starts the
-# game again: the restart carries it to the title of the game that starts again.
-module MGQ_Multiplayer; module Stages; INVITE_ACTION = "multiplayer.invite" unless const_defined?(:INVITE_ACTION); end; end
-carried = []
-Mod_Framework::Mods.define_singleton_method(:carry_after_restart) { |name, value = nil| carried << [name, value] }
-MGQ_Multiplayer::Stages.define_singleton_method(:restart_needed?) { false }
-MGQ_MpWorld::Invite.receive("mgqmp2;abcdefghjkmnpqrs;r1;4")
-check("an invite taken where the way back to the title needs no restart waits for the title alone", carried, [])
-MGQ_Multiplayer::Stages.define_singleton_method(:restart_needed?) { true }
-MGQ_MpWorld::Invite.receive("mgqmp2;abcdefghjkmnpqrs;r1;4")
-check("one taken in a game the framework entered goes with the restart the way back to the title makes",
-      carried, [["multiplayer.invite", "mgqmp2;abcdefghjkmnpqrs;r1;4"]])
-MGQ_Multiplayer::Stages.define_singleton_method(:restart_needed?) { false }
 MGQ_MpWorld::Invite.drop
 
 # The DLL takes the invite and enters the world once the list holds it (WorldEnteringTests).

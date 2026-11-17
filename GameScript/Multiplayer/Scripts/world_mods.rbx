@@ -261,10 +261,9 @@ module MGQ_MpWorldMods
   # Enters the game through the Mod Framework for the world noted, right before its save loads or
   # its New Game starts: the mods of its session load, the player is told which stay off and which
   # stay on, the DLL takes the options of the mods that loaded, and the game's data, which those
-  # mods changed, is compared with the world's (check_data). Earlier, any way back to the title,
-  # such as the one to the world's New Game, would start the game again. The mods that run from the
-  # start of the game are noted first, since once entered every mod counts as running until the
-  # game starts again (rule_pushed).
+  # mods changed, is compared with the world's (check_data). The mods that run from the start of
+  # the game are noted first, since once entered every mod counts as running until the game
+  # starts again (rule_pushed).
   def self.enter_game
     entering = @entering
     @entering = nil
@@ -282,8 +281,7 @@ module MGQ_MpWorldMods
 
   # Measures this game's data again once the world's mods loaded and has the DLL compare it with the
   # world's: a game that differs reads in the notification box in what and plays on, whatever the
-  # world's type, since going back to the title now would start the game again; the creator's game
-  # makes its data the world's.
+  # world's type; the creator's game makes its data the world's.
   #
   # @param world [String, nil] The world's directory id, nil when the list lacks it.
   # @param name [String] Its name, for the log.

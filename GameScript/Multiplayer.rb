@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Stated its Title tag and the Mod Framework as its requirement in its code
+#                            - Dropped the Discord invite carried through the restart, since going back to the title no longer
+#                              starts the game again
 #      Paulinchen  2026-11-14: Required the Mod Framework 0.2.0, whose WASD layout and hotkeys per layout the mod uses
 #      Paulinchen  2026-11-12: Offered the Mod Framework update on Multiplayer when only the framework is older than the mod needs
 #      Paulinchen  2026-11-11: Required the Mod Framework 0.1.1, whose memory reading the live map weighs by
@@ -571,10 +573,6 @@ module MGQ_Multiplayer
     # update of the mod.
     OPEN_ACTION = "multiplayer.open"
 
-    # The Mod Framework's action after a restart that takes a Discord invite taken during the game
-    # again, its join secret the value, see MGQ_MpWorld::Invite.receive.
-    INVITE_ACTION = "multiplayer.invite"
-
     # The Mod Framework's slug on the website, by which it finds its own update.
     FRAMEWORK_SLUG = "mod-framework"
 
@@ -623,7 +621,6 @@ module MGQ_Multiplayer
       ::Mod_Framework::Run.on_close(TAG) { MGQ_Multiplayer.closing($!) }
       ::Mod_Framework::Mods.after_restart(REJOIN_ACTION, TAG) { |world| MGQ_Multiplayer::Stages.rejoin(world) }
       ::Mod_Framework::Mods.after_restart(OPEN_ACTION, TAG) { |_value| MGQ_Multiplayer::Stages.open_worlds }
-      ::Mod_Framework::Mods.after_restart(INVITE_ACTION, TAG) { |code| MGQ_Multiplayer::Stages.invite(code) }
       ::Mod_Framework::Run.on_start(TAG, :first => true) { MGQ_Multiplayer::Stages.load_title }
     end
 
@@ -712,24 +709,8 @@ module MGQ_Multiplayer
       MGQ_MpWorldMods.restarted_for(world) if load_world
     end
 
-    # Takes a Discord invite into a world again at the title, which the restart on the way back to
-    # the title carried, so the title opens the world screen for it.
-    #
-    # @param code [String] The invite's join secret.
-    def self.invite(code)
-      MGQ_MpWorld::Invite.receive(code.to_s) if load_world
-    end
-
-    # Tells whether the way back to the title starts the game again, as the Mod Framework does once
-    # the player entered the game.
-    #
-    # @return [Boolean] Whether it does, false without the framework.
-    def self.restart_needed?
-      staged? && ::Mod_Framework::Mods.restart_needed? ? true : false
-    end
-
-    # Tells whether the Mod Framework counts the game as entered in this game session, which only a
-    # restart undoes.
+    # Tells whether the Mod Framework counts the game as entered, which the next title that comes
+    # back undoes.
     #
     # @return [Boolean] Whether it does, false without the framework.
     def self.entered?

@@ -2,6 +2,7 @@
 #  stages_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Dropped the check of the Discord invite a restart carried, which no restart carries any more
 #      Paulinchen  2026-11-12: Checked that Multiplayer offers the update of a Mod Framework 0.1.0 while only the framework keeps the mod off
 #      Paulinchen  2026-11-11: Expected the Mod Framework version the mod requires, whichever it is, in the line without the framework
 #      Paulinchen  2026-11-07: Checked that the title's Multiplayer command is greyed through disabled: only while the mod cannot run
@@ -99,7 +100,6 @@ Dir.mktmpdir do |game|
     # The world screens, opened and told of a restart in $calls.
     File.write(File.join(folder, "world.rbx"), "$loaded << 'world'\n" \
                "module MGQ_MpWorld; def self.open_world_screen(scene); $calls << [:world_screen, scene]; end; end\n" \
-               "module MGQ_MpWorld; module Invite; def self.receive(code); $calls << [:invite, code]; true; end; end; end\n" \
                "module MGQ_MpWorldMods; def self.restarted_for(world); $calls << [:restarted_for, world]; end; end\n")
 
     # Without the Mod Framework, which the files a player removed took away.
@@ -189,13 +189,6 @@ Dir.mktmpdir do |game|
     Mod_Framework::Mods.restarts["multiplayer.rejoin"].call("w8")
     check("a restart the framework made for a world's mods loads the world screens and enters that world again", [$loaded, $calls.last], [%w[core_hooks ui world], [:restarted_for, "w8"]])
 
-    # A restart that carried a Discord invite taken during the game.
-    fresh_stages
-    MGQ_Multiplayer::Stages.boot
-    Mod_Framework::Mods.restarts["multiplayer.invite"].call("mgqmp2;abcdefghjkmnpqrs;r1;4")
-    check("a restart that carried a Discord invite loads the world screens and takes the invite anew at the title",
-          [$loaded, $calls.last], [%w[core_hooks ui world], [:invite, "mgqmp2;abcdefghjkmnpqrs;r1;4"]])
-
     # A game entered without the mod, turned off after the game started.
     fresh_stages
     Mod_Framework::Mods.entered = false
@@ -276,8 +269,7 @@ Dir.mktmpdir do |game|
     Mod_Framework::Mods.enter("New Game")
     Mod_Framework::Mods.restarts["multiplayer.open"].call(nil)
     Mod_Framework::Mods.restarts["multiplayer.rejoin"].call("w7")
-    Mod_Framework::Mods.restarts["multiplayer.invite"].call("mgqmp2;abcdefghjkmnpqrs;r1;4")
-    reached = $calls.select { |call| call == :loaded || (call.is_a?(Array) && [:world_screen, :restarted_for, :invite].include?(call[0])) }
+    reached = $calls.select { |call| call == :loaded || (call.is_a?(Array) && [:world_screen, :restarted_for].include?(call[0])) }
     check("a script that did not load keeps the mod off for the game session: its hooks sleep, and nothing that waited for every script nor any world screen runs",
           [$asleep.call, reached], [true, []])
     check("the log names the script that did not load once and the player sees one notice that the mod did not load",

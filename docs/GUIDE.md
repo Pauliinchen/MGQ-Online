@@ -127,7 +127,7 @@ Confirm on a world and pick *Enter the world*.
 - Type its password the first time, unless it has none; your game remembers it after that.
 - You continue from your latest save in that world. The first time, you start at the opening or from the creator's save, or choose where to start if the creator lets you. A save can run code on your PC, so take a creator's save only from creators you trust: before taking it, the game warns you and offers *Take*, *Start at the beginning* or *Back*.
 - A world is entered only once the list has loaded.
-- **Through Discord** (with the Discord mod): while you play in a world, friends can be invited through the **+** in a Discord chat or ask to join from your profile. Accepting starts their game if it's closed and enters the world from the title screen, without its password; a friend in the middle of a game is told to go back to the title screen, which starts the game again and then opens the world. Discord offers no invite while the party it shows is full.
+- **Through Discord** (with the Discord mod): while you play in a world, friends can be invited through the **+** in a Discord chat or ask to join from your profile. Accepting starts their game if it's closed and enters the world from the title screen, without its password; a friend in the middle of a game is told that the title screen opens the world, once they go back to it. Discord offers no invite while the party it shows is full.
 
 ### Creating a world
 
@@ -196,7 +196,7 @@ A world with *Turn off other mods* is played with the mods it names and nothing 
 - **Mods that run from the start of the game**, such as the framework's own and mods that change the title screen as a whole, can't be left out; a notice names them as you enter ("Wide Text is part of the framework and stays on.").
 - **The world's details** say *Other mods: turned off (2 of yours)* or *Other mods: allowed*. Their game data box lists *Your mods turned off here* below the world's mods, one line per mod.
 - **Entering** such a world tells you in a notice which of your mods stay off ("\<world> plays without your other mods: ... stay off until you leave it."). The world is entered only once the website's mod list has loaded.
-- **Your mods come back** when you leave the world: going back to the title screen starts the game again with your own mods.
+- **Your mods come back** when you leave the world: the mods the world left out load as you start or load a game of your own.
 - **When the creator or an admin changes the rule** while you're in the world, ticking *Turn off other mods* or changing the mods, and a mod you run is now turned off, a notice says "\<world> now turns off other mods. The game starts again and enters it without them." and a few seconds later, once you're free on the map, the game starts again and enters the world: anything you haven't saved is lost.
 - **Mods an older version turned off:** a `Parked mods` folder an older version left in your game folder is emptied back into `Patch` the next time the game starts; mods in its `Conflicts` folder stay for you to sort.
 

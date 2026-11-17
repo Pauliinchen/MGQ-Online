@@ -2,6 +2,7 @@
 #  world.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Left a Discord invite taken during a game to the title, which the way back no longer restarts
 #      Paulinchen  2026-11-11: Dropped the entry's, the game data's, the installed scripts' and the mod picker's members no script calls
 #      Paulinchen  2026-11-09: Read whether a field's caption is narrow in place of its width
 #      Paulinchen  2026-11-07: Dropped the check for a Mod Framework call older versions lacked
@@ -505,8 +506,8 @@ module MGQ_MpWorld
 
   # Enters a world from the world screen: its latest save when it has one, a new game otherwise,
   # which the title screen starts once the world screen closed. The Mod Framework enters the game
-  # with the world's mods right before the save loads, or at the title right before New Game, since
-  # under it the way back to the title would start the game again once entered.
+  # with the world's mods right before the save loads, or at the title right before New Game, so
+  # that only the world's mods load.
   #
   # @param world [World] The world.
   # @param scene [Scene_MpWorlds] The world screen.
@@ -929,10 +930,6 @@ module MGQ_MpWorld
     # What the notification box says when an invite comes in during a game.
     LATER_TEXT = "Discord invite taken: the title screen opens the world."
 
-    # What it says there once the way back to the title starts the game again, which carries the
-    # invite.
-    RESTART_TEXT = "Discord invite taken: go back to the title screen to open the world."
-
     # The topic that takes an invite, which the DLL keeps.
     RECEIVE_TOPIC = "worlds.invite"
 
@@ -951,22 +948,7 @@ module MGQ_MpWorld
       return true unless taken["taken"]
 
       @waiting = taken["world"]
-      carried = carry_through_restart(code)
-      MGQ_MpNotices.message(:world_invite, carried ? RESTART_TEXT : LATER_TEXT) if defined?(MGQ_MpNotices) && !SceneManager.scene.is_a?(Scene_Title)
-      true
-    end
-
-    # Has the restart that the way back to the title makes under the Mod Framework once the player
-    # entered the game carry an invite, which the title of the game that starts again takes anew,
-    # since the restart drops the invite this game and its DLL keep.
-    #
-    # @param code [String] The invite's join secret.
-    # @return [Boolean] Whether the restart carries it.
-    def self.carry_through_restart(code)
-      return false unless defined?(MGQ_Multiplayer::Stages) && MGQ_Multiplayer::Stages.restart_needed?
-
-      Mod_Framework::Mods.carry_after_restart(MGQ_Multiplayer::Stages::INVITE_ACTION, code.to_s)
-      MGQ_MpWorld.log("the restart on the way back to the title carries the invite into world #{MGQ_MpWorld.short(@waiting)}")
+      MGQ_MpNotices.message(:world_invite, LATER_TEXT) if defined?(MGQ_MpNotices) && !SceneManager.scene.is_a?(Scene_Title)
       true
     end
 
