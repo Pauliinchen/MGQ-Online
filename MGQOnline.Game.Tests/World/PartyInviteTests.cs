@@ -2,6 +2,7 @@
 //  PartyInviteTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-17: Checked that an invite ends once its named player joined
 //      Paulinchen  2026-11-06: Checked that a new invite after a decline tells a new invite
 //      Paulinchen  2026-11-01: Created
 //
@@ -16,7 +17,8 @@ namespace MGQOnline.Game.Tests.World;
 /// <summary>
 /// Covers the party invite of the player, Mia, standing for every player it reached: a second
 /// player still joins after the first, the invite stops once the party is full and runs out after
-/// its time, and a decline drops only the player who declined until a new invite.
+/// its time, a decline drops only the player who declined until a new invite, and an invite to
+/// one player ends once they joined.
 /// </summary>
 public sealed class PartyInviteTests
 {
@@ -119,6 +121,32 @@ public sealed class PartyInviteTests
 
         Assert.Equal(["lea00000", "ana00000"], host.Party.Targets);
         Assert.NotEqual(declined, host.InviteRound);
+    }
+
+    /// <summary>
+    /// Asserts that an invite naming only Ana stops once she joined, so its countdown goes, and that
+    /// inviting her again as a member is refused with a notice.
+    /// </summary>
+    [Fact]
+    public void Join_EndsTheInviteOfItsNamedPlayer()
+    {
+        var host = new Host();
+        host.Tell(2, "ana00000", "Ana", 20, 20);
+        host.Run();
+        host.Party.Invite("ana00000");
+        host.Run();
+
+        host.Tell(2, "ana00000", "Ana", 20, 20, host.Party.Id);
+        host.Run();
+
+        Assert.Equal(["Ana"], host.Party.Members.Select(peer => peer.Name));
+        Assert.False(host.Party.Inviting);
+        Assert.Equal(0, host.Party.InviteFramesLeft);
+
+        host.Party.Invite("ana00000");
+
+        Assert.False(host.Party.Inviting);
+        Assert.Equal(["Ana joined your party.", "Ana is already in your party."], host.Notices);
     }
 
     /// <summary>

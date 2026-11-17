@@ -2,6 +2,8 @@
 //  Party.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-17: Refused an invite to a member of the party
+//                            - Ended the invite for a named player once they joined
 //      Paulinchen  2026-11-08: Left the steps of standing near to Sessions
 //      Paulinchen  2026-11-06: Logged what made the player leave the party
 //                            - Told the number of the player's latest invite
@@ -298,11 +300,18 @@ public sealed class Party
 
     /// <summary>
     /// Invites the players nearby, and a player anywhere in the world when named, making a party of
-    /// one for them to join.
+    /// one for them to join; a member of the party is refused.
     /// </summary>
     /// <param name="targetId">The id of a player the invite reaches wherever they are.</param>
     public void Invite(string? targetId)
     {
+        if (Members.FirstOrDefault(peer => peer.Id == targetId) is { } member)
+        {
+            Log($"did not invite {member}: already in party {Id}");
+            room.Notice($"{member.Name} is already in your party.");
+            return;
+        }
+
         bool standing = Inviting;
         invite.Invite(targetId);
         Id ??= Start(room.OwnId) + room.RandomId(RandomLength);
@@ -430,7 +439,8 @@ public sealed class Party
     }
 
     /// <summary>
-    /// Notes that a player the invite reaches declined it: the invite stops naming them.
+    /// Notes that a player the invite reaches declined it: the invite stops naming them, and stops
+    /// once it reaches nobody else, forgetting a party nobody joined.
     /// </summary>
     /// <param name="peer">The player.</param>
     internal void DeclinedBy(Peer peer)
@@ -441,8 +451,15 @@ public sealed class Party
             return;
         }
 
-        invite.Drop(peer.Id);
-        Log($"{peer} declined the party invite; it stops naming them");
+        bool stopped = Unname(peer);
+        bool nobody = stopped && !Members.Any();
+        Log($"{peer} declined the party invite; it stops naming them"
+            + (stopped ? $", and stopped as it reaches nobody else{(nobody ? ", nobody joined: forgot party " + Id : string.Empty)}" : string.Empty));
+        if (nobody)
+        {
+            Forget();
+        }
+
         room.Notice($"{peer.Name} declined your party invite.");
     }
 
@@ -581,6 +598,30 @@ public sealed class Party
     }
 
     /// <summary>
+    /// Stops naming a player on the invite, and stops the invite once it names nobody and no other
+    /// player outside the party stands near.
+    /// </summary>
+    /// <param name="peer">The player.</param>
+    /// <returns>Whether the invite stopped.</returns>
+    private bool Unname(Peer peer)
+    {
+        string playerId = peer.Id;
+        if (!invite.Names(playerId))
+        {
+            return false;
+        }
+
+        invite.Drop(playerId);
+        if (invite.Targets.Count > 0 || room.Peers.Any(other => other != peer && !IsMember(other.State) && room.Near(other.State)))
+        {
+            return false;
+        }
+
+        invite.Stop();
+        return true;
+    }
+
+    /// <summary>
     /// Takes whom the leader admitted, as a member, and looks at every other player again.
     /// </summary>
     /// <param name="peer">The player, with what they just told.</param>
@@ -651,7 +692,8 @@ public sealed class Party
     }
 
     /// <summary>
-    /// Notices a player coming into or going out of the party, and stops inviting once it is full.
+    /// Notices a player coming into or going out of the party, takes a player who joined off the
+    /// invite, and stops inviting once the party is full or the invite reaches nobody else.
     /// </summary>
     /// <param name="peer">The player.</param>
     private void Update(Peer peer)
@@ -667,6 +709,11 @@ public sealed class Party
         {
             Log($"{peer} joined party {Id}");
             StopInvitingWhenFull();
+            if (Unname(peer))
+            {
+                Log($"stopped inviting: {peer} joined and the invite reaches nobody else");
+            }
+
             room.Notice($"{peer.Name} joined your party.");
             return;
         }
