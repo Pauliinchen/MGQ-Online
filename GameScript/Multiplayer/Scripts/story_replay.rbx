@@ -5,6 +5,7 @@
 #      Paulinchen  2026-11-14: Ended a silent replay once it moved its key items, and stopped one still running after a quarter of a second
 #                            - Answered a choice that comes again in a silent replay with its next answer, so a menu that asks until its last ends
 #                            - Read what the player holds in a silent replay's checks the record lacks
+#                            - Took no run while changes of the story wait that may be carried out now
 #      Paulinchen  2026-11-13: Looked at the bag at the next quiet moment once a run or replay gave or used up a found item
 #                            - Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
 #                            - Counted no moment quiet while the values of a watched scene lie over the player's story
@@ -448,10 +449,14 @@ module MGQ_MpStoryReplay
   end
 
   # Takes the run the DLL names due now, one a frame so a queue of runs never holds one frame, at a
-  # quiet moment, and asks now and then whether a waiting run is due again. Called after the map's
-  # update.
+  # quiet moment once no change of the story waits that may be carried out now
+  # (MGQ_MpStoryState.carrying?), and asks now and then whether a waiting run is due again. Called
+  # after the map's update.
+  #
+  # A run that is not kept puts the game back as it was at its start, so none plays on a half-carried
+  # look of the catch-up.
   def self.update
-    return unless quiet?
+    return unless quiet? && !(defined?(MGQ_MpStoryState) && MGQ_MpStoryState.carrying?)
 
     due if MGQ_Multiplayer::Bridge.frame_number - @due_at >= DUE_FRAMES
     take(ask_with_values(NEXT_TOPIC, "asking" => @asking ? true : false))

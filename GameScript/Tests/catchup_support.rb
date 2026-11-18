@@ -2,6 +2,8 @@
 #  catchup_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Carried out the roster's growth in each frame, as the map's update does
+#                            - Carried out the story's changes that wait first in each frame, as their script loads first
 #      Paulinchen  2026-11-06: Dropped the stand-in of the base form, which no screen builds
 #      Paulinchen  2026-11-05: Answered the DLL's catch-up topics with the fixed values each test sets instead of from the catch-up engine of engine.rb, and dropped the tables of rows
 #                            - Gave the items and skills an icon, which the Unlocks page reads
@@ -505,12 +507,14 @@ def hand_track(world, keys, state)
   $raid_story = { "world" => "w1", "rev" => world["rev"], "comps" => list.call(world["comps"]).map(&:to_i), "fetch" => "done", "companions" => world["companions"] }
 end
 
-# Runs frames as the game does: the map's update, then the scripts' writes and the bridge's batch
-# and drain at the frame's Graphics.update.
+# Runs frames as the game does: the map's update, the story's changes that wait first as their
+# script loads first, then the scripts' writes and the bridge's batch and drain at the frame's
+# Graphics.update.
 #
 # @param count [Integer] How many.
 def frames(count)
   count.times do
+    MGQ_MpStoryState.carry_on
     MGQ_MpWorldStory.tick
     MGQ_MpWorldCatchup.tick
     MGQ_MpStoryKeys.flush

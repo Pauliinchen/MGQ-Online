@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-14: Checked that the history's silent runs end on the game's question menus once they moved their item, or stop within their own time limit
+#                            - Checked that a run waits while changes of the story wait to be carried out
 #      Paulinchen  2026-11-13: Checked that a replay that gave a found item has the next quiet moment look at the bag at once
 #                            - Checked that the game's snapshot at a battle's start keeps none of the story's writes
 #                            - Checked that a replay handed back for a key item keeps that item alone, without experience, skills, companions or switches, and asks nothing, and that one for a used-up key item takes it alone
@@ -750,6 +751,20 @@ check("a choice the record lacks is asked with its labels and the label its canc
       [asked[0], asked[2], asked[4], $game_self_switches[[215, 23, "A"]], $game_party.item_number(511), $next_asks.last], ["Ana", ["Take", "Leave"], 0, false, 1, true])
 asked[3].call(1)
 check("the receiver's own answer plays on", [$game_self_switches[[215, 23, "A"]], $game_variables[300], $notices.size], [true, 0, 1])
+
+# A run waits while changes of the story a catch-up's look gave wait to be carried out, so none
+# plays on a half-carried look.
+decide(fake) { |_request| { "do" => "replay", "page" => 1 } }
+new_game
+$game_system = Object.new
+$game_system.instance_variable_set(MGQ_MpStoryState::WAITING_FIELD, [["teach", 16, 544]])
+MGQ_MpStoryReplay.receive(entry.merge("id" => "w1"))
+MGQ_MpStoryReplay.update
+held = $game_self_switches[[215, 23, "A"]]
+MGQ_MpStoryState.waiting.clear
+MGQ_MpStoryReplay.update
+check("a run waits while changes of the story wait, and plays once none waits", [held, $game_self_switches[[215, 23, "A"]]], [false, true])
+$game_system = nil
 
 # The bag lost the Silver Key a gift gave (36:30: a choice, then the key, a flower, gold, Luka's
 # experience and a skill, a companion, the player's own switch and the event's A): the DLL hands

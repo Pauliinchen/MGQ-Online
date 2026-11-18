@@ -2,7 +2,13 @@
 #  world_catchup.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Set the story's switches, variables and settings as the multiplayer's own writes, which no story sends on as the player's
 #      Paulinchen  2026-11-14: Gave an enchanted weapon or armor at the rarity its event gives it at
+#                            - Held the look while the roster's growth an earlier look gave is carried out
+#                            - Carried out every action a look answers, Luka's lessons too, a slice each quiet frame among the story's changes that wait, each kind logged in one line
+#                            - Followed a story laid over the player's and played the orbs' event only once the changes of the last look are carried out
+#                            - Carried out the changes of a look that wait outside every Raid World too, and those of another world at once before the open world's story is laid
+#                            - Looked at the player's story only once the changes the story laid over theirs gave are carried out
 #      Paulinchen  2026-11-13: Left a vehicle only the world's log gave where its replay parked it, off the map too
 #                            - Looked at the player's story only at the quiet moment the replay waits for too
 #                            - Looked again once a replay gave a run up, whose rewards and joins the look gives
@@ -96,7 +102,8 @@
 # A Raid World's catch-up, on the story of world_story.rbx. What the story owes a player is decided
 # in the DLL (CatchupEngine of MGQOnline.Game, topics catchup.*) over the catch-up's tables the relay
 # keeps beside the story mapping; this script hands it a snapshot of the player's story, party and
-# items, and carries out the actions it answers with the game's own grants.
+# items, and carries out the actions it answers with the game's own grants, a slice each quiet
+# frame (see apply).
 #
 # A player whose story is in an earlier part than the world's is behind (MGQ_MpWorldStory.mode
 # :behind): the relay puts them on a track of their own at the checkpoint of their part, the world
@@ -144,6 +151,22 @@ module MGQ_MpWorldCatchup
   # The actions that change nothing when they give nothing: the end of a tell of gifts, and a skill,
   # class or race the DLL names again for each look at the roster's growth, which the game holds.
   QUIET_ACTIONS = ["gifts", "teach", "class"]
+
+  # What the one log line of a kind of action a look gives says once its changes are carried out
+  # (see MGQ_MpStoryState.log_carried), %d for the count.
+  CARRIED_TEXTS = {
+    "give" => "gave or took %d item(s) and skill(s)", "learn" => "taught Luka %d skill(s)", "join" => "brought %d companion(s) into the roster",
+    "raise" => "raised %d companion(s)", "form" => "turned %d companion(s) into the persona a join brings", "leave" => "took %d companion(s) away with the story",
+    "dismiss" => "dismissed %d companion(s) of a side the player never took along", "change" => "followed %d actor change(s) of the story",
+    "set" => "set %d variable(s) of the story", "switch" => "set %d switch(es) of the story",
+  }
+
+  # The actions of a look that log themselves, which this script carries out too (see carry).
+  SELF_LOGGED = ["gifts", "log", "setting", "vehicles", "replay"]
+
+  # The field of $game_system that keeps the world whose look gave the changes that wait (see
+  # apply), saved beside them.
+  WAITING_WORLD_FIELD = :@mgq_mp_catchup_world
 
   # Frames between two reads of the DLL's state while an addition of shared companions runs, a
   # quarter of a second.
@@ -246,6 +269,7 @@ module MGQ_MpWorldCatchup
     @visiting = []
     @ledger_sent = false
     @quiet_look = nil
+    @gifts = []
     @checked = MGQ_Multiplayer::Bridge.frame_number
     @state_read = MGQ_Multiplayer::Bridge.frame_number
   end
@@ -324,17 +348,19 @@ module MGQ_MpWorldCatchup
 
   # Follows the catch-up for one frame: the relay's answer to shared companions and the orbs' event
   # that waits, then every CHECK_FRAMES at a quiet moment (MGQ_MpStoryReplay.quiet?) one look of the
-  # DLL at their story (see look). Called after the map's update. Nothing goes on while a lost raid
-  # boss battle's defeat runs, which takes items its undo gives back: a restock meanwhile would give
-  # them twice (see MGQ_MpWorldStory.holding?).
+  # DLL at their story (see look), once the changes an earlier look or the story laid over theirs
+  # gave are carried out (MGQ_MpStoryState.waiting?), so the DLL never decides on a half-carried
+  # look. Called after the map's update. Nothing goes on while a lost raid boss battle's defeat
+  # runs, which takes items its undo gives back: a restock meanwhile would give them twice (see
+  # MGQ_MpWorldStory.holding?).
   def self.tick
     return close unless active?
     return if MGQ_MpWorldStory.holding?
 
     note_world
     read_shared if @adding && MGQ_Multiplayer::Bridge.frame_number - @state_read >= STATE_FRAMES
-    play_orb_event if @orbs_due
-    return if MGQ_Multiplayer::Bridge.frame_number - @checked < CHECK_FRAMES || !MGQ_MpStoryReplay.quiet?
+    play_orb_event if @orbs_due && !MGQ_MpStoryState.waiting?
+    return if MGQ_Multiplayer::Bridge.frame_number - @checked < CHECK_FRAMES || !MGQ_MpStoryReplay.quiet? || MGQ_MpStoryState.waiting?
 
     @checked = MGQ_Multiplayer::Bridge.frame_number
     return if MGQ_MpWorldStory.mode.nil?
@@ -342,7 +368,7 @@ module MGQ_MpWorldCatchup
 
     carry_watched
     @audit_due = true if got_off_early?
-    look
+    look unless MGQ_MpStoryState.waiting?
     send_shared
   rescue => e
     log_once(:tick, "following the catch-up failed: #{e.class}: #{e.message}")
@@ -367,27 +393,26 @@ module MGQ_MpWorldCatchup
     @audit_due = false
     @vehicles_due = false if audit || vehicles
     @growth = answer["growth"]
-    gave = apply(answer)
+    apply(answer)
     ask_side(answer["ask_side"])
     note_roster(Array(answer["sharable"]))
     note_orbs(answer["orbs"])
-    keep_quiet(stamp, answer, gave)
+    keep_quiet(stamp, answer)
   end
 
-  # Keeps a look's question when its answer changed nothing in the game (see QUIET_ACTIONS) and
-  # came from a look at the roster's growth too, so the same question would bring the same answer
-  # again: the DLL decides by the question, its tables, the save's notes, the runs the replays gave
-  # up and the runs that wait in the save's log, which a look leaves out, alone, and every other
-  # call of the catch-up forgets the question kept (see call).
+  # Keeps a look's question when its answer changes nothing in the game (see QUIET_ACTIONS), as no
+  # change of it waits, and came from a look at the roster's growth too, so the same question would
+  # bring the same answer again: the DLL decides by the question, its tables, the save's notes, the
+  # runs the replays gave up and the runs that wait in the save's log, which a look leaves out, alone,
+  # and every other call of the catch-up forgets the question kept (see call).
   #
   # @param stamp [Array] The world, the mapping's revision, how many runs the replays gave up
   #   (MGQ_MpStoryReplay.given_up) and the question without the growth.
   # @param answer [Hash] The look's answer.
-  # @param gave [Boolean] Whether its actions gave anything.
-  def self.keep_quiet(stamp, answer, gave)
+  def self.keep_quiet(stamp, answer)
     growth = answer["growth"]
-    quiet = !gave && Array(answer["actions"]).all? { |action| QUIET_ACTIONS.include?(action[0]) } && !answer["ask_side"] && !answer["orbs"] &&
-            answer["ledger"].nil?
+    quiet = !MGQ_MpStoryState.waiting? && Array(answer["actions"]).all? { |action| QUIET_ACTIONS.include?(action[0]) } && !answer["ask_side"] &&
+            !answer["orbs"] && answer["ledger"].nil?
     @quiet_look = quiet && growth.is_a?(Hash) && growth["count"] == 0 ? stamp : nil
   end
 
@@ -534,17 +559,25 @@ module MGQ_MpWorldCatchup
 
   # Follows a story written into the player's: the DLL counts what their own game played before as
   # theirs and gives what the story carried them past, and the next look follows the vehicles.
-  # Called by world_story.rbx and coop_choices.rbx.
+  # While changes of an earlier look wait (MGQ_MpStoryState.waiting?), the story before is kept and
+  # followed once they are carried out (see carry_watched), so the DLL never decides on a
+  # half-carried look. Called by world_story.rbx and coop_choices.rbx.
   #
-  # @param before [Array] The player's story before: switches, variables and self switches.
+  # @param before [Array, nil] The player's story before: switches, variables and self switches;
+  #   nil for the one kept.
   def self.carried(before)
     return unless active? && keys
 
     # The story before a telling the player watched is older, and the telling's values count as laid
     # over too, see watched.
     before = @watched || values(before)
-    @watched = nil
     @vehicles_due = true
+    if MGQ_MpStoryState.waiting?
+      @watched = before
+      return log("following the story laid over the player's waits until the changes of the last look are carried out")
+    end
+
+    @watched = nil
     answer = call(CHECK_TOPIC, snapshot.merge("look" => "carried", "before" => before))
     apply(answer) if answer
   rescue => e
@@ -560,12 +593,13 @@ module MGQ_MpWorldCatchup
     @watched ||= values(yield) if active? && keys
   end
 
-  # Follows the story values a watched telling laid over the player's as a story laid over theirs,
-  # since only the teller's game ran the scene's commands.
+  # Follows the story kept from before (see watched and carried) as a story laid over the player's:
+  # the values a watched telling laid over theirs, since only the teller's game ran the scene's
+  # commands, or a story laid over theirs while changes of a look waited.
   def self.carry_watched
     return unless @watched
 
-    log("following the story values of a telling the player watched")
+    log("following the story laid over the player's while they watched a telling or the changes of a look waited")
     carried(nil)
   end
 
@@ -718,50 +752,93 @@ module MGQ_MpWorldCatchup
     run(answer["actions"]) if answer
   end
 
-  # Carries out what a look answered and keeps the companions on a visit it names.
+  # Puts what a look answered among the story's changes that wait (MGQ_MpStoryState.wait), carried
+  # out a slice each quiet frame in their order, and keeps the companions on a visit it names.
   #
   # @param answer [Hash] The answer.
-  # @return [Boolean] Whether its actions gave anything, see run.
   def self.apply(answer)
-    gave = run(answer["actions"])
+    waited = Array(answer["actions"]).map { |action| MGQ_MpStoryState.wait(action) }
+    $game_system.instance_variable_set(WAITING_WORLD_FIELD, MGQ_MpWorldStory.world_id) if waited.include?(true)
     @visiting = Array(answer["visiting"]) if answer.key?("visiting")
-    gave
   end
 
-  # Carries out the actions the DLL answered, in their order, each with the game's own grant.
+  # The world whose look gave the changes that wait, see apply.
+  #
+  # @return [String, nil] Its id, nil for none.
+  def self.waiting_world
+    $game_system && $game_system.instance_variable_get(WAITING_WORLD_FIELD)
+  end
+
+  # Carries out at once the changes another world's look gave that still wait, before the open
+  # world's story is laid over the player's, so none of them is written over it. Called by
+  # world_story.rbx.
+  def self.settle_other_world
+    from = waiting_world
+    return if from.nil? || from == MGQ_MpWorldStory.world_id
+
+    $game_system.instance_variable_set(WAITING_WORLD_FIELD, nil)
+    MGQ_MpStoryState.carry_all("they came from the look of another world (#{from[0, 12]}), whose story the open world's replaces")
+  end
+
+  # Carries out the actions the DLL answered at once, in their order, each with the game's own
+  # grant, each logged: the few log lines a note or a join's hold answers, which follow their call.
   #
   # @param actions [Array<Array>] The actions, see CatchupTopics in the DLL.
-  # @return [Boolean] Whether any gave something the gifts tell.
   def self.run(actions)
-    gifts = []
-    gave = false
     Array(actions).each do |action|
       begin
-        gift = act(action)
-        gifts << gift if gift.is_a?(String)
-        gave ||= gift.is_a?(String)
-        if action[0] == "gifts"
-          tell_gifts(gifts)
-          gifts = []
-        end
+        done = carry(action)
+        log("#{action[0]}: #{done}") if done
       rescue => e
-        gave = true
-        log_once([:act, action[0], e.class], "carrying out #{action[0]} failed: #{e.class}: #{e.message}")
+        log_once([:carry, action[0], e.class], "carrying out #{action[0]} failed: #{e.class}: #{e.message}")
       end
     end
-    gave
   end
 
-  # Carries out one action.
+  # Reports whether an action of a look changes anything now, see MGQ_MpStoryState.carries: a skill
+  # Luka lacks, a tell of gifts while changes wait before it, and every other.
   #
   # @param action [Array] The action: its name, then its fields.
-  # @return [String, nil] What it gave, as shown, for the next tell of gifts.
-  def self.act(action)
+  # @return [Boolean] Whether it does.
+  def self.due?(action)
     case action[0]
-    when "give" then return give_row(action[1], action[2], action[3], action[4], action[5], action[6])
-    when "learn" then return learn(action[1], action[2])
-    when "teach" then return teach(action[1], action[2])
-    when "class" then return give_class(action[1], action[2], action[3])
+    when "learn" then !MGQ_MpStoryState.knows?($game_actors[HERO], action[1])
+    when "gifts" then MGQ_MpStoryState.waiting?
+    else true
+    end
+  end
+
+  # Reports whether the actions of a look may be carried out now: in the world whose look gave them
+  # and outside every Raid World, but not over the story of another world (see settle_other_world),
+  # see MGQ_MpStoryState.carries.
+  #
+  # The ledger counts them as given already, so leaving the world must not leave them undone.
+  #
+  # @return [Boolean] Whether they may.
+  def self.ready?
+    from = waiting_world
+    !active? || from.nil? || from == MGQ_MpWorldStory.world_id
+  end
+
+  # Carries out one action of a look, see MGQ_MpStoryState.carries.
+  #
+  # @param action [Array] The action: its name, then its fields.
+  # @return [String, nil] What it did, for the log, with its ids; nil for nothing, and for an
+  #   action that logs itself (see CARRIED_TEXTS).
+  def self.carry(action)
+    done = carry_action(action)
+    CARRIED_TEXTS.key?(action[0]) ? done : nil
+  end
+
+  # Carries out one action of a look, see carry.
+  #
+  # @param action [Array] The action: its name, then its fields.
+  # @return [Object] What it did.
+  def self.carry_action(action)
+    case action[0]
+    when "give" then give_row(action[1], action[2], action[3], action[4], action[5], action[6])
+    when "learn" then give_row("skill", action[1], 1, action[2], true)
+    when "gifts" then tell_gifts
     when "log" then log(action[1].gsub(/\{actor:(\d+)\}/) { actor_label($1.to_i) })
     when "join" then bring_in(action[1], action[2], action[3])
     when "raise" then raise_level(action[1], action[2])
@@ -769,16 +846,15 @@ module MGQ_MpWorldCatchup
     when "leave" then take_away(action[1], action[2])
     when "dismiss" then dismiss(action[1])
     when "change" then change_actors(action[1], action[2], action[3])
-    when "set" then $game_variables[action[1]] = action[2]
-    when "switch" then $game_switches[action[1]] = action[2]
+    when "set" then set_value(:v, action[1], action[2])
+    when "switch" then set_value(:s, action[1], action[2])
     when "setting" then settle(action[1], action[2], action[3], action[4])
     when "vehicles" then place_vehicles(action[1])
     when "replay" then MGQ_MpStoryReplay.derive(action[1], action[2])
     end
-    nil
   end
 
-  # Gives or takes what a row names.
+  # Gives or takes what a row names, keeping what it gave for the next tell of gifts.
   #
   # @param kind [String] "skill", or "i", "w" or "a" for an item.
   # @param id [Integer] The skill or item.
@@ -786,49 +862,30 @@ module MGQ_MpWorldCatchup
   # @param key [String] The row, for the log.
   # @param gift [Boolean] Whether it counts among the gifts the next tell lists.
   # @param rarity [Integer, nil] The rarity its event makes a weapon or armor at, nil for none.
-  # @return [String, nil] What was given, as shown.
+  # @return [String, nil] What was given or taken, with the row; nil for nothing.
   def self.give_row(kind, id, amount, key, gift, rarity = nil)
     given = give(kind == "skill" ? :skill : kind, id, amount, key, rarity)
-    gift ? given : nil
+    return nil unless given
+
+    @gifts << given if gift && amount > 0
+    "#{amount < 0 ? 'took ' : ''}#{given} (#{key})"
   end
 
-  # Teaches Luka a skill of the story he lacks, leaving one he knows quietly.
+  # Sets a switch or variable of the story as the DLL answered, as the multiplayer's own write, which
+  # no story sends on as the player's.
   #
-  # @param id [Integer] The skill.
-  # @param key [String] The row, for the log.
-  # @return [String, nil] What was given, as shown.
-  def self.learn(id, key)
-    MGQ_MpStoryState.knows?($game_actors[HERO], id) ? nil : give(:skill, id, 1, key)
+  # @param kind [Symbol] :s for a switch, :v for a variable.
+  # @param id [Integer] Its id.
+  # @param value [Object] The value.
+  # @return [String] What was set, for the log.
+  def self.set_value(kind, id, value)
+    MGQ_MpStoryKeys.applying { kind == :s ? $game_switches[id] = value : $game_variables[id] = value }
+    "#{kind}#{id} = #{value.inspect}"
   end
 
-  # Teaches a companion a skill the story taught them, leaving one they know quietly.
-  #
-  # @param actor_id [Integer] The companion's persona.
-  # @param skill [Integer] The skill.
-  # @return [String, nil] What was taught, as shown.
-  def self.teach(actor_id, skill)
-    actor = $game_actors[actor_id]
-    return nil if actor.nil? || MGQ_MpStoryState.knows?(actor, skill)
-
-    MGQ_MpStoryState.teach(actor_id, skill)
-  end
-
-  # Gives a character a class or race at a level the story gave them, leaving one they hold at that
-  # level quietly.
-  #
-  # @param actor_id [Integer] The character.
-  # @param class_id [Integer] The class or race.
-  # @param level [Integer] The level.
-  # @return [String, nil] What was given, as shown.
-  def self.give_class(actor_id, class_id, level)
-    actor = $game_actors[actor_id]
-    return nil if actor.nil? || MGQ_MpStoryState.class_level(actor, class_id) >= level
-
-    MGQ_MpStoryState.give_class(actor_id, class_id, level)
-  end
-
-  # Moves a value of the player's own the story set to what the DLL found the latest step left,
-  # unless the map sets the encounters the other way now or the value tells a place elsewhere.
+  # Moves a value of the player's own the story set to what the DLL found the latest step left, as the
+  # multiplayer's own write, unless the map sets the encounters the other way now or the value tells
+  # a place elsewhere.
   #
   # @param kind [String] "encounters", "v" or "s".
   # @param id [Integer] The variable, 0 for the encounters.
@@ -841,7 +898,7 @@ module MGQ_MpWorldCatchup
     return log_once([:own_encounters, $game_map.map_id], "left the random encounters to map #{$game_map.map_id}, whose event sets them the other way now") if encounters && map_sets_encounters?(value)
     return log_once([:elsewhere, site, $game_map.map_id], "left #{label} at #{now.inspect}: #{site} sets it where the player does not stand") unless at_site?(kind, id, site)
 
-    encounters ? $game_system.encounter_disabled = !value : $game_variables[id] = value
+    MGQ_MpStoryKeys.applying { encounters ? $game_system.encounter_disabled = !value : $game_variables[id] = value }
     log("set #{label} from #{now.inspect} to #{value.inspect}, as #{site} of the story left it")
   end
 
@@ -957,7 +1014,7 @@ module MGQ_MpWorldCatchup
   # @param site [String] The event that changes them.
   # @param calls [Array<Array>] Each call's name, whole numbers and whether only a first playthrough
   #   runs it.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String] What it changed, for the log.
   def self.change_actors(actor_id, site, calls)
     interpreter = Game_Interpreter.new
     first = $game_variables[MGQ_MpStoryIds.playthrough].to_i == 0
@@ -971,8 +1028,7 @@ module MGQ_MpWorldCatchup
       shown = ids.size > LOGGED_NUMBERS ? ids.first(LOGGED_NUMBERS).join(", ") + ", ... (#{ids.size})" : ids.join(", ")
       "#{name}(#{shown})"
     end.compact
-    log(ran.empty? ? "#{actor_label(actor_id)} shows what #{site} changes already" : "#{actor_label(actor_id)} took what #{site} changes: #{ran.join(', ')}")
-    nil
+    ran.empty? ? "#{actor_label(actor_id)} shows what #{site} changes already" : "#{actor_label(actor_id)} took what #{site} changes: #{ran.join(', ')}"
   end
 
   # Reports whether a character shows what a call of an actor change does already, so it would
@@ -1011,10 +1067,10 @@ module MGQ_MpWorldCatchup
   # @param amount [Integer] How many, below 0 to take.
   # @param key [String] The row, for the log.
   # @param rarity [Integer, nil] The rarity its event makes a weapon or armor at, nil for none.
-  # @return [String, nil] What was given, as shown, nil for nothing.
+  # @return [String, nil] What was given or taken, as shown, nil for nothing.
   def self.give(kind, id, amount, key, rarity = nil)
     if kind == :skill
-      name = MGQ_MpStoryState.learn(id)
+      name = MGQ_MpStoryState.learn(id, false)
       return name.is_a?(String) ? name : nil
     end
 
@@ -1026,11 +1082,9 @@ module MGQ_MpWorldCatchup
 
     if amount < 0
       $game_party.lose_item(item, -amount)
-      log("took #{item.name} x#{-amount} (#{key})")
-      return nil
+      return "#{item.name} x#{-amount}"
     end
     at_rarity(item, rarity) { MGQ_MpCoopEvents.granting { $game_party.gain_item(item, amount) } }
-    log("gave #{item.name} x#{amount} (#{key})")
     amount > 1 ? "#{item.name} x#{amount}" : item.name
   end
 
@@ -1193,12 +1247,12 @@ module MGQ_MpWorldCatchup
   end
 
 
-  # Logs what the story gave the player at once.
+  # Logs what the story gave the player since the last tell, as shown (see give_row).
   #
   # No notice tells it, as one look can give more than a notice lists.
-  #
-  # @param gifts [Array<String>] What was given, as shown.
-  def self.tell_gifts(gifts)
+  def self.tell_gifts
+    gifts = @gifts
+    @gifts = []
     log("the story gave the player #{gifts.join(', ')}") unless gifts.empty?
   end
 
@@ -1242,7 +1296,8 @@ module MGQ_MpWorldCatchup
     return log("the player's story is on a route, whose side switches stay") if switches.empty?
 
     switches.each { |id, on| $game_switches[id] = on }
-    bring_in(answer["companion"], nil, "you took #{name} along") if answer["companion"]
+    joined = answer["companion"] && bring_in(answer["companion"], nil, "you took #{name} along")
+    log("#{joined} joined the player's roster") if joined
   rescue => e
     log("taking a side failed: #{e.class}: #{e.message}")
   end
@@ -1280,7 +1335,8 @@ module MGQ_MpWorldCatchup
   # @param persona [Integer] The persona that joins.
   # @param level [Integer, nil] The level they come at least at, nil for their own.
   # @param reason [String] Why, for the notice.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String, nil] Who joined, at which level and why, for the log; nil when they were in
+  #   the roster or the game lacks them.
   def self.bring_in(persona, level, reason)
     return nil unless $data_actors[persona]
     return nil if MGQ_MpStoryState.in_roster?(persona)
@@ -1296,23 +1352,22 @@ module MGQ_MpWorldCatchup
       @granting = false
     end
     raise_level(persona, level)
-    log("#{actor_label(persona)} joined the player's roster (#{reason})")
     notice([:joined, persona], "#{actor_name(persona)} joined you.")
-    nil
+    actor = $game_actors[persona]
+    "#{actor_label(persona)}#{actor ? " at level #{actor.base_level}" : ''} (#{reason})"
   end
 
   # Raises a companion to a level, as the story's level floors do; never lowers them.
   #
   # @param persona [Integer] The companion, in any persona.
   # @param level [Integer, nil] The level, nil for none.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String, nil] Who rose to which level, for the log; nil when they were at it.
   def self.raise_level(persona, level)
     actor = level && $game_actors[persona]
     return nil unless actor && actor.base_level < level
 
     actor.change_level(level, false, :base)
-    log("raised #{actor_label(persona)} to level #{actor.base_level}")
-    nil
+    "#{actor_label(persona)} to level #{actor.base_level}"
   end
 
   # Turns a companion of the roster into the persona a join of theirs brings, as the game's own
@@ -1320,35 +1375,32 @@ module MGQ_MpWorldCatchup
   #
   # @param persona [Integer] The persona the join brings.
   # @param site [String] The join's site, for the log.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String] Who took which persona, for the log.
   def self.take_form(persona, site)
     $game_party.persona_change(persona)
-    log("#{actor_label(persona)} took the persona the join at #{site} brings")
-    nil
+    "#{actor_label(persona)} (#{site})"
   end
 
   # Takes away a companion a story carried the player past the lasting removal of.
   #
   # @param actor [Integer] The companion's main persona.
   # @param sites [String] The removals' sites, for the log.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String] Who left and by which removals, for the log.
   def self.take_away(actor, sites)
     $game_party.remove_actor(actor)
-    log("#{actor_label(actor)} left the player's roster: the story carried them past #{sites}")
     notice([:left, actor], "#{actor_name(actor)} left with the story.")
-    nil
+    "#{actor_label(actor)} (#{sites})"
   end
 
   # Takes away a companion of the Alice and Ilias choice the player never had a right to, as the DLL
   # found: of the side they did not take along, or of a route they never played.
   #
   # @param actor [Integer] The companion's main persona.
-  # @return [nil] Nothing to tell among the gifts.
+  # @return [String] Who left, for the log.
   def self.dismiss(actor)
     $game_party.remove_actor(actor)
-    log("#{actor_label(actor)} left the player's roster: the player never took their side along nor played a route that gives them")
     notice([:left, actor], "#{actor_name(actor)} left you.")
-    nil
+    actor_label(actor)
   end
 
   # Reports whether a persona is one of a companion's other personas than the main one.
@@ -1549,6 +1601,8 @@ module MGQ_MpWorldCatchup
       false
     end
   end
+
+  MGQ_MpStoryState.carries(CARRIED_TEXTS.keys + SELF_LOGGED, self)
 end
 
 # Game hooks shared with other scripts, through core_hooks.rbx.

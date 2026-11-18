@@ -2,6 +2,10 @@
 #  story_state.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Carried out the skills, classes and races the story gives the roster a slice each quiet frame, kept in the save, logged in one line
+#                            - Kept every change of the story that waits, of any script, in one list carried out in its order, each kind logged in one line
+#                            - Let the catch-up teach Luka without a log line each, as it sums its lessons
+#                            - Carried out every change that waits at once on request, and told whether those that wait may be carried out now
 #      Paulinchen  2026-11-08: Left whether the side switches are shared to the DLL, through story_keys.rbx
 #                            - Read the warp ban from the story ids
 #      Paulinchen  2026-11-06: Read the story's data past a replay's stand-in, which the catch-up reads before a companion joins
@@ -113,6 +117,22 @@ module MGQ_MpStoryState
 
   # Frames between two tries of the repair while the DLL cannot decide it yet, a second.
   REPAIR_FRAMES = 60
+
+  # The field of $game_system that keeps the story's changes that wait to be carried out (see wait),
+  # so a save made meanwhile keeps them.
+  WAITING_FIELD = :@mgq_mp_waiting
+
+  # The most of a frame the changes that wait take, in seconds, past the one change that ends it.
+  #
+  # A companion's join or an actor change costs the game about ten milliseconds; a joiner moved onto
+  # a world's track was given 470 changes in one frame of 1.5 s.
+  SLICE_SECONDS = 0.008
+
+  # The steps of the roster's growth this script carries out itself, see teach and give_class.
+  GROWTH_KINDS = ["teach", "class"]
+
+  # What the one log line of a kind of the roster's growth says, see log_carried.
+  CARRIED_TEXTS = { "teach" => "taught companions %d skill(s)", "class" => "gave %d class(es) and race(s)" }
 
   # Frames between two looks whether the DLL holds newer rewards, five seconds.
   REWARDS_FRAMES = 300
@@ -742,33 +762,27 @@ module MGQ_MpStoryState
   # Teaches Luka a story skill he lacks.
   #
   # @param id [Integer] The skill.
+  # @param logged [Boolean] Whether a line logs it; the catch-up sums its lessons in one line.
   # @return [String, nil] Its name, nil when he knew it or the game lacks it.
-  def self.learn(id)
+  def self.learn(id, logged = true)
     skill = $data_skills[id]
     hero = $game_actors[HERO]
     return log("skipped #{skill_label(id)}: not in the game") if skill.nil?
-    return log("skipped #{skill_label(id)}: Luka knows it already") if knows?(hero, id)
+    return (logged ? log("skipped #{skill_label(id)}: Luka knows it already") : nil) if knows?(hero, id)
 
     hero.learn_skill(id)
-    log("Luka learned #{skill_label(id)}")
+    log("Luka learned #{skill_label(id)}") if logged
     skill.name
   end
 
-  # Teaches a companion a skill the story or one of its quests teaches them, which they lack.
+  # Has a companion learn a skill the story or one of its quests teaches them, which they lack, as
+  # one of the story's changes that wait (see wait).
   #
   # @param actor_id [Integer] The companion's persona.
   # @param id [Integer] The skill.
-  # @return [String, nil] The companion's and the skill's name, nil when they knew it or the game
-  #   lacks either.
+  # @return [Boolean] Whether it waits now: false when they knew it or the game lacks either.
   def self.teach(actor_id, id)
-    skill = $data_skills[id]
-    actor = $game_actors[actor_id]
-    return log("skipped #{skill_label(id)} for #{actor_label(actor_id)}: not in the game") if skill.nil? || actor.nil?
-    return log("skipped #{skill_label(id)}: #{actor_label(actor_id)} knows it already") if knows?(actor, id)
-
-    actor.learn_skill(id)
-    log("#{actor_label(actor_id)} learned #{skill_label(id)}")
-    "#{actor.name}'s #{skill.name}"
+    wait(["teach", actor_id, id])
   end
 
   # Reads the level a character has of a class or a race.
@@ -781,21 +795,203 @@ module MGQ_MpStoryState
     list ? list[id].to_i : 0
   end
 
-  # Gives a character a class or a race at a level as the story's event does, keeping the class and
-  # race they play now.
+  # Has a character get a class or a race at a level as the story's event does, keeping the class
+  # and race they play now, as one of the story's changes that wait (see wait).
   #
   # @param actor_id [Integer] The character.
   # @param id [Integer] The class or race.
   # @param level [Integer] The level, never lowered.
-  # @return [String, nil] The character's and the class's name, nil when the game lacks either.
+  # @return [Boolean] Whether it waits now: false when they hold it at that level or the game lacks
+  #   either.
   def self.give_class(actor_id, id, level)
-    actor = $game_actors[actor_id]
-    klass = $data_classes[id]
-    return log("skipped class #{id} for #{actor_label(actor_id)}: not in the game") if actor.nil? || klass.nil?
+    wait(["class", actor_id, id, level])
+  end
+
+  # Names the script that carries out the story's changes of some kinds, see wait.
+  #
+  # @param kinds [Array<String>] The kinds, the first field of each change.
+  # @param carrier [Module] The script: due?(change), ready?, carry(change) (what it did, for the
+  #   log, nil for nothing), log, log_once and CARRIED_TEXTS (the log line of each kind it sums, %d
+  #   for the count).
+  def self.carries(kinds, carrier)
+    kinds.each { |kind| @carriers[kind] = carrier }
+  end
+
+  # Puts a change of the story at the end of the changes that wait, which carry_on carries out a
+  # slice of at each quiet frame, in their order, so no frame holds them all. The save keeps what
+  # waits, so a save made meanwhile carries out the rest once loaded.
+  #
+  # @param change [Array] The change: its kind, then its fields, such as ["teach", the character,
+  #   the skill].
+  # @return [Boolean] Whether it waits now: false when it would change nothing or no script carries
+  #   out its kind.
+  def self.wait(change)
+    carrier = @carriers[change[0]]
+    return false unless $game_system && carrier && carrier.due?(change)
+
+    waiting << change
+    true
+  end
+
+  # Reports whether changes of the story wait to be carried out.
+  #
+  # @return [Boolean] Whether they do.
+  def self.waiting?
+    list = $game_system && $game_system.instance_variable_get(WAITING_FIELD)
+    list && !list.empty? ? true : false
+  end
+
+  # The story's changes that wait, in the save, see wait.
+  #
+  # @return [Array<Array>] Each change, in the order it came.
+  def self.waiting
+    $game_system.instance_variable_get(WAITING_FIELD) || $game_system.instance_variable_set(WAITING_FIELD, [])
+  end
+
+  # Reports whether changes of the story wait that may be carried out now: the first one's script
+  # is ready (see carries).
+  #
+  # @return [Boolean] Whether they do.
+  def self.carrying?
+    return false unless waiting?
+
+    first = @carriers[waiting[0][0]]
+    first.nil? || first.ready? ? true : false
+  end
+
+  # Carries out the story's changes that wait for at most SLICE_SECONDS of a frame, at a quiet moment
+  # (MGQ_MpStoryReplay.quiet?), and logs each kind in one line once none waits. A change whose script
+  # is not ready holds back the rest. Called after the map's update.
+  #
+  # A replay's run that is not kept puts the game back as it was at its start, so no change runs
+  # while one does, and no replay starts while changes may be carried out
+  # (MGQ_MpStoryReplay.update).
+  def self.carry_on
+    return unless carrying? && defined?(MGQ_MpStoryReplay) && MGQ_MpStoryReplay.quiet?
+
+    list = waiting
+    start_carrying("carrying out #{list.size} change(s) of the story that wait, a slice each quiet frame")
+    began = Time.now
+    until list.empty?
+      carrier = @carriers[list[0][0]]
+      break if carrier && !carrier.ready?
+
+      carry_one(list.shift, carrier)
+      break if Time.now - began >= SLICE_SECONDS
+    end
+    log_carried if list.empty?
+  rescue => e
+    @carried = nil
+    log_once([:carry_on, e.class], "carrying out the story's changes that wait failed: #{e.class}: #{e.message}")
+  end
+
+  # Carries out every change of the story that waits at once, in their order, whether their scripts
+  # are ready or not, and logs each kind in one line.
+  #
+  # @param why [String] Why they cannot wait, for the log.
+  def self.carry_all(why)
+    return unless waiting?
+
+    list = waiting
+    log("carrying out #{list.size} change(s) of the story that wait at once: #{why}")
+    start_carrying(nil)
+    until list.empty?
+      change = list.shift
+      carry_one(change, @carriers[change[0]])
+    end
+    log_carried
+  rescue => e
+    @carried = nil
+    log_once([:carry_all, e.class], "carrying out the story's changes that wait at once failed: #{e.class}: #{e.message}")
+  end
+
+  # Counts one more frame of carrying out the changes that wait, starting the count for the log
+  # (see log_carried) when none runs.
+  #
+  # @param line [String, nil] What to log as the count starts, nil for nothing.
+  def self.start_carrying(line)
+    unless @carried
+      @carried = { :frames => 0, :kinds => {} }
+      log(line) if line
+    end
+    @carried[:frames] += 1
+  end
+
+  # Carries out one change that waited and counts it for the log; one that fails is logged once and
+  # the rest go on.
+  #
+  # @param change [Array] The change, see wait.
+  # @param carrier [Module, nil] The script that carries it out, nil for none.
+  def self.carry_one(change, carrier)
+    return log_once([:no_carrier, change[0]], "dropped a change of the story of kind #{change[0]}: no script carries it out") unless carrier
+
+    done = carrier.carry(change)
+    tally = (@carried[:kinds][change[0]] ||= [carrier, [], 0])
+    done ? tally[1] << done : tally[2] += 1
+  rescue => e
+    carrier.log_once([:carry, change[0], e.class], "carrying out #{change[0]} failed: #{e.class}: #{e.message}")
+  end
+
+  # Logs the changes carried out once none waits, one line for each kind its script sums
+  # (CARRIED_TEXTS): the frames they took and each change with its ids.
+  def self.log_carried
+    carried = @carried
+    @carried = nil
+    carried[:kinds].each do |kind, (carrier, done, held)|
+      text = carrier::CARRIED_TEXTS[kind]
+      next unless text
+
+      carrier.log("#{format(text, done.size)} over #{carried[:frames]} frame(s)#{done.empty? ? '' : ": #{done.join(', ')}"}" \
+                  "#{held > 0 ? "; #{held} held already or missing from the game" : ''}")
+    end
+  end
+
+  # Reports whether a step of the roster's growth would change anything, see carries.
+  #
+  # @param step [Array] ["teach", the character, the skill] or ["class", the character, the class
+  #   or race, the level].
+  # @return [Boolean] Whether it would: false when the character has it or the game lacks either.
+  def self.due?(step)
+    grown(step) == :due
+  end
+
+  # Reports whether the roster's growth may be carried out now, see carries.
+  #
+  # @return [Boolean] Always.
+  def self.ready?
+    true
+  end
+
+  # Carries out one step of the roster's growth, see carries.
+  #
+  # @param step [Array] The step, see due?.
+  # @return [String, nil] What it gave, for the log; nil when the character had it or the game
+  #   lacks it.
+  def self.carry(step)
+    return nil unless grown(step) == :due
+
+    actor_id, id, level = step[1], step[2], step[3]
+    if step[0] == "teach"
+      $game_actors[actor_id].learn_skill(id)
+      return "#{actor_label(actor_id)}: #{skill_label(id)}"
+    end
 
     Game_Interpreter.new.set_class_level(actor_id, id, level, false, false)
-    log("#{actor_label(actor_id)} got #{MGQ_MpLog.named($data_classes, id)} at level #{level}")
-    "#{actor.name}'s #{klass.name}"
+    "#{actor_label(actor_id)}: #{MGQ_MpLog.named($data_classes, id)} at level #{level}"
+  end
+
+  # Tells whether a step of the roster's growth is due.
+  #
+  # @param step [Array] The step, see due?.
+  # @return [Symbol] :due, :held when the character has it, :missing when the game lacks the
+  #   character or what the step gives.
+  def self.grown(step)
+    actor = $game_actors[step[1]]
+    teach = step[0] == "teach"
+    return :missing if actor.nil? || (teach ? $data_skills : $data_classes)[step[2]].nil?
+
+    held = teach ? knows?(actor, step[2]) : class_level(actor, step[2]) >= step[3]
+    held ? :held : :due
   end
 
   # Brings a story companion the player lacks into the roster, waiting at the castle.
@@ -951,13 +1147,18 @@ module MGQ_MpStoryState
   rescue
     "unknown progress"
   end
+
+  # The scripts that carry out the story's changes that wait, by kind, see carries.
+  @carriers ||= {}
+  carries(GROWTH_KINDS, self)
 end
 
 # Game hooks of this script alone, through core_hooks.rbx.
 
 begin
   # A save's first load in this build repairs it once the player is on the map; a new game needs
-  # none. A save loaded in a world holds no warp ban there, while a new game starts without one.
+  # none. A save loaded in a world holds no warp ban there, while a new game starts without one. The
+  # story's changes that wait go on after each update of the map.
   if defined?(DataManager)
     MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "story_state") do |_contents|
       MGQ_MpStoryState.repair_check(false)
@@ -965,7 +1166,10 @@ begin
     end
     MGQ_MpHooks.after(DataManager.singleton_class, :setup_new_game, "story_state") { MGQ_MpStoryState.repair_check(true) }
   end
-  MGQ_MpHooks.after(Game_Map, :update, "story_state") { |*_args| MGQ_MpStoryState.repair }
+  MGQ_MpHooks.after(Game_Map, :update, "story_state") do |*_args|
+    MGQ_MpStoryState.repair
+    MGQ_MpStoryState.carry_on
+  end
   MGQ_MpHooks.after(Game_Player, :perform_transfer, "story_state") { |*_args| MGQ_MpStoryState.note_live_pick } if defined?(Game_Player)
 rescue => e
   MGQ_MpStoryState.log("repair hooks FAILED: #{e.class}: #{e.message}")

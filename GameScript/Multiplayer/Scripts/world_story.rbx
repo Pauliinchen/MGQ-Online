@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Laid the relay's story and sent the player's writes without a frozen fight's holds
+#      Paulinchen  2026-11-14: Had the catch-up carry out the changes another world's look left waiting before the open world's story is laid
 #      Paulinchen  2026-11-13: Kept the values a watched teller's scene lays over the player's as a view, put back once the telling ended unless the world took them
 #                            - Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
 #                            - Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
@@ -577,6 +578,7 @@ module MGQ_MpWorldStory
   # @param take [Hash] The take, see StoryTopics.TakeOf in the DLL.
   def self.apply(take)
     state = take["state"]
+    MGQ_MpWorldCatchup.settle_other_world if defined?(MGQ_MpWorldCatchup)
     laid = MGQ_Multiplayer::Bridge.call(LAY_TOPIC, lay_request(take))
     return log("wrote nothing of the relay's story at revision #{take['rev']}: the DLL did not lay it") unless laid.is_a?(Hash)
 

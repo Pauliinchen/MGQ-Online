@@ -2,7 +2,11 @@
 #  world_catchup_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that the story's values the catch-up sets are the multiplayer's own writes
 #      Paulinchen  2026-11-14: Checked that the catch-up gives an enchanted armor at the rarity its event gives it at
+#                            - Checked that the roster's growth goes over several frames, each within its slice, and is logged in one line
+#                            - Checked that every kind of action a look gives goes over several frames in its order, a story laid over the player's meanwhile followed after, each kind logged in one line
+#                            - Checked that a look's changes left waiting are carried out before another world's story is laid, and outside every Raid World
 #      Paulinchen  2026-11-13: Checked that a quiet look asks the DLL again once a replay gave a run up
 #                            - Dropped the replay's waiting runs from its stand-in
 #                            - Stood in for the replay's quiet moment by the map's quiet
@@ -196,8 +200,13 @@ check("a level up has the next look look at everything, as a look from a world's
 check("the items given and taken, the skills Luka learns, and a companion's skill and class",
       [$game_party.items[600], $game_party.items[501], $game_party.items[502], MGQ_MpStoryState.knows?($game_actors[1], 937), MGQ_MpStoryState.knows?($game_actors[1], 930),
        MGQ_MpStoryState.knows?($game_actors[16], 544), $game_actors[16].level_list[301]], [5, 1, 0, true, true, true, 10])
-check("what the game gave is logged at each tell of the gifts, never an item the game lacks, one taken nor one the DLL counts no gift",
-      $logs.grep(/the story gave the player/), ["catch-up: the story gave the player Herb x3, Demon Decapitation, Angel Dance, Granberia's Defense +10%, Granberia's Fighter"])
+check("what the game gave is logged at each tell of the gifts, never an item the game lacks, one taken nor one the DLL counts no gift, and each kind of change in one line",
+      [$logs.grep(/the story gave the player/), $logs.grep(/over 1 frame\(s\)/).first(3)],
+      [["catch-up: the story gave the player Herb x3, Demon Decapitation, Angel Dance"],
+       ["catch-up: gave or took 4 item(s) and skill(s) over 1 frame(s): Herb x3 (g:map:36:17:1:i600), took Pass x1 (k:map:7:25:1:502:-1), " \
+        "Demon Decapitation (g:map:406:7:2:skill937), Purple Orb (k:owed:501); 1 held already or missing from the game",
+        "catch-up: taught Luka 1 skill(s) over 1 frame(s): Angel Dance (g:map:1697:7:2:skill930)",
+        "co-op story: taught companions 1 skill(s) over 1 frame(s): companion 16 Granberia: skill 544 Defense +10%"]])
 check("an action that fails is logged once and the others still run", [$logs.grep(/carrying out change failed/).size, roster.include?(77)], [1, true])
 check("companions join and are raised to the join's level, leave or are dismissed, each told",
       [roster, $game_actors[77].base_level, $game_actors[80].base_level, $game_actors[16].base_level, $messages],
@@ -226,6 +235,52 @@ check("a look whose question a quiet look after the roster's growth answered, te
       [held, after_give_up, answers.asked("catchup.check").size - seen], [0, 1, 2])
 $game_variables[1032] = 5
 
+# A joiner far behind moved onto the world's track was given 470 changes by one look, in one frame
+# of 1.5 s: gifts, Luka's lessons, joins, actor changes. They go a slice of at most SLICE_SECONDS a
+# frame in their order, the save keeps what waits, no look nor story laid over the player's (an
+# outcome confirmed meanwhile) is followed before their end, and one line logs each kind.
+(401..440).each { |id| $data_classes[id] = ClassData.new(id, "Class #{id}") }
+(2001..2020).each { |id| $data_skills[id] = RPG::Skill.new(id, "Lesson #{id}") }
+quick = Game_Interpreter.instance_method(:set_class_level)
+Game_Interpreter.send(:define_method, :set_class_level) do |*args|
+  sleep(0.004)
+  quick.bind(self).call(*args)
+end
+herbs = $game_party.items[600]
+quiet = { "actions" => [], "growth" => { "count" => 0, "roster" => [1, 16, 77, 80] } }
+answers.queue("catchup.check", quiet.merge("actions" => (1..20).map { |n| ["give", "i", 600, 1, "g:row#{n}", true] } + (2001..2020).map { |id| ["learn", id, "g:skill#{id}"] } +
+                                           [["gifts"], ["join", 525, 30, "level 30 reached"]] + (401..440).map { |id| ["class", 16, id, 5] } + [["set", 1020, 3], ["gifts"]]))
+answers.set("catchup.check", quiet)
+$logs.clear
+$game_variables[1032] = 7
+seen = answers.asked("catchup.check").size
+40.times { frames(1) if answers.asked("catchup.check").size == seen }
+waits = MGQ_MpStoryState.waiting.size
+saved = Marshal.load(Marshal.dump($game_system)).instance_variable_get(MGQ_MpStoryState::WAITING_FIELD).size
+before = MGQ_MpStoryState.deep_copy(catchup.story_now)
+$game_variables[1032] = 8
+catchup.carried(before)
+slices = []
+until slices.size > 100 || !MGQ_MpStoryState.waiting?
+  looked = answers.asked("catchup.check").size - seen
+  began = Time.now
+  frames(1)
+  slices << Time.now - began
+end
+frames(40)
+Game_Interpreter.send(:define_method, :set_class_level, quick)
+carried = answers.asked("catchup.check")[seen..-1].select { |request| request["look"] == "carried" }
+check("the look's 84 changes go over several frames, none much over its slice, while the save keeps what waits and the DLL is asked nothing",
+      [waits, saved, slices.size > 1, slices.max < MGQ_MpStoryState::SLICE_SECONDS + 0.03, looked], [84, 84, true, true, 1])
+check("and the story laid over the player's meanwhile is followed once they are carried out, from the story before it",
+      [carried.size, carried.first && carried.first["before"]["v"].assoc(1032)], [1, [1032, 7]])
+check("the player ends with each of them once, in their order",
+      [$game_party.items[600] - herbs, (2001..2020).all? { |id| MGQ_MpStoryState.knows?($game_actors[1], id) }, roster.include?(525), $game_actors[525].base_level,
+       (401..440).all? { |id| $game_actors[16].level_list[id] == 5 }, $game_variables[1020]], [20, true, true, 30, true, 3])
+check("logged in one line a kind, the gifts told once",
+      [$logs.grep(/over \d+ frame\(s\)/).map { |line| line[/^[^:]+: \D+\d+/] }, $logs.grep(/the story gave the player/).size, $logs.grep(/catch-up: gave Herb|Luka learned|joined the player's roster|got /)],
+      [["catch-up: gave or took 20", "catch-up: taught Luka 20", "catch-up: brought 1", "co-op story: gave 40", "catch-up: set 1"], 1, []])
+$game_variables[1032] = 5
 # The relay moves the player on by their level: the notice, the gate noted, and the world's story
 # written into theirs, which the DLL looks at as a story laid over the player's.
 $game_actors[1].level = 25
@@ -321,6 +376,8 @@ $game_player.vehicle = nil
 new_game({ 1001 => 9, 1002 => 1 }, [], 40)
 $game_system.encounter_disabled = true
 answers.set("catchup.check", "actions" => [["setting", "encounters", 0, true, ["map", 6, 30, 2]], ["setting", "v", 1002, 2, ["map", 6, 30, 2]], ["setting", "v", 1009, 4, ["map", 6, 30, 2]]])
+$player_writes = []
+MGQ_MpHooks.before(Game_Variables, :[]=, "world_catchup_test") { |id, _value| $player_writes << id unless MGQ_MpStoryKeys.applying? }
 frames(1)
 relay({ "rev" => 25, "wrev" => 25, "p" => 9, "part" => "1" }, packed({ 1001 => 9 }))
 frames(40)
@@ -330,6 +387,7 @@ $game_map.map_id = 6
 catchup.level_up
 frames(40)
 check("but sets the return point on that map", $game_variables[1002], 2)
+check("the story's values are the multiplayer's own writes, which no story sends on as the player's", $player_writes.select { |id| [1002, 1009].include?(id) }, [])
 # Stands in for an event page.
 encounter_page = Struct.new(:list)
 # Stands in for a map event whose page that applies now is the one it holds.
@@ -557,6 +615,35 @@ answers.queue("catchup.check", "actions" => [["give", "a", 9, 1, "g:ce:148:a9", 
 catchup.level_up
 frames(40)
 check("an enchanted armor is given at the rarity its event gives it at, and the variable is put back", [made, $game_variables[150]], [[[9, 1, 18000]], 0])
+
+# A look's changes still wait as the player enters another Raid World, or leaves every one: the
+# ledger counts them as given, so they are carried out, never over another world's story and never
+# held back outside a world, where they would stop the replays of a Classic party.
+new_game({ 1001 => 7 }, [], 30)
+frames(1)
+checkpoint("1", packed({ 1001 => 18 }))
+frames(70)
+herbs = $game_party.items[600]
+answers.queue("catchup.check", "actions" => [["give", "i", 600, 2, "g:w1", true], ["set", 1001, 26], ["gifts"]])
+catchup.level_up
+40.times { frames(1) unless MGQ_MpStoryState.waiting? }
+from_w1 = MGQ_MpStoryState.waiting.size
+MGQ_MpWorld.world = MGQ_MpWorld::World.new("w2")
+checkpoint("1", packed({ 1001 => 18 }))
+# The game is never quiet before the open world's track came, so its story is laid first.
+story.tick
+frames(5)
+check("changes another world's look left waiting are carried out at once before the open world's story is laid, never over it",
+      [from_w1, MGQ_MpStoryState.waiting?, $game_party.items[600] - herbs, $game_variables[1001], $logs.grep(/that wait at once/).size], [3, false, 2, 18, 1])
+answers.queue("catchup.check", "actions" => [["give", "i", 600, 1, "g:w2", true], ["set", 1020, 3], ["gifts"]])
+catchup.level_up
+40.times { frames(1) unless MGQ_MpStoryState.waiting? }
+from_w2 = MGQ_MpStoryState.waiting.size
+$raid = false
+frames(5)
+check("and changes left waiting as the player leaves every Raid World are carried out outside it",
+      [from_w2, MGQ_MpStoryState.waiting?, $game_party.items[600] - herbs, $game_variables[1020]], [3, false, 3, 3])
+MGQ_MpWorld.world = MGQ_MpWorld::World.new("w1")
 
 # Classic worlds have no catch-up.
 $raid = false
