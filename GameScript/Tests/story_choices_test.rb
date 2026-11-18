@@ -2,6 +2,7 @@
 #  story_choices_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Stood in for the story's one writer past the game's setters
 #      Paulinchen  2026-11-11: Checked the Great Decision's outcome a member plays on another route than the leader's
 #      Paulinchen  2026-11-08: Checked that the help line shows the hint of the choice under the cursor
 #      Paulinchen  2026-11-06: Read the screen of choices from its component of the UI layer
@@ -23,7 +24,14 @@ require_relative "support"
 require_relative "story_screens_support"
 
 # The story the rules read: the switches and variables as arrays, no companion in the roster.
-module MGQ_MpStoryState; def self.data_of(data); data; end; def self.roster_ids; []; end; end
+module MGQ_MpStoryState
+  # Answers the switches or variables themselves.
+  def self.data_of(data); data; end
+  # Answers that no companion is in the roster.
+  def self.roster_ids; []; end
+  # Writes switches and variables into the arrays.
+  def self.write_raw(writes); writes.each { |kind, key, value| [$game_switches, $game_variables][kind][key] = value }; end
+end
 $game_switches = []
 $game_variables = []
 # Whether the world is a Raid World, from $raid, and the party's leader, from $leader.

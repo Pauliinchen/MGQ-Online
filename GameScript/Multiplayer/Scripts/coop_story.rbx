@@ -2,6 +2,7 @@
 #  coop_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Wrote the leader's kept values and the route's side switches through the story's one writer past the game's setters
 #      Paulinchen  2026-11-13: Numbered the leader's changes of the story, and asked for the whole story again after a missed change or a reconnect
 #      Paulinchen  2026-11-05: Kept the story's writes by [kind, key] with their values, and handed the DLL a member's writes and runs as they are
 #                            - Sent and read the story's fields as values, the DLL writing what of the story changed
@@ -643,13 +644,15 @@ module MGQ_MpCoopStory
     answer = { "takes" => [], "keeps" => [] } unless answer.is_a?(Hash)
     taken = []
     refused = []
+    own = []
     writes.each_with_index do |(kind, key, held, value), index|
       kept = answer["takes"][index] ? value : held
-      write_own(kind, key, kept) unless kept == held
+      own << [kind, key, kept] unless kept == held
       (kept == value ? taken : refused) << [kind, key].inspect
       plain = MGQ_MpStoryKeys.plain_of(kind, kept)
       (@writes ||= {})[[kind, key]] = plain unless plain.nil?
     end
+    MGQ_MpStoryState.write_raw(own)
     log("took #{MGQ_MpOverworldSync.who(peer)}'s requests: #{taken.join(', ')[0, 200]}#{refused.empty? ? '' : "; refused, kept as the story holds them: #{refused.join(', ')[0, 200]}"}")
     entries.each_with_index { |entry, index| keep_run(peer, entry, answer["keeps"][index]) }
   end
@@ -668,17 +671,6 @@ module MGQ_MpCoopStory
     entry["stream"] = MGQ_MpStoryKeys.story_stream(:me)
     entry["opener"] = peer.state["name"].to_s
     MGQ_MpCoopEvents.hand_kept(entry)
-  end
-
-  # Writes a value of the player's story as the multiplayer's own, past the game's own handling.
-  #
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @param value [Object] The value.
-  def self.write_own(kind, key, value)
-    data = MGQ_MpStoryState.data_of(kind == 0 ? $game_switches : kind == 1 ? $game_variables : $game_self_switches)
-    data[key] = value
-    $game_map.need_refresh = true if $game_map
   end
 
   # Writes the story's writes as the members read them (DELTA_TOPIC), see
@@ -978,9 +970,7 @@ module MGQ_MpCoopStory
     switches = answer ? Array(answer["switches"]) : []
     return if switches.empty?
 
-    data = MGQ_MpStoryState.data_of($game_switches)
-    switches.each { |id, on| data[id] = on }
-    $game_map.need_refresh = true if $game_map
+    MGQ_MpStoryState.write_raw(switches.map { |id, on| [0, id, on] })
     log("past the Great Decision, the player plays the side of the leader's route: #{side_name(side)}")
   end
 

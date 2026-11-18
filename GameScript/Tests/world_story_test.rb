@@ -2,7 +2,8 @@
 #  world_story_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
+#      Paulinchen  2026-11-18: Checked that a lay turning the second accessory slot on gives every character the slot
+#                            - Dropped the stand-in of the frozen fights' held values, which no script reads
 #                            - Expected the notice of a route the world took first to name the outcome as the choice's screen does
 #                            - Checked that the route's own half leaves out what only shows something
 #                            - Checked that story waits while the world's route waits to be confirmed
@@ -329,6 +330,12 @@ class Game_Actor
 
   # Answers the highest level the game lets the actor reach.
   def max_level(_kind); @cap; end
+
+  # The equipment slots, 5 until the second accessory slot was given.
+  def equips; @equips ||= Array.new(5); end
+
+  # Fits the slots to the second accessory slot's switch, as the game's change_slot does.
+  def change_slot; @equips = Array.new($game_switches[445] ? 6 : 5); end
 end
 # Stands in for a map event, whose pages' lists name the page a write came from.
 class Game_Event; def initialize(lists); @lists = lists; end; def mgq_mp_pages; @lists.map { |list| Struct.new(:list).new(list) }; end; def start; end; end
@@ -474,6 +481,16 @@ $takes << track_take([[1, 1001, 20]], { "track" => "own" }, 4)
 tell_status(fake, "pending" => true)
 frames(2)
 check("a take the DLL does not lay writes nothing and moves the player to no other track", [$game_variables[1001], story.mode], [11, :world])
+
+# A lay that turns the second accessory slot on gives every character the slot, as the game's
+# setter of its switch does; the equip screen read a sixth slot past the end before (#93).
+$game_switches[445] = false
+$game_actors << Game_Actor.new(12)
+$takes << keys_take([[0, 445, true]], 5)
+tell_status(fake, "pending" => true)
+frames(2)
+check("a lay that turns the second accessory slot on leaves every character with 6 slots",
+      [$game_switches[445], $game_actors.compact.map { |actor| actor.equips.size }], [true, [6, 6]])
 
 # The teller the player watches: the relay hears of them, and the player's story events wait until
 # the track's revision the telling ended at was written into their story.

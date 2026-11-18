@@ -2,7 +2,8 @@
 #  raid_freeze_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Checked that a lost fight whose record waits tells that it waits to be fought again
+#      Paulinchen  2026-11-18: Stood in for the story's one writer and its affection check
+#                            - Checked that a lost fight whose record waits tells that it waits to be fought again
 #      Paulinchen  2026-11-13: Checked that the world's entry of a lost fight holds no story value
 #      Paulinchen  2026-11-11: Gave the sites their battle numbers and covered a fight whose battle sits at another index than the data's
 #                            - Loaded story_replay.rbx, whose count of a list's commands gives the battle number
@@ -642,6 +643,13 @@ end
 module MGQ_MpStoryState
   # Answers the data of switches, variables or self switches.
   def self.data_of(object); object.instance_variable_get(:@data); end
+  # Writes values into that data, a self switch's nil removing it.
+  def self.write_raw(writes)
+    story = [$game_switches, $game_variables, $game_self_switches].map { |object| data_of(object) }
+    writes.each { |kind, key, value| kind == 2 && value.nil? ? story[2].delete(key) : story[kind][key] = value }
+  end
+  # Answers that no write lowers an affection, which no check here holds.
+  def self.lowers_affection?(*); false; end
   # Copies a story deeply.
   def self.deep_copy(story); Marshal.load(Marshal.dump(story)); end
   # Turns a variable's value into what the bridge carries, as story_state.rbx does.

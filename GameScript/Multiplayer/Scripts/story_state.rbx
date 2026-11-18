@@ -2,6 +2,7 @@
 #  story_state.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Wrote every story value of the multiplayer in one place, which does what the game's setters do
 #      Paulinchen  2026-11-14: Carried out the skills, classes and races the story gives the roster a slice each quiet frame, kept in the save, logged in one line
 #                            - Kept every change of the story that waits, of any script, in one list carried out in its order, each kind logged in one line
 #                            - Let the catch-up teach Luka without a log line each, as it sums its lessons
@@ -71,6 +72,14 @@ module MGQ_MpStoryState
   # Switches the game turns on for good and never off, which a track written over the player's
   # story keeps on (see MGQ_MpWorldStory.lay_request and TakeLay in the DLL).
   UNLOCK_SWITCHES = [EXTRA_ACCESSORY_SLOT]
+
+  # The switch that turns enchanting off; the game's setter takes every enchanted item off the
+  # party as it turns on.
+  ENCHANT_OFF = defined?(NWConst::Sw::ENCHANT_OFF) ? NWConst::Sw::ENCHANT_OFF : 502
+
+  # The first switch of a companion's awakening, one per companion by id; the game's setter
+  # refreshes the companion.
+  AWAKEN_SWITCHES = defined?(NWConst::Sw::AWAKEN_ID) ? NWConst::Sw::AWAKEN_ID : 6000
 
   # First variable that holds a companion's affection, one per companion.
   AFFECTION_VARIABLES = 3000
@@ -228,18 +237,106 @@ module MGQ_MpStoryState
   end
 
   # Replaces the story as the game keeps it, past the game's own handling, which would add or remove
-  # companions, and has the map's events look at it again.
+  # companions, then does what the game's setters do for the switches and variables that changed
+  # and has the map's events look at it again.
   #
   # @param switches [Array] The switches.
   # @param variables [Array] The variables.
   # @param self_switches [Hash] The self switches.
   def self.set_raw(switches, variables, self_switches)
-    slot = $game_switches[EXTRA_ACCESSORY_SLOT] ? true : false
+    old = data_of($game_switches) || []
+    old_variables = data_of($game_variables) || []
     MGQ_MpGame.set($game_switches, :data, switches)
     MGQ_MpGame.set($game_variables, :data, variables)
     MGQ_MpGame.set($game_self_switches, :data, self_switches)
-    refit_accessory_slot(slot)
+    before = {}
+    [old.size, switches.size].max.times { |id| before[id] = old[id] if (old[id] ? true : false) != (switches[id] ? true : false) }
+    switches_written(before)
+    [old_variables.size, variables.size].max.times { |id| write_variable(id, variables[id]) if old_variables[id] != variables[id] }
     $game_map.need_refresh = true if $game_map
+  end
+
+  # Writes values into the story as the game keeps it, past every script's hooks: switches and self
+  # switches past the game's own handling too, then once what the game's setters do for the
+  # switches that changed; variables through the game's own handling (see write_variable). Then has
+  # the map's events look at it again.
+  #
+  # @param writes [Array<Array>] Each [kind, key, value]: kind 0 a switch, 1 a variable, 2 a self
+  #   switch, which a nil removes.
+  # @return [Integer] How many values changed.
+  def self.write_raw(writes)
+    story = [data_of($game_switches), data_of($game_variables), data_of($game_self_switches)]
+    before = {}
+    changed = 0
+    writes.each do |kind, key, value|
+      data = story[kind]
+      if kind == 1
+        next unless write_variable(key, value)
+      elsif kind == 2 && value.nil?
+        next unless data.key?(key)
+
+        data.delete(key)
+      else
+        next if data[key] == value
+
+        before[key] = data[key] if kind == 0 && !before.key?(key)
+        data[key] = value
+      end
+      changed += 1
+    end
+    switches_written(before)
+    $game_map.need_refresh = true if $game_map && changed > 0
+    changed
+  end
+
+  # Does what the game's setters of switches do beyond keeping the value, for switches written past
+  # them: the second accessory slot, the enchanted items taken off, a companion's awakening and the
+  # map's music by switch.
+  #
+  # The setter's companions joining or leaving by switch stay with the catch-up, and the switches of
+  # the game's settings are the player's own.
+  #
+  # @param before [Hash{Integer => Object}] Each changed switch's value before.
+  def self.switches_written(before)
+    return if before.empty?
+
+    refit_accessory_slot(before[EXTRA_ACCESSORY_SLOT] ? true : false) if before.key?(EXTRA_ACCESSORY_SLOT)
+    $game_party.enchant_unequip if before.key?(ENCHANT_OFF) && data_of($game_switches)[ENCHANT_OFF] && $game_party.respond_to?(:enchant_unequip)
+    refresh_awakened(before.keys)
+    refresh_field_music(before.keys)
+  end
+
+  # Writes a variable through the game's own setter past every script's hooks, which puts a shared
+  # friendliness under its first id, keeps friendliness within 0 and 100 and puts a companion's
+  # affection into the global system the game reads it from.
+  #
+  # @param id [Integer] The variable.
+  # @param value [Object] The value, nil for 0.
+  # @return [Boolean] Whether it changed.
+  def self.write_variable(id, value)
+    value = 0 if value.nil?
+    return false if variable(id) == value
+
+    own_of($game_variables).send(MGQ_MpHooks.plain(Game_Variables, :[]=), id, value)
+    true
+  end
+
+  # Reads a variable as the game reads it, past every script's hooks.
+  #
+  # @param id [Integer] The variable.
+  # @return [Object] Its value.
+  def self.variable(id)
+    own_of($game_variables).send(MGQ_MpHooks.plain(Game_Variables, :[]), id)
+  end
+
+  # Reports whether a write would lower a companion's affection.
+  #
+  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
+  # @param key [Integer, Array] Its id or key.
+  # @param value [Object] The value.
+  # @return [Boolean] Whether it would.
+  def self.lowers_affection?(kind, key, value)
+    kind == 1 && $data_actors && key >= AFFECTION_VARIABLES && key < AFFECTION_VARIABLES + $data_actors.size && value.to_i < variable(key).to_i
   end
 
   # Gives every character the second accessory slot or takes it away, as the game's setter of its
@@ -247,9 +344,33 @@ module MGQ_MpStoryState
   #
   # @param before [Boolean] Whether the switch was on before.
   def self.refit_accessory_slot(before)
-    return if ($game_switches[EXTRA_ACCESSORY_SLOT] ? true : false) == before || !$game_actors.respond_to?(:each)
+    return if (data_of($game_switches)[EXTRA_ACCESSORY_SLOT] ? true : false) == before || !$game_actors.respond_to?(:each)
 
     $game_actors.each { |actor| actor.change_slot if actor.respond_to?(:change_slot) }
+  end
+
+  # Refreshes the companions whose awakening switch changed, as the game's setter of those switches
+  # does.
+  #
+  # @param ids [Array<Integer>] The switches that changed.
+  def self.refresh_awakened(ids)
+    return unless $game_actors.respond_to?(:exist?) && $data_actors
+
+    ids.each do |id|
+      actor_id = id - AWAKEN_SWITCHES
+      $game_actors[actor_id].refresh if actor_id >= 0 && actor_id <= $data_actors.size && $game_actors.exist?(actor_id)
+    end
+  end
+
+  # Has the map play its music anew when a switch that picks it changed, as the game's setter does.
+  #
+  # @param ids [Array<Integer>] The switches that changed.
+  def self.refresh_field_music(ids)
+    map = $game_map
+    return unless defined?(NWConst::Field::SW_BGM) && map.respond_to?(:sw_auto_bgm?) && map.sw_auto_bgm?
+
+    music = NWConst::Field::SW_BGM[map.map_id].keys
+    map.need_refresh_autoplay_field = true if ids.any? { |id| music.include?(id) }
   end
 
   # Reads the data the game keeps for its switches, variables or self switches, past its handling
@@ -259,8 +380,16 @@ module MGQ_MpStoryState
   # @param object [Game_Switches, Game_Variables, Game_SelfSwitches, MGQ_MpStoryReplay::Keys] The object.
   # @return [Array, Hash] The data itself, not a copy.
   def self.data_of(object)
-    object = object.own if defined?(MGQ_MpStoryReplay::Keys) && object.is_a?(MGQ_MpStoryReplay::Keys)
-    MGQ_MpGame.get(object, :data)
+    MGQ_MpGame.get(own_of(object), :data)
+  end
+
+  # Names the game's switches, variables or self switches an object stands for: while a story
+  # replay stands in for them, the object it stands in for.
+  #
+  # @param object [Game_Switches, Game_Variables, Game_SelfSwitches, MGQ_MpStoryReplay::Keys] The object.
+  # @return [Game_Switches, Game_Variables, Game_SelfSwitches] The game's own object.
+  def self.own_of(object)
+    defined?(MGQ_MpStoryReplay::Keys) && object.is_a?(MGQ_MpStoryReplay::Keys) ? object.own : object
   end
 
   # Copies a story, so what the game changes later leaves the copy alone.

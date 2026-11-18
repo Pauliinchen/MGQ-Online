@@ -2,7 +2,8 @@
 #  coop_choices.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Told whether the world's route waits to be confirmed or its own half to play, so the route fix plays it once
+#      Paulinchen  2026-11-18: Wrote an outcome's switches and variables and a route's start through the story's one writer past the game's setters
+#                            - Told whether the world's route waits to be confirmed or its own half to play, so the route fix plays it once
 #                            - Told whether any route's own half waits, which holds every other story event until it played
 #      Paulinchen  2026-11-11: Took the third way's switches and the route's transfer of the Great Decision's outcome from the story's id table
 #                            - Moved the player to the route's map also when the game's Great Decision event differs
@@ -346,23 +347,27 @@ module MGQ_MpCoopChoices
     variables = MGQ_MpStoryState.data_of($game_variables)
     own = MGQ_MpCoopStory.own_story_aside
     written = []
+    writes = []
     outcome["switches"].each do |id, value|
       written << "s#{id} #{switches[id] ? 'on' : 'off'} -> #{value ? 'on' : 'off'}"
-      switches[id] = value
+      writes << [0, id, value]
       own[0][id] = value if own
     end
     outcome["variables"].each do |id, value|
       written << "v#{id} #{variables[id].to_i} -> #{value}"
-      variables[id] = value
+      writes << [1, id, value]
       own[1][id] = value if own
     end
+    MGQ_MpStoryState.write_raw(writes)
+    raised = []
     outcome["least"].each do |id, value|
       next if variables[id].to_i >= value
 
       written << "v#{id} #{variables[id].to_i} -> #{value}"
-      variables[id] = value
+      raised << [1, id, value]
       own[1][id] = value if own
     end
+    MGQ_MpStoryState.write_raw(raised)
     outcome["self_switches"].each do |self_key|
       written << "ss#{self_key.join('.')} on"
       $game_self_switches[self_key] = true
@@ -561,11 +566,9 @@ module MGQ_MpCoopChoices
   # @param index [Integer] The outcome.
   # @param peer [MGQ_MpOverworldSync::Peers::Peer] The leader.
   def self.start_route(index, peer)
-    variables = MGQ_MpStoryState.data_of($game_variables)
     # The kept story must not tell the leader's route, or the player would follow it again at once.
     ids = MGQ_MpStoryIds
-    variables[ids.main_progress] = ids.before_decision
-    ([ids.decision_progress] + ids.route_variables).each { |id| variables[id] = 0 }
+    MGQ_MpStoryState.write_raw([[1, ids.main_progress, ids.before_decision]] + ([ids.decision_progress] + ids.route_variables).map { |id| [1, id, 0] })
     MGQ_MpCoopStory.keep_and_leave("the player starts the #{ROUTE_NAMES[index]} route, not #{peer.state['name']}'s")
     @queued = decision_commands(index)
     log("the Great Decision's outcome \"#{labels(DECISION)[index]}\" waits to play once the player is free: #{@queued.size} commands")

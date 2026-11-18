@@ -2,7 +2,8 @@
 #  world_story.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Laid the relay's story and sent the player's writes without a frozen fight's holds
+#      Paulinchen  2026-11-18: Wrote the relay's switches through the story's one writer past the game's setters
+#                            - Laid the relay's story and sent the player's writes without a frozen fight's holds
 #                            - Played the route's own half before any other story event once the save's side differs from the world's route
 #                            - Named the outcome as the choice's screen does in the notice of a route the world took first
 #                            - Left out of the route's own half what only shows something, its text, waits, pictures, fades and the party's screen
@@ -608,7 +609,7 @@ module MGQ_MpWorldStory
     written = 0
     unjournaled do
       MGQ_MpStoryKeys.applying do
-        laid["writes"].each { |kind, key, value| written += 1 if put(kind, key, MGQ_MpStoryKeys.game_value(kind, value)) }
+        written = put(laid["writes"])
       end
     end
     freezes = laid["freezes"]
@@ -694,26 +695,28 @@ module MGQ_MpWorldStory
     MGQ_MpStoryState.data_of(kind == 0 ? $game_switches : $game_self_switches)[key] ? true : false
   end
 
-  # Writes a value into the player's story when it differs: a switch or self switch past the game's
-  # own handling, a variable through it (the game keeps some in its global system).
+  # Writes the values of the relay that differ into the player's story: the variables through the
+  # game's own handling (the game keeps some in its global system), the switches and self switches
+  # past it in one batch (see MGQ_MpStoryState.write_raw).
   #
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @param value [Object] The value.
-  # @return [Boolean] Whether it changed.
-  def self.put(kind, key, value)
-    if kind == 1
-      return false if same?(1, $game_variables[key], value)
+  # @param values [Array<Array>] Each [kind, key, value] as the bridge carries it: kind 0 a switch,
+  #   1 a variable, 2 a self switch.
+  # @return [Integer] How many changed.
+  def self.put(values)
+    raw = []
+    written = 0
+    values.each do |kind, key, value|
+      value = MGQ_MpStoryKeys.game_value(kind, value)
+      if kind == 1
+        next if same?(1, $game_variables[key], value)
 
-      $game_variables[key] = value
-      return true
+        $game_variables[key] = value
+        written += 1
+      elsif !same?(kind, own_plain(kind, key), value)
+        raw << [kind, key, value ? true : false]
+      end
     end
-
-    data = MGQ_MpStoryState.data_of(kind == 0 ? $game_switches : $game_self_switches)
-    return false if same?(kind, data[key], value)
-
-    data[key] = value ? true : false
-    true
+    written + MGQ_MpStoryState.write_raw(raw)
   end
 
   # Tells how the player plays the track the relay handed whole.
@@ -1119,7 +1122,7 @@ module MGQ_MpWorldStory
     @viewing = false
     written = 0
     unjournaled do
-      MGQ_MpStoryKeys.applying { back.each { |kind, key, value| written += 1 if put(kind, key, MGQ_MpStoryKeys.game_value(kind, value)) } }
+      MGQ_MpStoryKeys.applying { written = put(back) }
     end
     $game_map.need_refresh = true if written > 0
   rescue => e

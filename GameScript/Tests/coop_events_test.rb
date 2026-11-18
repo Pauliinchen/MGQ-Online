@@ -2,7 +2,8 @@
 #  coop_events_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Expected the skipped pages' line to say the member reads behind
+#      Paulinchen  2026-11-18: Checked that a member who takes the leader's affection has it where the game reads it
+#                            - Expected the skipped pages' line to say the member reads behind
 #                            - Gave the world's story stand-in the route's own half, which waits for none
 #                            - Checked that a list set up as the player's own repair runs as their own, never as a telling
 #      Paulinchen  2026-11-14: Held the message skip through the Mod Framework's Skip Messages hotkey, run with its DLL
@@ -271,8 +272,20 @@ module MGQ_MpOverworld; def self.graphic?(_folder, name); name != "MissingFace";
 
 # Stands in for the game's switches.
 class Game_Switches; def initialize; @data = []; end; def [](id); @data[id] || false; end; def []=(id, value); @data[id] = value; end; end
-# Stands in for the game's variables.
-class Game_Variables; def initialize; @data = []; end; def [](id); @data[id] || 0; end; def []=(id, value); @data[id] = value; end; end
+# Stands in for the game's variables, which keep a companion's affection (3000 and on) in the global
+# system as the game's do.
+class Game_Variables
+  # Starts with none set.
+  def initialize; @data = []; end
+
+  # Reads a variable, an affection from the global system.
+  def [](id); id >= 3000 ? $game_global_system.actor_love[id - 3000] || 0 : @data[id] || 0; end
+
+  # Writes a variable, an affection into the global system too.
+  def []=(id, value); $game_global_system.actor_love[id - 3000] = value if id >= 3000; @data[id] = value; end
+end
+# Stands in for the game's global system, which keeps each companion's affection across saves.
+$game_global_system = Struct.new(:actor_love).new({})
 # Stands in for the game's self switches.
 class Game_SelfSwitches; def initialize; @data = {}; end; def [](key); @data[key] == true; end; def []=(key, value); @data[key] = value; end; end
 
@@ -791,6 +804,8 @@ MGQ_MpCoopStory.take(leader, whole_story("ss" => [[3, 5, "A"], [3, 1, "B"]]))
 check("a member's chests stay their own on the leader's story", [raw($game_self_switches)[[3, 5, "A"]], raw($game_self_switches)[[3, 1, "B"]]], [nil, true])
 MGQ_MpCoopStory.take(leader, story_changes("delta", "ss" => [[[3, 5, "A"], true]]))
 check("and the leader's chests do not change them", raw($game_self_switches)[[3, 5, "A"]], nil)
+MGQ_MpCoopStory.take(leader, story_changes("delta", "v" => [[3005, 40]]))
+check("a member who takes the leader's affection of a companion has it where the game reads it", [$game_global_system.actor_love[5], $game_variables[3005]], [40, 40])
 # The DLL finds a change of the leader's story the member missed one before (ClassicStream).
 $world_bridge.answer("story.classic_take") { |request| request["whole"] ? "take" : "ask" }
 MGQ_MpCoopStory.take(leader, story_changes("delta", "ss" => [[[3, 1, "B"], false]], "rev" => ["s1", 9]))

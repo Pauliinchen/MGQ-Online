@@ -2,7 +2,8 @@
 #  battles_raid_freeze.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Told whether a lost fight's defeat leaves its record waiting to be fought again
+#      Paulinchen  2026-11-18: Wrote the story values a resume or a defeat puts back through the story's one writer, never lowering affection
+#                            - Told whether a lost fight's defeat leaves its record waiting to be fought again
 #      Paulinchen  2026-11-13: Told the world of a lost fight without held story values, which its dropped run never sent
 #                            - Joined a resumed fight's story values from before its battle to its run once it was won or escaped
 #      Paulinchen  2026-11-11: Counted a fight's battle number by the replay's one count of a list's commands of a code
@@ -1736,16 +1737,14 @@ module MGQ_MpRaidFreeze
     asked = rows.map { |kind, key, _was, _now| [kind, kind == 2 ? 0 : key, personal?(kind, key), starts.key?([kind, key])] }
     answer = undo_answer(asked, pending[:items])
     choices = Array(answer["values"])
-    texts = []
+    back = []
     rows.each_with_index do |(kind, key, was, now), index|
       choice = choices[index]
-      next unless choice
-
-      value = choice == "start" ? starts[[kind, key]] : was
-      write_value(kind, key, value)
-      texts << "#{value_name(kind, key)} #{value_text(now)} -> #{value_text(value)}"
+      back << [kind, key, choice == "start" ? starts[[kind, key]] : was, now] if choice
     end
-    $game_map.need_refresh = true
+    back = keeping_affection(back)
+    write_values(back.map { |kind, key, value, _now| [kind, key, value] })
+    texts = back.map { |kind, key, value, now| "#{value_name(kind, key)} #{value_text(now)} -> #{value_text(value)}" }
     texts.concat(give_items_back(answer["items"]))
     log("the defeat by troop #{pending[:troop]} ended: put back #{texts.empty? ? 'nothing' : texts.join(', ')}")
     record = record_for(pending[:troop])
@@ -2075,36 +2074,24 @@ module MGQ_MpRaidFreeze
     $game_map.events.each_value { |event| event.clear_starting_flag if event.starting }
   end
 
-  # Writes story values, past the game's own handling.
+  # Writes story values past the game's own handling, see MGQ_MpStoryState.write_raw, and has the
+  # map's events look at them again.
   #
   # @param values [Array<Array>] Each [kind, key, value].
   def self.write_values(values)
-    Array(values).each { |kind, key, value| write_value(kind, key, value) }
+    MGQ_MpStoryState.write_raw(keeping_affection(Array(values)))
     $game_map.need_refresh = true
   end
 
-  # Writes one story value into the game, past its own handling.
+  # Leaves out of the values to put back those that would lower a companion's affection, which
+  # stays as gained when a fight is lost or given up, and logs them.
   #
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @param value [Object] Its value.
-  def self.write_value(kind, key, value)
-    put_value([MGQ_MpStoryState.data_of($game_switches), MGQ_MpStoryState.data_of($game_variables), MGQ_MpStoryState.data_of($game_self_switches)],
-              kind, key, value)
-  end
-
-  # Writes one value into a story's switches, variables or self switches.
-  #
-  # @param story [Array] The story, see MGQ_MpStoryState.raw_state, changed in place.
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @param value [Object] Its value.
-  def self.put_value(story, kind, key, value)
-    if kind == 2 && value.nil?
-      story[2].delete(key)
-    else
-      story[kind][key] = value
-    end
+  # @param values [Array<Array>] Each [kind, key, value, ...].
+  # @return [Array<Array>] The others.
+  def self.keeping_affection(values)
+    kept, back = values.partition { |kind, key, value| MGQ_MpStoryState.lowers_affection?(kind, key, value) }
+    log("kept the affection of #{kept.map { |_kind, key, _value| "v#{key}" }.join(', ')} as gained: putting back the story never lowers it") unless kept.empty?
+    back
   end
 
   # Notes a write of the game's switches, variables or self switches into the journal with the
