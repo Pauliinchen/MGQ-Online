@@ -2,6 +2,7 @@
 //  ChoiceTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked the repair of a save that kept the other side of the Great Decision under the world's route
 //      Paulinchen  2026-11-06: Opened a choice through the topic, the one question a replay asks
 //                            - Dropped the checks that replayed recorded cases
 //                            - Opened a question without the companion, which the topic no longer reads
@@ -71,6 +72,26 @@ public sealed class ChoiceTopicsTests
         Assert.Equal((2, "Cancel", true, 0, 2), (last[0].AsInt(), last[1].AsText(), last[2].AsBool(), input["index"].AsInt(), input["cancel"].AsInt()));
         Assert.Equal(["cancel", "Cancel"], input["keys"].AsArray()[^1].AsArray().Select(part => part.AsText()));
     }
+
+/// <summary>
+/// Asserts that a save that kept Alice's side under the world's Ilias route (#91) gets the Ilias
+/// outcome played, the companions it takes away staying as the player played Alice's route,
+/// while a save on the world's side, or before the Great Decision, needs no repair.
+/// </summary>
+[Fact]
+public void RouteFix_PlaysTheWorldsRouteForASaveOnTheOtherSide()
+{
+    RubyValue Fix(int progress, bool alice, bool ilias) => Call(ChoiceTopics.RouteRepairTopic, new RubyHash
+    {
+        { "world", "mr" }, { "p", progress }, { "sides", new RubyArray { alice, ilias } }, { "played", new RubyArray { "ad" } },
+    });
+
+    RubyHash repair = Fix(41, true, false).AsHash();
+
+    Assert.Equal((1, true), (repair["outcome"].AsInt(), repair["keep"].AsBool()));
+    Assert.True(Fix(41, false, true).IsNil);
+    Assert.True(Fix(39, true, false).IsNil);
+}
 
     /// <summary>
     /// Calls a topic and reads the value it answers.

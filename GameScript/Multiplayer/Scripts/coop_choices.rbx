@@ -2,6 +2,8 @@
 #  coop_choices.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Told whether the world's route waits to be confirmed or its own half to play, so the route fix plays it once
+#                            - Told whether any route's own half waits, which holds every other story event until it played
 #      Paulinchen  2026-11-11: Took the third way's switches and the route's transfer of the Great Decision's outcome from the story's id table
 #                            - Moved the player to the route's map also when the game's Great Decision event differs
 #      Paulinchen  2026-11-08: Showed the hint of the cursor's choice and of the replay's question in the help line
@@ -110,6 +112,8 @@ module MGQ_MpCoopChoices
   @screen = nil
   # The commands of the Great Decision's outcome waiting to play once the player is free.
   @queued = nil
+  # The outcome of the world's route whose own half @queued plays, nil for none.
+  @queued_route = nil
   # The number of the leader's latest offer.
   @nonce = 0
   # The route a Raid World took at the Great Decision, waiting for the player to confirm it.
@@ -767,7 +771,27 @@ module MGQ_MpCoopChoices
 
     commands = raid_decision_commands(index)
     log("the Great Decision of the world: the #{ROUTE_NAMES[index]} route, #{commands.empty? ? 'nothing of the player\'s own changes' : "the player's own half waits to play once free: #{commands.size} commands"}")
-    @queued = commands unless commands.empty?
+    return if commands.empty?
+
+    @queued = commands
+    @queued_route = index
+  end
+
+  # Reports whether the player's own half of a route the world took waits: the player is to confirm
+  # the route, or its commands wait to play.
+  #
+  # @param index [Integer] The outcome.
+  # @return [Boolean] Whether it does.
+  def self.decision_waits?(index)
+    (@raid_route == index && @prompts.include?(DECISION)) || (@queued && @queued_route == index) ? true : false
+  end
+
+  # Reports whether the player's own half of any route the world took waits, to be confirmed or to
+  # play, which holds every other story event until it played (MGQ_MpWorldStory.route_fix_waits?).
+  #
+  # @return [Boolean] Whether it does.
+  def self.route_waits?
+    (@raid_route && @prompts.include?(DECISION)) || (@queued && @queued_route) ? true : false
   end
 
   # Plays the Great Decision's outcome that waits, once the player is free on the map.
@@ -776,6 +800,7 @@ module MGQ_MpCoopChoices
 
     commands = @queued
     @queued = nil
+    @queued_route = nil
     log("playing the Great Decision's outcome now: #{commands.map { |command| command.code }.join(' ')}")
     $game_map.interpreter.setup(commands, 0)
   end
@@ -952,6 +977,7 @@ module MGQ_MpCoopChoices
     @prompts.clear
     @screen = nil
     @queued = nil
+    @queued_route = nil
     @raid_route = nil
     @personal = nil
     @question = nil

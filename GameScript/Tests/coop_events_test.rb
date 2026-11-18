@@ -2,6 +2,8 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Gave the world's story stand-in the route's own half, which waits for none
+#                            - Checked that a list set up as the player's own repair runs as their own, never as a telling
 #      Paulinchen  2026-11-14: Held the message skip through the Mod Framework's Skip Messages hotkey, run with its DLL
 #      Paulinchen  2026-11-13: Read the runs handed to the player from the DLL's log, the replay keeping none
 #                            - Checked that a member drops a change of the leader's story it missed one before and asks for the whole story again
@@ -1439,6 +1441,7 @@ module MGQ_MpWorldStory
   def self.telling_of(seat); $tellings[seat]; end
   def self.awaits_world?; $await_world ? true : false; end
   def self.awaits_teller?; $await_teller ? true : false; end
+  def self.route_fix_waits?; false; end
   def self.watched_teller; "Teller"; end
 end
 $track = "world"
@@ -1930,6 +1933,13 @@ $resumed_sort = nil
 check("a fight resumed on a page its event no longer shows, or of an event the map lacks, starts as story too",
       $log.grep(/starts as/).map { |line| "#{line[/event 14 \(page 0\)|a common event/]} #{line[/starts as \w+/]}" },
       ["event 14 (page 0) starts as story", "a common event starts as story"])
+$log.clear
+MGQ_MpCoop::Scope.define_singleton_method(:sharing?) { true }
+MGQ_MpCoopEvents.as_own { $game_map.interpreter.setup(talk_only.list, 0) }
+MGQ_MpCoop::Scope.define_singleton_method(:sharing?, sharing)
+check("a list set up as the player's own repair, such as the route's own half, runs as their own and is no telling",
+      [$log.grep(/starts as/).map { |line| line[/starts as \w+: runs only in the player's own game: a repair of the player's own save/] }, $log.grep(/tells the party/)],
+      [["starts as own: runs only in the player's own game: a repair of the player's own save"], []])
 
 # Every caller asks the DLL's one decision before it acts on a list: an event that starts, a story
 # event the map would start, a common event that runs by itself, a talk watched before each command,

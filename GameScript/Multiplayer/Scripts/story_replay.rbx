@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Took how many runs the DLL gave up from its answer of the run due too, so the catch-up's next look pays a run given up without its replay
+#                            - Counted no moment quiet while the own half of the world's route waits to play
 #      Paulinchen  2026-11-14: Ended a silent replay once it moved its key items, and stopped one still running after a quarter of a second
 #                            - Answered a choice that comes again in a silent replay with its next answer, so a menu that asks until its last ends
 #                            - Read what the player holds in a silent replay's checks the record lacks
@@ -469,8 +470,9 @@ module MGQ_MpStoryReplay
   # outside their own play waits for, a run handed to them and the catch-up's look: the player
   # stands free on the map, outside their own events, a battle, a transfer and a PvP battle, a Raid
   # World's story placed them, and no replay, teller's scene, screen that waits
-  # (MGQ_MpCoop.screens_wait?), view of a watched scene's values (MGQ_MpWorldStory.viewing?) or lost
-  # raid boss battle's undo (MGQ_MpRaidFreeze.holding_writes?) runs.
+  # (MGQ_MpCoop.screens_wait?), view of a watched scene's values (MGQ_MpWorldStory.viewing?), own
+  # half of the world's route waiting (MGQ_MpWorldStory.route_fix_waits?) or lost raid boss battle's
+  # undo (MGQ_MpRaidFreeze.holding_writes?) runs.
   #
   # @return [Boolean] Whether it is.
   def self.quiet?
@@ -479,6 +481,7 @@ module MGQ_MpStoryReplay
     return false if defined?(MGQ_MpCoopScene) && MGQ_MpCoopScene.pending?
     return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.active? && MGQ_MpWorldStory.track.nil?
     return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.respond_to?(:viewing?) && MGQ_MpWorldStory.viewing?
+    return false if defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.respond_to?(:route_fix_waits?) && MGQ_MpWorldStory.route_fix_waits?
     return false if defined?(MGQ_MpRaidFreeze) && MGQ_MpRaidFreeze.holding_writes?
 
     !running? && !(defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running?)

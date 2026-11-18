@@ -2,6 +2,7 @@
 #  telling_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Named each outcome of the Great Decision by its label, as the DLL's table does
 #      Paulinchen  2026-11-06: Wrote the choices' table out instead of reading a recorded one
 #      Paulinchen  2026-11-05: Answered the topics of the story's telling, choices, calls, pages, scene and flow guard with the values each test sets instead of a copy of the C# rules
 #                            - Handed and expected sites as plain values
@@ -55,7 +56,8 @@ class TellingAnswers
     "great_decision" => 40,
     "routes" => [1141, 1142, 1143],
     "chaos_start" => [437, 12, 12, 0],
-    "decision" => [{ "side" => 4, "return" => 111, "map" => 430 }, { "side" => 5, "return" => 112, "map" => 431 }, {}],
+    "decision" => [{ "label" => "Side with the Dark Goddess (World Breaker)", "side" => 4, "return" => 111, "map" => 430 },
+                   { "label" => "Side with the Goddess Ilias (Judgement)", "side" => 5, "return" => 112, "map" => 431 }, { "label" => "Search for a third way (Chaos)" }],
     "offer_frames" => 3600,
   }.freeze
 

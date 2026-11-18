@@ -2,6 +2,7 @@
 //  ChoiceTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Found the repair of a save whose side of the Great Decision differs from the world's route, and named each outcome's label in the table
 //      Paulinchen  2026-11-06: Opened only choices, as a replay answers numbers, key items and presents the opener's way
 //                            - Titled a present's question with its opener in place of the companion
 //      Paulinchen  2026-11-05: Read the story's ids from StoryIds
@@ -112,8 +113,8 @@ public static class ChoiceTopics
     /// <summary>
     /// Hands out what the scripts read of the table: nothing in; <c>branches</c> ([key, title,
     /// point, hint] each), <c>reads</c> (<c>s</c>, <c>v</c>, <c>roster</c>), <c>great_decision</c>,
-    /// <c>routes</c>, <c>chaos_start</c>, <c>decision</c> (each outcome's <c>side</c>, <c>return</c>
-    /// and <c>map</c>, empty for the third way) and <c>offer_frames</c> out.
+    /// <c>routes</c>, <c>chaos_start</c>, <c>decision</c> (each outcome's <c>label</c>, and its <c>side</c>,
+    /// <c>return</c> and <c>map</c> but for the third way) and <c>offer_frames</c> out.
     /// </summary>
     public const string Table = "choices.table";
 
@@ -125,6 +126,14 @@ public static class ChoiceTopics
     /// <c>index</c> and <c>cancel</c> (what cancel answers, nil to answer later).
     /// </summary>
     public const string InputOpen = "choices.input_open";
+
+    /// <summary>
+    /// Finds the repair of a save whose side of the Great Decision differs from the world's route
+    /// (<see cref="RouteFix"/>): <c>world</c> (the world's route), <c>p</c> (the main story's progress),
+    /// <c>sides</c> (whether each side switch is on) and <c>played</c> (the routes the player played)
+    /// in; nil, or <c>outcome</c>, <c>keep</c> and <c>why</c> out.
+    /// </summary>
+    public const string RouteRepairTopic = "choices.route_fix";
 
     /// <summary>
     /// Registers the topics on a context.
@@ -146,6 +155,20 @@ public static class ChoiceTopics
         context.Register(Lapsed, (_, request) => LapsedOf(request.AsHash()));
         context.Register(Table, (_, _) => TableOf());
         context.Register(InputOpen, (_, request) => InputText(InputOf(request.AsHash())));
+        context.Register(RouteRepairTopic, (_, request) => RouteRepairOf(request.AsHash()));
+    }
+
+    /// <summary>
+    /// Answers <see cref="RouteRepairTopic"/>.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The repair, nil for none.</returns>
+    private static RubyValue RouteRepairOf(RubyHash request)
+    {
+        string? world = request["world"] is RubyString { Text: var route } ? route : null;
+        bool[] sides = [.. request["sides"].AsArray().Select(side => side is RubyBool { Flag: true })];
+        RouteRepair? repair = RouteFix.Check(world, request["p"].AsLong(), sides, TextsOf(request["played"]).ToHashSet(StringComparer.Ordinal));
+        return repair is null ? RubyNil.Value : new RubyHash { { "outcome", repair.Outcome }, { "keep", repair.KeepLeaving }, { "why", repair.Why } };
     }
 
     /// <summary>
@@ -307,8 +330,8 @@ public static class ChoiceTopics
     {
         var branches = new RubyArray(ChoiceTable.Branches.Select(branch => (RubyValue)new RubyArray { branch.Key, branch.Title, branch.Point, branch.Hint }));
         var decision = new RubyArray(ChoiceTable.Branch(ChoiceTable.Decision)!.Outcomes.Select(outcome => outcome.Decision is { Return: { } back, Side: { } side, Map: { } map }
-            ? (RubyValue)new RubyHash { { "side", side }, { "return", back }, { "map", map } }
-            : new RubyHash()));
+            ? (RubyValue)new RubyHash { { "label", outcome.Label }, { "side", side }, { "return", back }, { "map", map } }
+            : new RubyHash { { "label", outcome.Label } }));
         return new RubyHash
         {
             { "branches", branches },

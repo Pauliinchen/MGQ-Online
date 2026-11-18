@@ -2,6 +2,8 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Held story while the own half of the world's route waits to play
+#                            - Ran a list set up as the player's own repair as their own, never told to the party nor taking a telling
 #      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey, which follows the layout and the key the player bound
 #      Paulinchen  2026-11-13: Sent the story writes of the event a telling told before its end, so the revision it ends at holds them
 #      Paulinchen  2026-11-11: Kept a story common event that runs by itself under the same holds as a story event of the map, through one shared check
@@ -184,6 +186,9 @@ module MGQ_MpCoopEvents
 
   # What a sort answers when the DLL cannot sort: the page plays as the player's own talk.
   UNSORTED = { :kind => :talk, :list_kind => :talk, :may_tell => false, :scene => false, :marks => [], :own => nil }
+
+  # What a list set up as the player's own repair sorts as (see as_own): it runs only in their game.
+  REPAIR = { :kind => :own, :list_kind => :own, :may_tell => false, :scene => false, :marks => [], :own => "a repair of the player's own save" }
 
   # The DLL's topic that tells whether a Raid World's telling moves the world's story on, see
   # StoryTopics.MovesTopic.
@@ -843,6 +848,19 @@ module MGQ_MpCoopEvents
     @as_story = was
   end
 
+  # Runs a block that sets up a list as a repair of the player's own save, such as the own half of
+  # the world's route (world_story.rbx): it runs only in their game, never told to the party nor
+  # taking the relay's telling lock, whatever it would sort as.
+  #
+  # @return [Object] What the block returns.
+  def self.as_own
+    was = @as_own
+    @as_own = true
+    yield
+  ensure
+    @as_own = was
+  end
+
   # Notices the map's main event starting: as leader brings the party together for a story scene.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
@@ -854,7 +872,7 @@ module MGQ_MpCoopEvents
     MGQ_MpCoopGather.drop_hold
     @lock_hold = nil
     event = event_id > 0 ? $game_map.events[event_id] : nil
-    decision = event && event.mgq_mp_page < 0 && !@as_story ? UNSORTED : sorting(list || [], event)
+    decision = @as_own ? REPAIR : event && event.mgq_mp_page < 0 && !@as_story ? UNSORTED : sorting(list || [], event)
     sorted = decision[event || @as_story ? :kind : :list_kind]
     # A page of the leader's story that a scene change cut short must not hold the player's own; the
     # game's transfer process after a battle or a transfer shows nothing and leaves it.
@@ -1218,22 +1236,25 @@ module MGQ_MpCoopEvents
 
   # Finds the first hold that keeps story from starting, the same for a story event of the map and
   # a story common event that runs by itself: until the world's story came since the world opened
-  # or a save loaded (MGQ_MpWorldStory.awaits_world?), while the player's story is behind the
+  # or a save loaded (MGQ_MpWorldStory.awaits_world?), while the own half of the world's route waits
+  # to play (MGQ_MpWorldStory.route_fix_waits?), while the player's story is behind the
   # world's and the list would end their part (leaving_part), while the player follows a teller's
   # story to where it moved them (MGQ_MpCoopGather.follow_taken), and, with no teller on the map,
   # until the world's story of a telling the player watched arrived (MGQ_MpWorldStory.awaits_teller?).
   # Logs once per site that story may start while the player is behind and it stays in their part.
   #
-  # Every hold lapses by itself: the two waits have frame limits and the DLL ends the follow.
+  # Every hold lapses by itself: the two waits have frame limits, the route's half plays at the next
+  # quiet moment and the DLL ends the follow.
   #
   # @param list [Array<RPG::EventCommand>] The commands, sorted as story.
   # @param event [Game_Event, nil] The event whose page the list is, nil for a common event.
   # @param site [String] What would start, for the log, such as "common event 12".
-  # @return [Array(Symbol, String), nil] The hold, :world, :behind, :following or :teller, and why;
+  # @return [Array(Symbol, String), nil] The hold, :world, :route, :behind, :following or :teller, and why;
   #   nil for none.
   def self.story_hold(list, event, site)
     world = defined?(MGQ_MpWorldStory)
     return [:world, "the world's story has not come yet"] if world && MGQ_MpWorldStory.awaits_world?
+    return [:route, "the own half of the world's route plays first"] if world && MGQ_MpWorldStory.route_fix_waits?
 
     if behind?
       why = leaving_part(list, event)
@@ -1253,8 +1274,8 @@ module MGQ_MpCoopEvents
   # the level that moves them on, or whose telling their story waits for, once per event in
   # REFUSE_FRAMES, since an event the player stands on starts again with every step; one behind
   # that runs by itself waits silently, so a teleport onto its map cannot loop. The waits for the
-  # world's story and for a follow are only logged, once per event: they last a moment, and the
-  # line above the player's head says whom they join.
+  # world's story, for the route's own half and for a follow are only logged, once per event: they
+  # last a moment, and the line above the player's head says whom they join.
   #
   # @param event [Game_Event] The story event.
   # @param hold [Symbol] The hold, see story_hold.
@@ -1262,7 +1283,7 @@ module MGQ_MpCoopEvents
   def self.keep_held(event, hold, reason)
     map = $game_map.map_id
     case hold
-    when :world, :following
+    when :world, :route, :following
       log_once([hold, map, event.id], "kept event #{event.id} on map #{map} from starting: #{reason}")
     when :behind
       if event.trigger == 3

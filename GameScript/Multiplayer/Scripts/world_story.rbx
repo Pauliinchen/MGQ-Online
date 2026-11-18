@@ -3,6 +3,11 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Laid the relay's story and sent the player's writes without a frozen fight's holds
+#                            - Played the route's own half before any other story event once the save's side differs from the world's route
+#                            - Named the outcome as the choice's screen does in the notice of a route the world took first
+#                            - Left out of the route's own half what only shows something, its text, waits, pictures, fades and the party's screen
+#                            - Held every other story event while the world's route waits to be confirmed or its own half to play
+#                            - Played the route's own half as the player's own repair, which no telling takes to the party
 #      Paulinchen  2026-11-14: Had the catch-up carry out the changes another world's look left waiting before the open world's story is laid
 #      Paulinchen  2026-11-13: Kept the values a watched teller's scene lays over the player's as a view, put back once the telling ended unless the world took them
 #                            - Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
@@ -158,8 +163,20 @@ module MGQ_MpWorldStory
   # Decision's outcomes.
   ROUTES = %w(ad mr chaos)
 
-  # What the notices call each route.
+  # What the log and the notices call each route.
   ROUTE_NAMES = ["Angelic Dominion", "Monster Realm", "Chaos"]
+
+  # The DLL's topic that finds the repair of a save whose side of the Great Decision differs from
+  # the world's route, see RouteFix in the DLL.
+  ROUTE_FIX_TOPIC = "choices.route_fix"
+
+  # The commands of the route's own half that only show something, which a repair leaves out as it
+  # shows nothing on screen (user decision 2026-11-18, "Log line only"): text and its lines, waits,
+  # the screen's fade out and in, and erased pictures.
+  SHOWING_CODES = [101, 401, 230, 221, 222, 235]
+
+  # The script calls of the route's own half that open a screen, which a repair leaves out too.
+  SHOWING_SCRIPTS = ["call_party_edit"]
 
   # The topic that finds the part a story is in.
   PART_TOPIC = "story.part"
@@ -221,6 +238,7 @@ module MGQ_MpWorldStory
 
     @seeded_at = nil
     @queued = nil
+    @route_fix = nil
     @returned_route = nil
     @route_refused = false
     @decision_roster = nil
@@ -441,6 +459,7 @@ module MGQ_MpWorldStory
     note_teller
     take_pending if quiet?
     end_view
+    play_route_fix
     play_queued
     if MGQ_Multiplayer::Bridge.frame_number - @checked >= CHECK_FRAMES
       @checked = MGQ_Multiplayer::Bridge.frame_number
@@ -868,6 +887,96 @@ module MGQ_MpWorldStory
     MGQ_MpCoopChoices.story_passed(before["p"], after["p"]) if after["p"] > before["p"]
     route = route_index(after)
     MGQ_MpCoopChoices.raid_decision(route) if route && route_index(before) != route && after["p"] >= MGQ_MpStoryIds.great_decision
+    check_route(before, after)
+  end
+
+  # Compares the save's side of the Great Decision with the world's route once the world's story
+  # was laid over it, and has the route's own half wait to play at the next quiet moment, before any
+  # other story event, where they differ (user decision 2026-11-18, "Route fix first"); a repair
+  # shows nothing on screen. A fix that waits, or the world's route the player is asked to confirm,
+  # plays that half already.
+  #
+  # @param before [Hash] The player's counters before.
+  # @param after [Hash] The counters of the story written into theirs.
+  def self.check_route(before, after)
+    return if @route_fix
+
+    world = self.world
+    sides = MGQ_MpStoryIds.side_switches.map { |id| $game_switches[id] ? true : false }
+    played = ROUTES.each_with_index.select { |name, at| before["r#{MGQ_MpStoryIds.route_variables[at]}"].to_i > 0 || before["clear"].include?(name) }.map { |name, _at| name }
+    answer = MGQ_Multiplayer::Bridge.call(ROUTE_FIX_TOPIC, "world" => world ? world["route"] : nil, "p" => after["p"], "sides" => sides, "played" => played)
+    return unless answer.is_a?(Hash)
+
+    index = answer["outcome"].to_i
+    return log_once([:route_confirm, index], "the save's side differs from the world's #{ROUTE_NAMES[index]} route: the route's own half the player confirms plays it") if MGQ_MpCoopChoices.decision_waits?(index)
+
+    commands = quiet_commands(MGQ_MpCoopChoices.raid_decision_commands(index))
+    return log_once([:route_unfixed, index], "the save's side differs from the world's #{ROUTE_NAMES[index]} route, but the game names no own half of it to play: #{answer['why']}") if commands.empty?
+
+    @route_fix = { :index => index, :keep => answer["keep"] ? true : false, :roster => MGQ_MpStoryState.roster_ids, :commands => commands }
+    log("the route's own half of the world's #{ROUTE_NAMES[index]} route waits to play before any other story event: #{answer['why']}")
+  rescue => e
+    log_once([:check_route, e.class], "comparing the save's side with the world's route failed: #{e.class}: #{e.message}")
+  end
+
+  # Leaves out of commands what only shows something (SHOWING_CODES, SHOWING_SCRIPTS), a script's
+  # continued lines with it, and the end of the list, which play_route_fix puts back.
+  #
+  # @param commands [Array<RPG::EventCommand>] The commands, ending with the list's end.
+  # @return [Array<RPG::EventCommand>] The commands that change something, none when only the end was left.
+  def self.quiet_commands(commands)
+    kept = []
+    dropping = false
+    commands[0...-1].each do |command|
+      dropping = false unless command.code == 655
+      next if dropping
+
+      if SHOWING_CODES.include?(command.code) || (command.code == 355 && SHOWING_SCRIPTS.include?(command.parameters[0].to_s.strip))
+        dropping = command.code == 355
+        next
+      end
+      kept << command
+    end
+    kept.empty? ? [] : kept + [commands.last]
+  end
+
+  # Reports whether the route's own half waits to play, the repair's (check_route) or the one the
+  # player confirms on the world's route's screen (MGQ_MpCoopChoices.route_waits?), which holds every
+  # other story event, the runs handed to the player and the catch-up's look until it played (user
+  # decision 2026-11-18, "Route fix first").
+  #
+  # @return [Boolean] Whether it waits.
+  def self.route_fix_waits?
+    @route_fix || (defined?(MGQ_MpCoopChoices) && MGQ_MpCoopChoices.route_waits?) ? true : false
+  end
+
+  # Plays the route's own half that waits, once the player is free on the map, ending with
+  # route_fixed.
+  def self.play_route_fix
+    fix = @route_fix
+    return unless fix && !fix[:playing] && MGQ_MpOverworldSync.map_free?
+
+    fix[:playing] = true
+    commands = fix[:commands][0...-1] + [command(355, ["MGQ_MpWorldStory.route_fixed"]), command(0, [])]
+    log("playing the route's own half of the world's #{ROUTE_NAMES[fix[:index]]} route now: #{commands.map { |entry| entry.code }.join(' ')}")
+    if defined?(MGQ_MpCoopEvents)
+      MGQ_MpCoopEvents.as_own { $game_map.interpreter.setup(commands, 0) }
+    else
+      $game_map.interpreter.setup(commands, 0)
+    end
+  end
+
+  # Ends the route's own half once it played: the companions it took away come back where the
+  # player got them on a route they played (user decision 2026-11-01), and the repair is logged.
+  # Called by the last command play_route_fix plays.
+  def self.route_fixed
+    fix = @route_fix
+    @route_fix = nil
+    return unless fix
+
+    gone = fix[:keep] ? fix[:roster] - MGQ_MpStoryState.roster_ids : []
+    gone.each { |id| MGQ_MpStoryState.bring(id) }
+    log("the save's side follows the world's #{ROUTE_NAMES[fix[:index]]} route now#{gone.empty? ? '' : ", keeping #{gone.join(', ')}, whom the player got on a route they played"}")
   end
 
   # Gives the player the personal half of the world's return to the Great Decision, which the game
@@ -887,11 +996,11 @@ module MGQ_MpWorldStory
   end
 
   # Reports whether commands wait to play once the player is free, as the personal half of a
-  # return to the Great Decision.
+  # return to the Great Decision or of the world's route (route_fix_waits?).
   #
   # @return [Boolean] Whether they do.
   def self.queued?
-    @queued ? true : false
+    @queued || route_fix_waits? ? true : false
   end
 
   # Plays the commands that wait, once the player is free on the map, taking the player out of a
@@ -933,8 +1042,19 @@ module MGQ_MpWorldStory
     restore_roster
     world = self.world
     route = ROUTES.index(world && world["route"])
-    MGQ_MpOverworldSync.notice(route ? "The world took the #{ROUTE_NAMES[route]} route first." : "The world's story goes on without your route.")
+    label = route ? decision_label(route) : nil
+    MGQ_MpOverworldSync.notice(route ? "The world took the #{ROUTE_NAMES[route]} route first#{label ? ": #{label}" : ''}." : "The world's story goes on without your route.")
     MGQ_MpCoopGather.join_story if defined?(MGQ_MpCoopGather)
+  end
+
+  # Names an outcome of the Great Decision as the choice's screen names it.
+  #
+  # @param index [Integer] The outcome.
+  # @return [String, nil] Its label, such as "Side with the Goddess Ilias (Judgement)"; nil while the
+  #   DLL named none.
+  def self.decision_label(index)
+    outcome = defined?(MGQ_MpCoopChoices) ? MGQ_MpCoopChoices.table["decision"][index] : nil
+    outcome ? outcome["label"] : nil
   end
 
   # Brings back the companions the player's own branch of the Great Decision took away, once the

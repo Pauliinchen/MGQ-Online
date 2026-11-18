@@ -83,7 +83,7 @@ A character below the world's catch-up level gains more experience from battles,
 
 ## The Great Decision
 
-- **The first route chosen is the world's.** The first player to choose a route at the Great Decision chooses it for the whole world: from then on the choice offers only that route until the world finished it, and says "The whole world plays this route." A player who chose another route at the same moment reads "The world took the \<route> route first." and is taken to the story.
+- **The first route chosen is the world's.** The first player to choose a route at the Great Decision chooses it for the whole world: from then on the choice offers only that route until the world finished it, and says "The whole world plays this route." A player who chose another route at the same moment reads "The world took the \<route> route first: \<the world's choice>." with the choice as the Great Decision shows it, and is taken to the story. A save that still holds the other side, such as one that chose on its own, takes the world's side, with its companions, before any other story event; anyone you got on a route you played stays with you.
 - **Carried past it:** a player the world's story carries past the Great Decision confirms the world's route on the screen of choices, which plays their own side's part of it.
 - **Back to the Great Decision:** a finished route's credits take the world back to the Great Decision, and every player still on that route follows; the next route is chosen there, among those the world hasn't finished. The third way (Chaos) shows only once the world finished both others.
 - **No reset:** the Reaper can't turn back time in a Raid World ("Time cannot be reset in a Raid World.").

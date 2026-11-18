@@ -3,6 +3,10 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
+#                            - Expected the notice of a route the world took first to name the outcome as the choice's screen does
+#                            - Checked that the route's own half leaves out what only shows something
+#                            - Checked that story waits while the world's route waits to be confirmed
+#                            - Gave the co-op events' stand-in the player's own repair
 #      Paulinchen  2026-11-13: Checked that a save loaded from the title starts the world's story once
 #                            - Dropped the walk of the track's runs, which the DLL hands to the save's log
 #      Paulinchen  2026-11-11: Checked what the scripts hand the DLL to lay a take and that they write what it laid, and nothing of a take it did not lay
@@ -143,6 +147,9 @@ module MGQ_MpCoopEvents
 
   # Answers that no self switch is a chest's.
   def self.chest_key?(_key); false; end
+
+  # Sets up a list as the player's own repair, which nothing here tells.
+  def self.as_own; yield; end
 end
 
 # Stands in for gathering: counts in $joined how often the player teleports to the story.
@@ -512,7 +519,8 @@ $brought = []
 def MGQ_MpStoryState.bring(id); $brought << id; end
 frames(2)
 check("the world's route comes, the companions the player's own decision took away come back, and the player is told and goes to the story",
-      [$game_variables[1141], $game_variables[1142], $brought, $notices, $joined], [0, 1, [26], ["The world took the Monster Realm route first."], 1])
+      [$game_variables[1141], $game_variables[1142], $brought, $notices, $joined], [0, 1, [26], ["The world took the Monster Realm route first: Side with the Goddess Ilias (Judgement)."], 1])
+check("while the world's route waits to be confirmed, every other story event waits for its own half", [story.route_fix_waits?, story.queued?], [true, true])
 
 # The world going back to the Great Decision from the route the player is on.
 $notices.clear
@@ -661,6 +669,38 @@ MGQ_MpHooks.before(Game_Variables, :[]=, "world_story_test") { |id, _value| $unj
 frames(1)
 check("but once it ended", $game_variables[1001], 41)
 check("outside the frozen fights' write journal", $unjournaled, [1001])
+
+# A save that kept Alice's side under the world's Ilias route (#91): the DLL names the repair, and
+# the route's own half plays at the next quiet moment, holding every other story event until it
+# ended, without a notice.
+$notices.clear
+$setups = []
+$game_switches[4] = true
+$game_switches[5] = false
+$game_variables[1141] = 0
+$game_variables[1142] = 71
+$route_asks = []
+MGQ_MpCoopChoices.forget("a save was loaded")
+fake.answer("choices.route_fix") { |request| $route_asks << request; { "outcome" => 1, "keep" => false, "why" => "the save holds the side of the ad route under the world's mr route" } }
+on_route = { "rev" => 9, "part" => "mr", "route" => "mr", "done" => ["mr"], "open" => ["mr"], "checkpoints" => ["1", "2", "3"] }
+tell_status(fake, "world" => on_route)
+frames(1)
+$takes << keys_take([[1, 1001, 42]], 10)
+tell_status(fake, "pending" => true, "world" => on_route)
+frames(3)
+check("the lay asks the DLL with the save's side, and the route's own half of the Ilias route plays before any other story event",
+      [$route_asks.last.values_at("world", "p", "sides"), story.route_fix_waits?, story.queued?, ($setups.last || []).map { |entry| entry.code }.last(4)],
+      [["mr", 42, [true, false]], true, true, [121, 121, 355, 0]])
+fake.answer("choices.route_fix") { |_request| nil }
+story.route_fixed
+check("its end lets story go on, and nothing showed on screen", [story.route_fix_waits?, $notices], [false, []])
+showing = [c(122, [1002, 1002, 0, 0, 112]), c(101, ["alice_fc5", 3, 0, 2]), c(401, ["Text"]), c(221, []), c(355, ["delete_actor_ex(5)"]), c(655, ["add_actor_ex_nc(26)"]),
+           c(355, ["call_party_edit"]), c(230, [60]), c(121, [5, 5, 0]), c(222, []), c(0, [])]
+check("the route's own half leaves out its text, fades, waits and the party's screen, and keeps what changes the party and the side",
+      story.quiet_commands(showing).map { |command| [command.code, command.parameters[0]] }, [[122, 1002], [355, "delete_actor_ex(5)"], [655, "add_actor_ex_nc(26)"], [121, 5], [0, nil]])
+$game_switches[4] = false
+$game_variables[1142] = 0
+$game_variables[1141] = 1
 
 # A loaded save and a new game: the relay places the player again, a new game anew by its story.
 $story_staged.clear
