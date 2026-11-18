@@ -2,6 +2,7 @@
 #  world_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Held nothing of the shared story: dropped the held values, their index and every read of them
 #      Paulinchen  2026-11-11: Had the DLL drop the fights that are over before a take of the relay is laid by their held values
 #                            - Told the version of the list it keeps
 #      Paulinchen  2026-11-05: Left the world's list of frozen fights and when a fight is over to the DLL, which keeps both, and sent the story keys it asks for
@@ -21,9 +22,10 @@
 # once the player won its battle, its pools are defeated, or the player's or the world's story beat
 # its boss or the fight the other side plays in its stead, and that is final for the world. Each
 # frozen fight is one key of the relay's story tracks by its troop (f<troop>), which this script
-# sends as the DLL asks (writes); ENDED replaces a fight that ended for every game. An entry's held
-# keys are the switches, variables and self switches the world's story holds at their value from
-# before the fight's event ran (see MGQ_MpWorldStory.held_value), kept here as the game's values.
+# sends as the DLL asks (writes); ENDED replaces a fight that ended for every game. A fight holds
+# nothing of the shared story (user decision 2026-11-18, "Holds nothing"): the DLL drops the story
+# values an earlier release's fight held, and the relay never takes the writes of an event whose
+# battle was lost.
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpWorldFreeze
@@ -54,9 +56,6 @@ module MGQ_MpWorldFreeze
   # The DLL's topic that forgets the fights and the battles won.
   FORGET_TOPIC = "freeze.fights.forget"
 
-  # The letters the log names the held keys' kinds by: a switch, a variable, a self switch.
-  KIND_LETTERS = ["s", "v", "ss"]
-
   extend MGQ_MpLog
 
   # What starts this script's lines in the log.
@@ -73,8 +72,6 @@ module MGQ_MpWorldFreeze
   # Forgets the list kept here.
   def self.clear
     @entries = []
-    @index = [{}, {}, {}]
-    @held = []
     @version = nil
     @checked_at = nil
   end
@@ -112,15 +109,12 @@ module MGQ_MpWorldFreeze
     take_state(answer) unless answer["version"] == @version
   end
 
-  # Takes the list the DLL handed, its held values made the game's.
+  # Takes the list the DLL handed.
   #
-  # @param answer [Hash] "version", "entries" and "held".
+  # @param answer [Hash] "version" and "entries".
   def self.take_state(answer)
     @version = answer["version"]
-    @entries = Array(answer["entries"]).map { |entry| game_entry(entry) }
-    @held = Array(answer["held"]).map { |kind, key, value| [kind, key, MGQ_MpStoryKeys.game_value(kind, value)] }
-    @index = [{}, {}, {}]
-    @held.each { |kind, key, value| @index[kind][key] = value if @index[kind] }
+    @entries = Array(answer["entries"])
   end
 
   # Sends the story keys the DLL asks the relay to keep: each fight, or ENDED.
@@ -157,45 +151,6 @@ module MGQ_MpWorldFreeze
   # @return [Hash, nil] The entry, nil while no fight against it is frozen.
   def self.entry(troop)
     entries.find { |entry| entry["troop"] == troop.to_i }
-  end
-
-  # Reads the value the world's story holds a switch, variable or self switch at while a fight is
-  # frozen.
-  #
-  # Called for every key of every comparison of the story, so it must stay cheap.
-  #
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @return [Array, nil] true and the value, nil for a key no frozen fight holds.
-  def self.held_value(kind, key)
-    return nil if @entries.empty?
-
-    check
-    values = @index[kind]
-    values && values.key?(key) ? [true, values[key]] : nil
-  rescue
-    nil
-  end
-
-  # Has the DLL drop the fights that are over before it reads the held values itself, as
-  # held_value asks before it reads, so a fight that ended holds nothing of what the relay hands.
-  def self.refresh
-    check unless @entries.empty?
-  rescue => e
-    log_once(:refresh, "looking which frozen fights are over failed: #{e.class}: #{e.message}")
-  end
-
-  # Lists every held key of the frozen fights, the oldest fight's value for a key two hold, asked
-  # anew, since the caller puts these values into a story.
-  #
-  # @return [Array<Array>] Each key as kind, key and value.
-  def self.held
-    return [] if @entries.empty?
-
-    check(true)
-    @held.dup
-  rescue
-    []
   end
 
   # Notes the player's own frozen fight and has the DLL ask the relay to keep it for the world.
@@ -273,28 +228,13 @@ module MGQ_MpWorldFreeze
     log_once(:world_told, "following the world's story for the frozen fights failed: #{e.class}: #{e.message}")
   end
 
-  # Turns an entry into what the DLL takes: its fields alone, each held value as the DLL takes it
-  # (MGQ_MpStoryKeys.plain_of), a value no story carries left out.
+  # Turns an entry into what the DLL takes: its fields alone, holding no story value.
   #
   # @param entry [Hash] The entry.
   # @return [Hash] The entry.
   def self.plain_entry(entry)
-    held = Array(entry["held"]).map do |kind, key, value|
-      plain = MGQ_MpStoryKeys.plain_of(kind, value)
-      next log_once([:unsent, kind, key], "left the held #{KIND_LETTERS[kind]}#{key} out: its value is no kind the story carries") if plain.nil?
-
-      [kind, key, plain]
-    end
     { "troop" => entry["troop"], "site" => entry["site"], "outer" => entry["outer"], "scene" => entry["scene"] ? true : false,
-      "tableau" => entry["tableau"], "spot" => entry["spot"], "held" => held.compact }
-  end
-
-  # Turns an entry the DLL read into the game's values, see plain_entry.
-  #
-  # @param entry [Hash] The entry.
-  # @return [Hash] The entry.
-  def self.game_entry(entry)
-    entry.merge("held" => Array(entry["held"]).map { |kind, key, value| [kind, key, MGQ_MpStoryKeys.game_value(kind, value)] })
+      "tableau" => entry["tableau"], "spot" => entry["spot"], "held" => [] }
   end
 end
 

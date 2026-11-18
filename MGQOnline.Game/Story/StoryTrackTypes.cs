@@ -2,6 +2,7 @@
 //  StoryTrackTypes.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Named the keys an earlier release's frozen fights held in a whole track
 //      Paulinchen  2026-10-31: Kept the routes the Great Decision offers in the world's summary
 //                            - Kept where the world's log starts in its summary, and the world's story there with a whole track
 //                            - Read the cursors of the save's log
@@ -93,6 +94,12 @@ public sealed record TrackState(string Why, string Track, string Part, int? Gate
     /// <see langword="null"/> for a relay that tells none.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Log { get; init; }
+
+    /// <summary>
+    /// Gets the keys the world's frozen fights of an earlier release held, whose value the world may
+    /// keep stale, as that release wrote each at its held value; empty for none.
+    /// </summary>
+    public IReadOnlyList<string> DroppedHolds { get; init; } = [];
 }
 
 /// <summary>

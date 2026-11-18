@@ -2,6 +2,8 @@
 //  story_tracks.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked that a frozen fight comes in without held story values and those an earlier release kept drop at the first load
+//                            - Checked that the keys a dropped hold named go to every game with the whole track
 //      Paulinchen  2026-11-13: Kept the last writer of each key in the tracks' store
 //                            - Named the game's session in each batch
 //      Paulinchen  2026-11-11: Checked that a sync without a level keeps the gate shut whatever level the game named before
@@ -264,6 +266,25 @@ test("steps the world never shares are kept as its value and answered as steps",
   await write(world, ALICE, 2, [["f868", "map:5:6:7|x"]]);
   assert.deepEqual((await write(world, ALICE, 3, [["v1075", "n15"]])).keys, {}, "a battle scene's step goes in once a fight of it is frozen");
   assert.deepEqual((await write(world, ALICE, 4, [["v1062", "n4"]])).keys, { v1062: { code: TRACK_CODE.step, value: "n3" } });
+});
+
+test("a frozen fight holds no story value: a fight a game sends comes in without, and those an earlier release kept drop theirs at the world's first load, logged (#92)", async () => {
+  const store = memoryStore();
+  const world = await startedWorld(18, [], { store });
+  const fight = "map:5:6:7|map:5:6:7|0|5|r|6|5.1.1.8";
+  await write(world, ALICE, 1, [["f870", `${fight}|v1075~n16`]]);
+  await store.commit({ keys: [{ track: WORLD_TRACK, set: [["f868", `${fight}|v1075~n16,s31~T`]] }] });
+
+  const lines = [];
+  const sent = [];
+  const restarted = new StoryTracks(store, { mapping: async () => MAPPING, send: (player, text) => sent.push(JSON.parse(text.slice("track ".length))), log: (line) => lines.push(line) });
+  await restarted.enter(ALICE, 0);
+  await restarted.frame(ALICE, `track ${JSON.stringify({ t: "sync", level: { best: 99, cap: null } })}`);
+  const kept = new Map(await store.getKeys(WORLD_TRACK));
+
+  assert.deepEqual([kept.get("f870"), kept.get("f868")], [`${fight}|`, `${fight}|`]);
+  assert.deepEqual(lines, ["dropped the story values 1 frozen fight(s) of an earlier release held: f868; the games of the players who hold them write s31, v1075 again"]);
+  assert.deepEqual(sent.find((frame) => frame.t === "state").dropped_holds, ["s31", "v1075"]);
 });
 
 test("a frozen fight's end is final", async () => {

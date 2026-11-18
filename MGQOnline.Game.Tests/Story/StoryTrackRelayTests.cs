@@ -2,6 +2,7 @@
 //  StoryTrackRelayTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Expected a frozen fight to reach the other game without the story values its earlier release's record held
 //      Paulinchen  2026-11-13: Checked that the game's retry of a lost battle drops the lost attempt's battle writes and sends the won attempt's
 //                            - Named the lost battle whose writes go but its affection a raid boss fight that waits to be fought again
 //                            - Checked that an event's writes reach the other game as one batch at its end, a lost battle's only with its affection, a save's mid-event after a crash and a parallel loop's after ten seconds
@@ -407,7 +408,7 @@ public sealed class StoryTrackRelayTests : IDisposable
     /// <summary>
     /// Asserts that the keys and values one game's scripts stage (a switch, a self switch, a whole
     /// number, a text, a Float and a frozen fight) reach the other game's scripts through the relay's
-    /// track as the same values, and that a run handed over after them reaches the other game's replay with the
+    /// track as the same values, the fight without the story values its record held (#92), and that a run handed over after them reaches the other game's replay with the
     /// same keys and start values.
     /// </summary>
     [Fact]
@@ -444,6 +445,7 @@ public sealed class StoryTrackRelayTests : IDisposable
         Pump();
         RubyHash pushed = StoryPlain.TakeOf(bob.Take()!);
         RubyHash run = bob.NextRun()!.Write();
+        rows[^1].AsArray()[2].AsHash()["held"] = new RubyArray();
 
         Assert.Equal(Sorted(rows), Sorted(pushed["keys"].AsArray()));
         Assert.Equal((Sorted(before), start), (Sorted(run["keys"].AsArray()), run["start"]));

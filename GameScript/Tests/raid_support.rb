@@ -2,6 +2,7 @@
 #  raid_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Dropped the answer of the held values a world entry picked, which holds none now
 #      Paulinchen  2026-11-08: Answered the frozen fights' records, their check and end, tableau, fresh start and items given back with the values each test sets
 #      Paulinchen  2026-11-05: Took the noted requests from bridge_support.rb
 #                            - Answered the pools and the battle that fights them with the values each test sets
@@ -94,9 +95,6 @@ class RaidAnswers
   #   and "dropped" ([troop, why] of each record whose fight is over).
   attr_accessor :checked
 
-  # @return [Hash, nil] What freeze.records.held answers ("start" and "undone"), nil for every row.
-  attr_accessor :held
-
   # @return [Hash] What freeze.records.end answers over ENDING: "won", "record", "spot" and "whose".
   attr_accessor :ending
 
@@ -126,9 +124,6 @@ class RaidAnswers
       note("freeze.undo", request) && { "values" => Array(request["rows"]).map { |kind, key, _personal, _before| @undo[[kind, key]] }, "items" => @items }
     end
     fake.answer("freeze.records.check") { |request| note("freeze.records.check", request) && @checked }
-    fake.answer("freeze.records.held") do |request|
-      note("freeze.records.held", request) && (@held || { "start" => request["start"].map { true }, "undone" => request["undone"].map { true } })
-    end
     fake.answer("freeze.records.end") { |request| note("freeze.records.end", request) && ENDING.merge(@ending) }
     fake.answer("freeze.tableau") do |request|
       note("freeze.tableau", request) && (@tableau || { "map" => request["map"], "at" => nil, "blocked" => [request["event"]], "callers" => 0 })
@@ -145,7 +140,6 @@ class RaidAnswers
     @undo = {}
     @items = []
     @checked = { "listed" => [], "dropped" => [] }
-    @held = nil
     @ending = {}
     @tableau = nil
     @fresh = { "start" => nil, "refusal" => "the test set no fresh start" }

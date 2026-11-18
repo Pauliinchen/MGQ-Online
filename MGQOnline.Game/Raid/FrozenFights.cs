@@ -2,6 +2,8 @@
 //  FrozenFights.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Held nothing of the shared story: dropped the story values an earlier release's fight held with a log line, asking for the world's values to be laid again
+//                            - Named the keys a dropped hold held, whose own values the player's game writes again
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -20,7 +22,8 @@ namespace MGQOnline.Game.Raid;
 /// player until the fight is over (<see cref="EndReason"/>), the one decision every caller asks.
 /// Each fight is one key of the relay's story tracks by its troop, merged here as a union by troop;
 /// a fight that ended is final for the world, with the fight the other side plays in its stead.
-/// An entry's held keys are the story values the world's story holds while it is frozen.
+/// A fight holds nothing of the shared story (user decision 2026-11-18, "Holds nothing"): the
+/// story values an earlier release's fight held are dropped as it comes.
 /// </summary>
 /// <param name="alternatives">The troops the other side fights in a troop's stead.</param>
 /// <param name="log">Writes a line of the log.</param>
@@ -30,16 +33,6 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
     /// The frozen fights the list holds at most.
     /// </summary>
     public const int MaxEntries = 32;
-
-    /// <summary>
-    /// The held keys one frozen fight has at most.
-    /// </summary>
-    public const int MaxHeld = FrozenFightText.MaxHeld;
-
-    /// <summary>
-    /// The letters the log names the held keys' kinds by.
-    /// </summary>
-    private static readonly string[] KindLetters = ["s", "v", "ss"];
 
     /// <summary>
     /// The frozen fights that have not ended, oldest first.
@@ -93,10 +86,11 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
     public IReadOnlyList<RubyHash> Entries => _entries;
 
     /// <summary>
-    /// Gets every held key of the frozen fights, the oldest fight's value for a key two hold:
-    /// [kind, key, value] each.
+    /// Gets or sets what lays the world's values over the player's story again, called with why and
+    /// the keys held once the story values an earlier release's fight held were dropped, which a lay
+    /// may have written and that release wrote at their held values.
     /// </summary>
-    public IReadOnlyList<RubyArray> Held { get; private set; } = [];
+    public Action<string, IReadOnlyList<StoryKey>>? HoldsDropped { get; set; }
 
     /// <summary>
     /// Forgets the fights and the battles won, as at the title.
@@ -199,7 +193,7 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(over);
-        if (Clean(entry) is not { } clean)
+        if (Clean(entry, "the player's") is not { } clean)
         {
             log("refused to note a frozen fight that is no entry");
             return false;
@@ -243,7 +237,7 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
                 continue;
             }
 
-            if (value is not RubyHash fight || !BossTable.IsBoss(troop) || Clean(fight) is not { } clean)
+            if (value is not RubyHash fight || !BossTable.IsBoss(troop) || Clean(fight, "the world's") is not { } clean)
             {
                 LogOnce($"unread {troop}", $"dropped the world's frozen fight against troop {troop}: this game cannot read it");
                 continue;
@@ -329,12 +323,40 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
     }
 
     /// <summary>
-    /// Reads an entry as another game reads it back from the relay's track.
+    /// Reads an entry as another game reads it back from the relay's track, without the story values
+    /// an earlier release's fight held, whose drop is logged once and lays the world's values again.
     /// </summary>
     /// <param name="entry">The entry.</param>
+    /// <param name="source">Whose it is, for the log.</param>
     /// <returns>The entry, null for one that is none or longer than the relay keeps.</returns>
-    private static RubyHash? Clean(RubyHash entry) =>
-        entry["troop"] is RubyInteger troop && FrozenFightText.Write(entry) is { } text ? FrozenFightText.Read(troop.AsInt(), text) : null;
+    private RubyHash? Clean(RubyHash entry, string source)
+    {
+        if (entry["troop"] is not RubyInteger troop)
+        {
+            return null;
+        }
+
+        StoryKey[] held = entry["held"] is RubyArray values ? [.. values.Select(row => row.AsArray()).Select(row => StoryPlain.KeyOf(row[0], row[1]))] : [];
+        var bare = new RubyHash();
+        foreach ((RubyValue key, RubyValue value) in entry)
+        {
+            bare[key] = value;
+        }
+
+        bare["held"] = new RubyArray();
+        if (FrozenFightText.Write(bare) is not { } text || FrozenFightText.Read(troop.AsInt(), text) is not { } clean)
+        {
+            return null;
+        }
+
+        if (held.Length > 0 && _told.Add($"dropped {_world} {troop.AsInt()} {source}"))
+        {
+            log($"dropped the {held.Length} story value(s) {source} frozen fight against troop {troop.AsInt()} held ({string.Join(", ", held)}): a frozen fight holds nothing of the shared story");
+            HoldsDropped?.Invoke($"{source} frozen fight against troop {troop.AsInt()} held story values", held);
+        }
+
+        return clean;
+    }
 
     /// <summary>
     /// Notes the fights a world's story carries as ended, with the fights the other side plays in
@@ -390,8 +412,8 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
     }
 
     /// <summary>
-    /// Merges a fight into the list: a fight already known gains the held keys it lacks, its own
-    /// value winning a key both hold; a fight that ended for the world is refused.
+    /// Merges a fight into the list: a fight not known yet joins it; a fight that ended for the world
+    /// is refused.
     /// </summary>
     /// <param name="entry">The fight.</param>
     /// <param name="source">Whose it is, for the log.</param>
@@ -415,45 +437,17 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
             }
 
             _entries.Add(entry);
-            log($"took {source} frozen fight against troop {troop}, holding {HeldText(entry["held"].AsArray())}");
+            log($"took {source} frozen fight against troop {troop}");
             return true;
         }
 
-        RubyArray have = known["held"].AsArray();
-        var keys = new HashSet<(RubyValue, RubyValue)>(have.Select(row => (row.AsArray()[0], row.AsArray()[1])));
-        List<RubyValue> added = [.. entry["held"].AsArray().Where(row => !keys.Contains((row.AsArray()[0], row.AsArray()[1]))).Take(Math.Max(MaxHeld - have.Count, 0))];
-        if (added.Count == 0)
-        {
-            return false;
-        }
-
-        known["held"] = new RubyArray(have.Concat(added));
-        log($"{source} frozen fight against troop {troop} also holds {HeldText(new RubyArray(added))}");
-        return true;
+        return false;
     }
 
     /// <summary>
-    /// Rebuilds the held keys, the oldest fight's value winning a key two hold.
+    /// Notes that the list changed, which a reader finds by <see cref="Version"/>.
     /// </summary>
-    private void Rebuild()
-    {
-        var seen = new HashSet<(RubyValue, RubyValue)>();
-        var held = new List<RubyArray>();
-        foreach (RubyHash entry in _entries)
-        {
-            foreach (RubyValue row in entry["held"].AsArray())
-            {
-                RubyArray each = row.AsArray();
-                if (seen.Add((each[0], each[1])))
-                {
-                    held.Add(each);
-                }
-            }
-        }
-
-        Held = held;
-        Version++;
-    }
+    private void Rebuild() => Version++;
 
     /// <summary>
     /// Writes a line of the log once per key.
@@ -468,24 +462,4 @@ public sealed class FrozenFights(Func<int, IReadOnlyList<int>> alternatives, Act
         }
     }
 
-    /// <summary>
-    /// Names held keys for the log.
-    /// </summary>
-    /// <param name="held">Each key as kind, key and value.</param>
-    /// <returns>Such as "v1075 14, s31 false", at most ten.</returns>
-    private static string HeldText(RubyArray held)
-    {
-        if (held.Count == 0)
-        {
-            return "nothing";
-        }
-
-        IEnumerable<string> names = held.Take(10).Select(row =>
-        {
-            RubyArray each = row.AsArray();
-            string key = each[1] is RubyArray parts ? string.Join(".", parts.Select(part => part.ToString())) : each[1].ToString()!;
-            return $"{KindLetters[Math.Clamp(each[0].AsInt(), 0, 2)]}{key} {each[2]}";
-        });
-        return string.Join(", ", names) + (held.Count > 10 ? ", ..." : string.Empty);
-    }
 }

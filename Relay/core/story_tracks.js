@@ -2,6 +2,8 @@
 //  story_tracks.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Kept every frozen fight without the story values an earlier release's fight held, dropping those the world kept once at its first load with a log line
+//                            - Kept the keys the dropped holds named in the world's summary and told them with every whole track, so the games of the players who hold their real values write them again
 //      Paulinchen  2026-11-13: Kept the player whose write last changed each key in the store, so a run after a restart still finds it
 //                            - Numbered each batch by the game's session and refused a batch of an older save the player played past
 //                            - Told the relay's log of every batch, key and run it refused, dropped or took already
@@ -49,6 +51,9 @@ import {
  * The word every text frame of the tracks starts with, both ways, as `track <JSON>`.
  */
 export const TRACK_FRAME = "track";
+
+/** The fields of a frozen fight's text, the story values it held last. */
+const FREEZE_FIELDS = 8;
 
 /**
  * The world's own track; a player's track is named `t<number>`.
@@ -252,6 +257,43 @@ function valueFits(key, value, limits) {
 }
 
 /**
+ * Drops the story values a frozen fight of an earlier release held, its text's last field, as a
+ * frozen fight holds nothing of the shared story (user decision 2026-11-18); a fight that ended
+ * stays as it is.
+ *
+ * @param {string} value The fight's text, see FrozenFightText in the game's DLL.
+ * @returns {string} The text with an empty last field.
+ */
+export function withoutHeld(value) {
+  const fields = value.split("|");
+  return value === FREEZE_ENDED || fields.length !== FREEZE_FIELDS ? value : [...fields.slice(0, -1), ""].join("|");
+}
+
+/**
+ * Names the story keys a frozen fight of an earlier release held, its text's last field: `s31~T`,
+ * `v1075~n14` and `x138.13.A~T`, a self switch's letter escaped as `%XX` bytes.
+ *
+ * @param {string} value The fight's text, see FrozenFightText in the game's DLL.
+ * @returns {string[]} The keys as the tracks name them, such as `v1075` or `ss138.13.A`.
+ */
+export function heldKeysOf(value) {
+  const fields = value.split("|");
+
+  if (value === FREEZE_ENDED || fields.length !== FREEZE_FIELDS || fields.at(-1) === "") {
+    return [];
+  }
+
+  return fields.at(-1).split(",").map((held) => held.slice(0, held.indexOf("~"))).flatMap((name) => {
+    if (/^[sv][1-9]\d*$/.test(name)) {
+      return [name];
+    }
+
+    const self = /^x([1-9]\d*)\.([1-9]\d*)\.(.+)$/.exec(name);
+    return self ? [`ss${self[1]}.${self[2]}.${self[3].replace(/%([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))}`] : [];
+  });
+}
+
+/**
  * Reports whether a player's level opens a part's gate: their highest base level reached it, or the
  * highest level another mod lets that character reach is below the gate and reached.
  *
@@ -443,9 +485,9 @@ export class StoryTracks {
    * Makes the tracks.
    *
    * @param {TrackStore} store Where they live.
-   * @param {{mapping: () => Promise<object>, pins?: () => Promise<{pinOf: (key: string) => string | undefined, keys: string[]}>, story?: () => Promise<{keys: Map<string, string>, route: string, checkpoints: Map<string, Map<string, string>>} | undefined>, send: (player: string, text: string) => void, note?: (what: string, why: string, id: string) => void, limits?: typeof TRACK_LIMITS, clock?: () => number}} options The story mapping as games read it; the pins an admin set (the keyed story's, story.js pinOf, which also reads the ranges an older relay pinned at off) with the keys pinned one by one; the world's keyed story (story.js trackStart), which a world without tracks starts them from; how a frame reaches a player's game; what counts each batch (`write` or `run`), key (`key`) and run (`run`) the tracks refused, dropped or took already, with the code and the id it names, see SyncTally; the limits; the clock.
+   * @param {{mapping: () => Promise<object>, log?: (line: string) => void, pins?: () => Promise<{pinOf: (key: string) => string | undefined, keys: string[]}>, story?: () => Promise<{keys: Map<string, string>, route: string, checkpoints: Map<string, Map<string, string>>} | undefined>, send: (player: string, text: string) => void, note?: (what: string, why: string, id: string) => void, limits?: typeof TRACK_LIMITS, clock?: () => number}} options The story mapping as games read it; the pins an admin set (the keyed story's, story.js pinOf, which also reads the ranges an older relay pinned at off) with the keys pinned one by one; the world's keyed story (story.js trackStart), which a world without tracks starts them from; how a frame reaches a player's game; what counts each batch (`write` or `run`), key (`key`) and run (`run`) the tracks refused, dropped or took already, with the code and the id it names, see SyncTally; the limits; the clock; where a line of the relay's log goes.
    */
-  constructor(store, { mapping, pins = async () => ({ pinOf: () => undefined, keys: [] }), story = async () => undefined, send, note = () => {}, limits = TRACK_LIMITS, clock = Date.now }) {
+  constructor(store, { mapping, log = () => {}, pins = async () => ({ pinOf: () => undefined, keys: [] }), story = async () => undefined, send, note = () => {}, limits = TRACK_LIMITS, clock = Date.now }) {
     /** The store. */
     this.store = store;
     /** Reads the story mapping. */
@@ -458,6 +500,8 @@ export class StoryTracks {
     this.send = send;
     /** Counts what the tracks refused, dropped or took already. */
     this.note = note;
+    /** Writes a line of the relay's log. */
+    this.log = log;
     /** The limits. */
     this.limits = limits;
     /** The clock, which dates each revision of the world's track. */
@@ -1152,7 +1196,7 @@ export class StoryTracks {
         return { code: TRACK_CODE.ended, value: FREEZE_ENDED };
       }
 
-      draft.set(key, value);
+      draft.set(key, withoutHeld(value));
       return null;
     }
 
@@ -1686,6 +1730,7 @@ export class StoryTracks {
     this.reply(player, {
       t: "state", why, track, rev: record.track?.rev ?? this.meta.rev, part: record.track?.part ?? this.meta.part, gate, ...(move ? { move } : {}),
       world: summaryOf(this.meta, this.runningRoute()), mapping: this.rules.rev, seq: record.seq, session: record.session, keys, chests: { ...record.chests }, tellings, cursor, last, log: this.logDelta(keys),
+      ...(this.meta.droppedHolds?.length > 0 ? { dropped_holds: this.meta.droppedHolds } : {}),
     });
 
     if (last > cursor) {
@@ -2009,7 +2054,37 @@ export class StoryTracks {
       }
 
       this.logKeys = new Map((await this.store.getCheckpoint(LOG_CHECKPOINT)) ?? []);
+      await this.dropHeld();
     }
+  }
+
+  /**
+   * Drops the story values the world's frozen fights of an earlier release held, once as the world's
+   * keys are read, with a line of the log, and keeps the keys they named in the world's summary
+   * (`droppedHolds`): an earlier release wrote each at its held value, so the world may keep a stale
+   * one, which the game of a player who holds the real value writes again (user decision
+   * 2026-11-18, "Holds nothing").
+   * Called inside exclusive.
+   *
+   * @returns {Promise<void>} Completes once dropped.
+   */
+  async dropHeld() {
+    const changed = new Map([...this.world].filter(([key, value]) => key.startsWith("f") && withoutHeld(value) !== value).map(([key, value]) => [key, withoutHeld(value)]));
+
+    if (changed.size === 0) {
+      return;
+    }
+
+    const held = new Set(this.meta.droppedHolds ?? []);
+
+    for (const [key, value] of changed) {
+      heldKeysOf(this.world.get(key)).forEach((name) => held.add(name));
+      this.world.set(key, value);
+    }
+
+    this.meta = { ...this.meta, droppedHolds: [...held].sort() };
+    await this.store.commit({ meta: this.meta, keys: [{ track: WORLD_TRACK, set: [...changed] }] });
+    this.log(`dropped the story values ${changed.size} frozen fight(s) of an earlier release held: ${[...changed.keys()].join(", ")}; the games of the players who hold them write ${this.meta.droppedHolds.join(", ")} again`);
   }
 
 }

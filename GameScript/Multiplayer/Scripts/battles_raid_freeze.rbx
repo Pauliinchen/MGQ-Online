@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Told whether a lost fight's defeat leaves its record waiting to be fought again
+#      Paulinchen  2026-11-13: Told the world of a lost fight without held story values, which its dropped run never sent
+#                            - Joined a resumed fight's story values from before its battle to its run once it was won or escaped
 #      Paulinchen  2026-11-11: Counted a fight's battle number by the replay's one count of a list's commands of a code
 #                            - Told the troop and state of each of the player's own records without asking the DLL
 #                            - Found a fight's site row by its battle number in the live list, so fights of a translated game freeze too
@@ -64,9 +66,6 @@ module MGQ_MpRaidFreeze
   # The DLL's topic that tells which of the player's records wait and whose fight is over, see
   # FreezeRecords.Check.
   RECORDS_TOPIC = "freeze.records.check"
-
-  # The DLL's topic that tells which story values a record's world entry holds.
-  HELD_TOPIC = "freeze.records.held"
 
   # The DLL's topic that tells what becomes of the player's record as a battle ends.
   END_TOPIC = "freeze.records.end"
@@ -273,24 +272,16 @@ module MGQ_MpRaidFreeze
     false
   end
 
-  # Builds the world's entry of a record: where the fight is and its boss waits, and the story values
-  # the world holds at the fight's start, as the DLL picks them (FreezeRecords.Held).
+  # Builds the world's entry of a record: where the fight is and where its boss waits. It holds no
+  # story value: the event's writes before the lost battle never reached the relay, which keeps the
+  # world's story as it was (MGQ_MpStoryKeys.close_held).
   #
   # @param record [Hash] The record.
   # @return [Hash] The entry: "troop", "site", "outer", "scene", "tableau", "spot" and "held".
   def self.entry_of(record)
-    start = Array(record["start"])
-    undone = Array(record["undone"])
-    picked = MGQ_Multiplayer::Bridge.call(HELD_TOPIC, "start" => start.map { |kind, key, _| [kind, key, personal?(kind, key)] },
-                                                      "undone" => undone.map { |kind, key, _| [kind, key] })
-    picked = {} unless picked.is_a?(Hash)
-    held = [[start, "start"], [undone, "undone"]].flat_map do |rows, name|
-      flags = Array(picked[name])
-      rows.each_with_index.select { |_row, index| flags[index] }.map { |row, _index| row }
-    end
     {
       "troop" => record["troop"], "site" => record["site"], "outer" => record["outer"], "scene" => record["scene"] ? true : false,
-      "tableau" => record["tableau"], "spot" => record["spot"], "held" => held,
+      "tableau" => record["tableau"], "spot" => record["spot"], "held" => [],
     }
   end
 
@@ -490,7 +481,7 @@ module MGQ_MpRaidFreeze
       record = resume[:record]
       record["state"] = "battle"
       @battle = { :troop => troop, :kind => kind, :side => side, :entry => nil, :start => Array(record["start"]), :pre => Array(record["pre"]),
-                  :record => true, :undo => true }
+                  :record => true, :undo => true, :resumed => true }
       return log("the resumed fight against #{record['boss']} (troop #{troop}) fights as #{kind || 'no pool'}; its record waits for the battle's end")
     end
 
@@ -1065,7 +1056,9 @@ module MGQ_MpRaidFreeze
 
   # Follows a raid boss battle's end: a fight won or escaped needs its record no longer, and a won
   # joined or side battle ends the joiner's own record of the boss too and brings them onto the
-  # starter's spot, else their own record's. Called before BattleManager.battle_end.
+  # starter's spot, else their own record's. A resumed fight's story values from before its battle,
+  # which its first lost run never sent, join the run that goes on now. Called before
+  # BattleManager.battle_end.
   #
   # @param result [Integer] 0 won, 1 escaped, 2 lost.
   def self.battle_ended(result)
@@ -1076,6 +1069,7 @@ module MGQ_MpRaidFreeze
 
     @battle = nil
     troop = battle[:troop]
+    MGQ_MpStoryKeys.join_run($game_map.interpreter, battle[:start], battle[:pre]) if battle[:resumed] && defined?(MGQ_MpStoryKeys)
     plan = record_end(result, battle)
     if plan["won"]
       MGQ_MpWorldFreeze.won(troop) if defined?(MGQ_MpWorldFreeze)
@@ -1742,7 +1736,6 @@ module MGQ_MpRaidFreeze
     asked = rows.map { |kind, key, _was, _now| [kind, kind == 2 ? 0 : key, personal?(kind, key), starts.key?([kind, key])] }
     answer = undo_answer(asked, pending[:items])
     choices = Array(answer["values"])
-    undone = []
     texts = []
     rows.each_with_index do |(kind, key, was, now), index|
       choice = choices[index]
@@ -1750,14 +1743,13 @@ module MGQ_MpRaidFreeze
 
       value = choice == "start" ? starts[[kind, key]] : was
       write_value(kind, key, value)
-      undone << [kind, key, value] if core?(key) && core?(value)
       texts << "#{value_name(kind, key)} #{value_text(now)} -> #{value_text(value)}"
     end
     $game_map.need_refresh = true
     texts.concat(give_items_back(answer["items"]))
     log("the defeat by troop #{pending[:troop]} ended: put back #{texts.empty? ? 'nothing' : texts.join(', ')}")
     record = record_for(pending[:troop])
-    freeze(record, undone) if record && record["state"] == "lost"
+    freeze(record) if record && record["state"] == "lost"
   end
 
   # Asks the DLL which value each changed key goes back to and which items come back, from the
@@ -1790,10 +1782,8 @@ module MGQ_MpRaidFreeze
   # Freezes a lost fight: its record waits, and the world hears of it.
   #
   # @param record [Hash] The record.
-  # @param undone [Array<Array>] The story values the undo wrote: [kind, key, value].
-  def self.freeze(record, undone)
+  def self.freeze(record)
     record["state"] = "frozen"
-    record["undone"] = undone
     (@shared ||= {})[record["troop"]] = true
     noted = defined?(MGQ_MpWorldFreeze) && MGQ_MpWorldFreeze.respond_to?(:note) ? MGQ_MpWorldFreeze.note(entry_of(record)) : false
     log("the fight against #{record['boss']} (troop #{record['troop']}) waits frozen#{noted ? ', told to the world' : ', the world was not told'}")

@@ -2,6 +2,7 @@
 //  GameBridge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
 //      Paulinchen  2026-11-13: Handed the story the catch-up's count of repairs
 //                            - Handed the catch-up the runs of the world's log the player's replay gave up
 //      Paulinchen  2026-11-11: Handed the story's lay the values the frozen fights hold
@@ -185,7 +186,7 @@ internal static unsafe class GameBridge
         EnteringTopics.Register(context, services, local.Worlds, local.Lists, forms);
         WorldRoomTopics.Register(context);
         StoryTopics story = StoryTopics.Register(context);
-        story.FrozenHeld = () => fights.Held;
+        fights.HoldsDropped = story.LayAgain;
         CatchupEngine catchup = CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel, () => story.GivenUpSites);
         story.Repairs = () => catchup.Repairs;
         ServedTopics.Register(context, BattleSession.Current);

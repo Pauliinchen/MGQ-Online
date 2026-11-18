@@ -2,6 +2,7 @@
 #  world_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Laid the relay's story and sent the player's writes without a frozen fight's holds
 #      Paulinchen  2026-11-13: Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
 #                            - Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
 #      Paulinchen  2026-11-11: Left laying the relay's take over the player's story to the DLL, which also keeps joining what waits while the opening runs
@@ -571,7 +572,6 @@ module MGQ_MpWorldStory
   # @param take [Hash] The take, see StoryTopics.TakeOf in the DLL.
   def self.apply(take)
     state = take["state"]
-    MGQ_MpWorldFreeze.refresh if defined?(MGQ_MpWorldFreeze)
     laid = MGQ_Multiplayer::Bridge.call(LAY_TOPIC, lay_request(take))
     return log("wrote nothing of the relay's story at revision #{take['rev']}: the DLL did not lay it") unless laid.is_a?(Hash)
 
@@ -758,18 +758,6 @@ module MGQ_MpWorldStory
 
     MGQ_MpStoryKeys.applying { left.each { |id| $game_switches[id] = false } }
     log("turned off scene switch(es) #{left.join(', ')}, which no scene runs for")
-  end
-
-  # Reads the value a frozen raid boss fight holds a key at, which the player's writes of it carry
-  # instead (see world_freeze.rbx). Called by story_keys.rbx for each write.
-  #
-  # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
-  # @param key [Integer, Array] Its id or key.
-  # @param value [Object] The value written.
-  # @return [Object] The value the write carries.
-  def self.held_value(kind, key, value)
-    held = defined?(MGQ_MpWorldFreeze) ? MGQ_MpWorldFreeze.held_value(kind, key) : nil
-    held ? held[1] : value
   end
 
   # Writes a frozen raid boss fight as the player's request, or its end, for the whole world. Called

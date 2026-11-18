@@ -2,7 +2,8 @@
 #  story_keys.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
+#      Paulinchen  2026-11-18: Sent each write at its own value, as a frozen fight holds nothing of the shared story
+#                            - Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
 #      Paulinchen  2026-11-13: Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
 #                            - Dropped a lost battle's run's writes only where the defeat's undo puts its raid boss fight back to be fought again
 #                            - Held a Raid World run's writes in the DLL until the run ends, a battle's with the run of the map's event
@@ -524,8 +525,7 @@ module MGQ_MpStoryKeys
   end
 
   # Takes a write of the game's switches, variables or self switches: the scene a teller shows takes
-  # it, and the story that records takes a write of a key it shares, with the event that wrote it; a
-  # Raid World's at the value a frozen raid boss fight holds it at (MGQ_MpWorldStory.held_value).
+  # it, and the story that records takes a write of a key it shares, with the event that wrote it.
   # Nothing is recorded of the multiplayer's own writes (applying?), nor of a lost battle's defeat
   # scene, which sets back what its event set before the battle.
   #
@@ -543,7 +543,6 @@ module MGQ_MpStoryKeys
     if @recording == :classic
       return if MGQ_MpStoryState.personal_key?(kind, key)
     else
-      value = MGQ_MpWorldStory.held_value(kind, key, value) if defined?(MGQ_MpWorldStory)
       return @unsorted << [kind, key, value, site] if @raid.nil? && @unsorted.size < MAX_BATCH
       return if @raid.nil? || class_of(kind, key, site, @raid) & REQUESTED == 0
     end

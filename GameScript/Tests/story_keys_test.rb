@@ -2,7 +2,8 @@
 #  story_keys_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
+#      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
+#                            - Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
 #      Paulinchen  2026-11-13: Checked that the game's retry drops the lost attempt's battle writes, joins the won attempt's and resets no self switch
 #                            - Checked that a lost battle sends its run's writes and only a lost raid boss fight that waits to be fought again drops them
 #                            - Checked that an event's writes are held under its run, dropped as a lost battle cuts it off and kept through the game's retry
@@ -44,7 +45,6 @@ module MGQ_MpCoop; module Scope; def self.raid?; $raid; end; end; end
 # Stands in for the co-op events: no chest on the map.
 module MGQ_MpCoopEvents; def self.chest_key?(_key); false; end; def self.chest_keys; []; end; end
 # Stands in for the world's story: no frozen fight holds a key.
-module MGQ_MpWorldStory; def self.held_value(_kind, _key, value); value; end; end
 # Stands in for the party's story: the Classic leader's writes handed over, in $recorded.
 module MGQ_MpCoopStory; def self.recorded(batch); ($recorded ||= []) << batch; end; end
 

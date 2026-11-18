@@ -495,6 +495,8 @@ A lost story battle against a raid boss keeps the story at the battle. The game'
 - The defeat's changes go back once its chain ended, by a write journal the DLL keeps from marks; a mark whose writes overflowed counts as unknown, and then nothing of the story is undone.
 - The relay's story stays out of the journal: it is the world's, never an event's or a defeat's to put back, and it lands only while the player is free.
 - While a defeat is being undone, the story take, the write hook and the catch-up wait.
+- The world's entry of a fight holds no story value, since the lost event never sent its writes. An entry an earlier release noted may hold some, which a lay writes as a view, but never a key the whole world keeps, such as affection.
+- A resumed fight that is won or escaped joins the values its record put back to its run, since its first run was dropped with the defeat.
 - A fight with no record and not over is never frozen, since it would leave no stand-in to resume from (#71). The world's list of frozen fights is shared through the story tracks; a fight is over when the player won it, its pools are defeated or its beaten marker holds, and the other side's alternative counts too.
 
 ### Raid bosses outside Raid Worlds and the bars

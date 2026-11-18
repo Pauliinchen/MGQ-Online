@@ -2,7 +2,9 @@
 //  StoryTrack.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-18: Logged a run the relay refused after its writes went as reaching no other player
+//      Paulinchen  2026-11-18: Asked the relay for the whole track again on request, so its lay writes the world's values back
+//                            - Took the keys an earlier release's frozen fights held from a whole track
+//                            - Logged a run the relay refused after its writes went as reaching no other player
 //      Paulinchen  2026-11-13: Logged the batches and held writes of the story before that a new start drops
 //                            - Kept the writes of the runs still going in the save, after the batches the relay has not answered
 //                            - Based each batch the save keeps on the one before it and kept the relay's last batch in every save
@@ -441,6 +443,17 @@ public sealed partial class StoryTrack : ITellingLock
             watchedTelling = null;
             SendSync();
         }
+    }
+
+    /// <summary>
+    /// Asks the relay to place the player again, whose whole track the next lay writes over the
+    /// player's story, such as the world's values a frozen fight of an earlier release held back.
+    /// </summary>
+    /// <param name="why">Why, for the log.</param>
+    public void SyncAgain(string why)
+    {
+        host.Log($"story track: asked the relay for the whole track again: {why}");
+        SendSync();
     }
 
     /// <summary>
@@ -1086,6 +1099,9 @@ public sealed partial class StoryTrack : ITellingLock
         pendingState = new TrackState(why, track, Text(frame, "part"), gate, move, keys, chests, new HashSet<string>(ownPending.Keys, StringComparer.Ordinal))
         {
             Log = frame.TryGetProperty("log", out JsonElement log) && log.ValueKind == JsonValueKind.Object ? LogOf(keys, frame) : null,
+            DroppedHolds = frame.TryGetProperty("dropped_holds", out JsonElement held) && held.ValueKind == JsonValueKind.Array
+                ? [.. held.EnumerateArray().Where(name => name.ValueKind == JsonValueKind.String).Select(name => name.GetString()!)]
+                : [],
         };
         pendingKeys.Clear();
         Synced = true;

@@ -2,6 +2,7 @@
 #  coop_scene_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
 #      Paulinchen  2026-11-05: Answered the scene's messages, refusals and the guard's plans with fixed values and checked what goes to the DLL and what a member makes of its answers
 #                            - Told the telling of the story as true
 #                            - Wrote the leader's changes through the codec's stand-in
@@ -541,11 +542,9 @@ $raid = false
 # In a Raid World the teller's story values, the move routes it gives the map's events and the
 # effects it shows on them reach the viewers, and the viewers' games take the values as the world's.
 
-# Stands in for world_story.rbx: switches 4 and 2029 are each player's own, and no frozen fight
-# holds a key.
+# Stands in for world_story.rbx: switches 4 and 2029 are each player's own.
 module MGQ_MpWorldStory
   def self.personal?(kind, key); kind == 0 && [4, 94, 100, 2029].include?(key); end
-  def self.held_value(_kind, _key, value); value; end
 end
 # Stands in for story_state.rbx: ids below 5000 are known and switch 2029 is a scene switch.
 module MGQ_MpStoryState; PLACE_BANS = [94]; def self.known_id?(_kind, id); id < 5000; end; def self.scene_switch?(id); id == 2029; end; end

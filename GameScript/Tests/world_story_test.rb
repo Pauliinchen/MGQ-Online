@@ -2,6 +2,7 @@
 #  world_story_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
 #      Paulinchen  2026-11-13: Checked that a save loaded from the title starts the world's story once
 #                            - Dropped the walk of the track's runs, which the DLL hands to the save's log
 #      Paulinchen  2026-11-11: Checked what the scripts hand the DLL to lay a take and that they write what it laid, and nothing of a take it did not lay
@@ -408,13 +409,9 @@ check("the player's story the relay asks for holds what the mapping keeps or a c
 frames(1)
 check("once", staged("story.seed").size, 1)
 
-# Stands in for the world's frozen fights, which hold no key; the world's stories told to them are
-# kept in $freeze_told.
+# Stands in for the world's frozen fights; the world's stories told to them are kept in
+# $freeze_told.
 module MGQ_MpWorldFreeze
-  # Holds no key.
-  def self.held_value(_kind, _key); nil; end
-  # Has no fight to drop.
-  def self.refresh; end
   # Takes no fight of the world's story.
   def self.take_keys(_keys); end
   # Keeps the world's story told.

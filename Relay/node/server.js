@@ -2,6 +2,7 @@
 //  server.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Logged the story values of an earlier release's frozen fights a world's tracks dropped
 //      Paulinchen  2026-11-13: Logged per world each minute what the story tracks refused, dropped or took already, and each refused boss pool report
 //                            - Told each entering game the world's difficulty, squad settings and raid bosses after its mod settings
 //      Paulinchen  2026-11-11: Logged every served boss report the relay drops or refuses, and every pool defeat
@@ -1535,6 +1536,7 @@ export function createRelay({
         story: () => storyOf(id).trackStart(),
         send: (player, text) => tellWorld(id, text, (peer) => peer.tracks && peer.record.player === player),
         note: (what, why, named) => tally.note(id, what, why, named),
+        log: (line) => log.info(`${new Date().toISOString()} story tracks of world ${id}: ${line}`),
         clock,
       }));
     }

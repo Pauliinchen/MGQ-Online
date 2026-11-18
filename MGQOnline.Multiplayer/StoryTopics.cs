@@ -3,6 +3,8 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
+//      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
+//                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
 //      Paulinchen  2026-11-13: Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
 //                            - Held the writes of a run still going until it ends, and dropped those of a run whose battle was lost but the whole world's
 //                            - Wrote a line of how the runs handed to the player stand once a minute
@@ -384,6 +386,22 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     private StoryTake? _taken;
 
     /// <summary>
+    /// The site of the player's own writes of the keys a dropped hold held, see <see cref="HoldRepairs"/>.
+    /// </summary>
+    private const string HoldRepairSite = "game:hold_repair";
+
+    /// <summary>
+    /// The keys the frozen fights of an earlier release this game dropped held, whose own values the
+    /// next whole track's lay writes again.
+    /// </summary>
+    private readonly HashSet<string> _droppedHolds = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The keys of dropped holds looked at since the world was entered, each once.
+    /// </summary>
+    private readonly HashSet<string> _holdsLooked = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// The story mapping's table, <see langword="null"/> before it came.
     /// </summary>
     private StoryTable? _table;
@@ -478,10 +496,17 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     internal Func<string?> OpenerName { get; set; } = () => Player.Current()?.Name;
 
     /// <summary>
-    /// Gets or sets how the values the frozen raid boss fights hold their keys at are read
-    /// (<see cref="Game.Raid.FrozenFights.Held"/>), which a lay writes instead of the relay's.
+    /// Asks the relay for the whole track again, whose lay writes the world's values over the
+    /// player's story, and notes the keys a frozen fight of an earlier release held, whose own
+    /// values that lay writes again (<see cref="HoldRepairs"/>).
     /// </summary>
-    internal Func<IReadOnlyList<RubyArray>> FrozenHeld { get; set; } = () => [];
+    /// <param name="why">Why, for the log.</param>
+    /// <param name="held">The keys the fight held.</param>
+    internal void LayAgain(string why, IReadOnlyList<StoryKey> held)
+    {
+        _droppedHolds.UnionWith(held.Select(key => key.ToString()));
+        _track.SyncAgain(why);
+    }
 
     /// <summary>
     /// Registers the topics and the frame step on a context, over the game's world connection.
@@ -924,6 +949,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         }
 
         _track.Enter(request["fresh"] is RubyBool { Flag: true }, request["world"].AsText());
+        _holdsLooked.Clear();
         _connections = _session.Connections;
         _track.Connection(_session.IsOpen());
         return null;
@@ -952,19 +978,10 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             story[key] = StoryPlain.TextOf(key, value);
         }
 
-        var frozen = new Dictionary<StoryKey, string>();
-        foreach (RubyArray held in FrozenHeld())
-        {
-            StoryKey key = StoryPlain.KeyOf(held[0], held[1]);
-            if (StoryPlain.TextOf(key, held[2]) is { } text)
-            {
-                frozen.TryAdd(key, text);
-            }
-        }
-
         HashSet<int> unlocks = [.. request["unlocks"].AsArray().Select(id => id.AsInt())];
         int map = request["map"].AsInt();
-        LaidTake laid = TakeLay.Lay(take, table, story, frozen, map, request["x"] is RubyInteger x ? x.AsInt() : null, unlocks);
+        LaidTake laid = TakeLay.Lay(take, table, story, map, request["x"] is RubyInteger x ? x.AsInt() : null, unlocks);
+        HashSet<StoryKey> repaired = HoldRepairs(take, story);
         foreach (LocalStepLaid step in laid.Steps)
         {
             string world = step.World?.ToString(CultureInfo.InvariantCulture) ?? "no number";
@@ -980,9 +997,57 @@ internal sealed partial class StoryTopics : IStoryTrackHost
 
         return new RubyHash
         {
-            { "writes", new RubyArray(laid.Writes.Select(write => (RubyValue)StoryPlain.Row(write.Key, write.Value))) },
+            { "writes", new RubyArray(laid.Writes.Where(write => !repaired.Contains(write.Key)).Select(write => (RubyValue)StoryPlain.Row(write.Key, write.Value))) },
             { "freezes", new RubyArray(laid.Freezes.Select(fight => (RubyValue)new RubyArray { fight.Key.Id, StoryPlain.ValueOf(fight.Key, fight.Value) })) },
         };
+    }
+
+    /// <summary>
+    /// Writes the player's own value of each key a frozen fight of an earlier release held again,
+    /// once a whole track came, where it differs from the world's: that release wrote each at its
+    /// held value, so the world may keep a stale one, and the relay's rules decide on the player's as
+    /// on any write. Each key is looked at once; the lay keeps the player's value of a key written.
+    /// </summary>
+    /// <param name="take">The take.</param>
+    /// <param name="story">The player's values before the lay, a key missing at its default.</param>
+    /// <returns>The keys written, whose world value the lay leaves out.</returns>
+    private HashSet<StoryKey> HoldRepairs(StoryTake take, IReadOnlyDictionary<StoryKey, string?> story)
+    {
+        var repaired = new HashSet<StoryKey>();
+        if (take.State is not { } state)
+        {
+            return repaired;
+        }
+
+        var writes = new List<StoryWrite>();
+        foreach (string name in _droppedHolds.Union(state.DroppedHolds).Where(name => !_holdsLooked.Contains(name)).ToList())
+        {
+            _holdsLooked.Add(name);
+            _droppedHolds.Remove(name);
+            if (!StoryKey.TryParse(name, out StoryKey key))
+            {
+                continue;
+            }
+
+            string fallback = key.Kind == StoryKeyKind.Variable ? "n0" : StoryPlain.OffText;
+            string world = state.Keys.GetValueOrDefault(name) ?? fallback;
+            string? own = story.TryGetValue(key, out string? held) ? held : fallback;
+            if (own is null || own == world)
+            {
+                continue;
+            }
+
+            repaired.Add(key);
+            writes.Add(new StoryWrite(name, own, HoldRepairSite));
+            Log.Write($"story track: wrote the player's own {name} = {own} again over the world's {world}, which a frozen fight of an earlier release held");
+        }
+
+        if (writes.Count > 0)
+        {
+            _track.Write(writes);
+        }
+
+        return repaired;
     }
 
     /// <summary>

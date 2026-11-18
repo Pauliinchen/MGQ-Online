@@ -2,7 +2,9 @@
 //  TakeLay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Weighed the values the player keeps over the relay against the relay's own value before laying a frozen fight's hold
+//      Paulinchen  2026-11-18: Laid the relay's values alone, as a frozen fight holds nothing of the shared story
+//      Paulinchen  2026-11-13: Laid no frozen fight's hold of a key the whole world keeps, such as affection, which stays as high as the relay keeps it
+//                            - Weighed the values the player keeps over the relay against the relay's own value before laying a frozen fight's hold
 //      Paulinchen  2026-11-12: Laid the world's value of a local step once it is past every one of the player's own steps, and told each step held or passed
 //      Paulinchen  2026-11-11: Created
 //
@@ -69,11 +71,6 @@ public sealed class TakeLay
     private readonly Dictionary<StoryKey, string?> story;
 
     /// <summary>
-    /// The values the frozen raid boss fights hold their keys at, which win over the relay's.
-    /// </summary>
-    private readonly IReadOnlyDictionary<StoryKey, string> frozen;
-
-    /// <summary>
     /// The map the player stands on.
     /// </summary>
     private readonly int map;
@@ -113,15 +110,13 @@ public sealed class TakeLay
     /// </summary>
     /// <param name="table">The story mapping's table.</param>
     /// <param name="story">The player's story, see <see cref="Lay"/>.</param>
-    /// <param name="frozen">The frozen fights' held values.</param>
     /// <param name="map">The map the player stands on.</param>
     /// <param name="x">The player's x.</param>
     /// <param name="unlocks">The switches the game turns on for good.</param>
-    private TakeLay(StoryTable table, IReadOnlyDictionary<StoryKey, string?> story, IReadOnlyDictionary<StoryKey, string> frozen, int map, int? x, IReadOnlySet<int> unlocks)
+    private TakeLay(StoryTable table, IReadOnlyDictionary<StoryKey, string?> story, int map, int? x, IReadOnlySet<int> unlocks)
     {
         this.table = table;
         this.story = new Dictionary<StoryKey, string?>(story);
-        this.frozen = frozen;
         this.map = map;
         this.x = x;
         this.unlocks = unlocks;
@@ -130,7 +125,7 @@ public sealed class TakeLay
     /// <summary>
     /// Lays a take over the player's story. A whole track writes every key the mapping keeps, one it
     /// never wrote at its default, but not the keys the player's own unanswered requests wrote; then
-    /// the player's chest flags and the keys after it. A key a frozen fight holds takes its held value; a
+    /// the player's chest flags and the keys after it. A
     /// local step the player plays where it stays theirs unless the relay's value is past every one
     /// of its steps, such as the Queen's Cup won, a value below the player's own of a key
     /// the whole world keeps going only up, such as affection, and an unlock the player holds, such
@@ -140,20 +135,17 @@ public sealed class TakeLay
     /// <param name="table">The story mapping's table.</param>
     /// <param name="story">The player's values of every key the take covers as the game reads them,
     /// a key missing at its default (off, or 0), a value no story carries as <see langword="null"/>.</param>
-    /// <param name="frozen">The values the frozen raid boss fights hold their keys at.</param>
     /// <param name="map">The map the player stands on.</param>
     /// <param name="x">The player's x on it, <see langword="null"/> without a player.</param>
     /// <param name="unlocks">The switches the game turns on for good and never off.</param>
     /// <returns>The writes, the frozen fights, the requests and the local steps held or passed.</returns>
-    public static LaidTake Lay(StoryTake take, StoryTable table, IReadOnlyDictionary<StoryKey, string?> story, IReadOnlyDictionary<StoryKey, string> frozen,
-        int map, int? x, IReadOnlySet<int> unlocks)
+    public static LaidTake Lay(StoryTake take, StoryTable table, IReadOnlyDictionary<StoryKey, string?> story, int map, int? x, IReadOnlySet<int> unlocks)
     {
         ArgumentNullException.ThrowIfNull(take);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(story);
-        ArgumentNullException.ThrowIfNull(frozen);
         ArgumentNullException.ThrowIfNull(unlocks);
-        var lay = new TakeLay(table, story, frozen, map, x, unlocks);
+        var lay = new TakeLay(table, story, map, x, unlocks);
         if (take.State is { } state)
         {
             lay.Track(state);
@@ -243,12 +235,8 @@ public sealed class TakeLay
 
     /// <summary>
     /// Lays one key, see <see cref="Lay"/>: the player's values kept over the relay's are weighed
-    /// against the relay's own value, and only then a frozen fight's held value is laid as a view.
+    /// against the relay's own value.
     /// </summary>
-    /// <remarks>
-    /// Weighed against the held value, a player's value above it but not above the relay's was asked of
-    /// the relay at every take, and each answer brought the next take.
-    /// </remarks>
     /// <param name="key">The key.</param>
     /// <param name="text">The relay's value.</param>
     private void Put(StoryKey key, string text)
@@ -259,8 +247,7 @@ public sealed class TakeLay
             return;
         }
 
-        string view = frozen.GetValueOrDefault(key) ?? text;
-        if (key.Kind == StoryKeyKind.Variable && (LocalStep(key, view) || KeptHigher(key, text)))
+        if (key.Kind == StoryKeyKind.Variable && (LocalStep(key, text) || KeptHigher(key, text)))
         {
             return;
         }
@@ -270,13 +257,13 @@ public sealed class TakeLay
             return;
         }
 
-        if (Now(key) == view)
+        if (Now(key) == text)
         {
             return;
         }
 
-        story[key] = view;
-        writes.Add(new KeyValuePair<StoryKey, string>(key, view));
+        story[key] = text;
+        writes.Add(new KeyValuePair<StoryKey, string>(key, text));
     }
 
     /// <summary>
@@ -285,7 +272,7 @@ public sealed class TakeLay
     /// value is past every one of its steps, such as the Cup won, which no own step reaches.
     /// </summary>
     /// <param name="key">The variable.</param>
-    /// <param name="text">The value laid: the relay's, or a frozen fight's held value.</param>
+    /// <param name="text">The relay's value.</param>
     /// <returns>Whether it does.</returns>
     private bool LocalStep(StoryKey key, string text)
     {

@@ -2,6 +2,8 @@
 //  StoryTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked that the hold of an earlier release's frozen fight is dropped and the world's value laid
+//                            - Checked that the player's own value of a key a dropped hold held goes to the relay again, once
 //      Paulinchen  2026-11-13: Answered the player's batch by its session
 //      Paulinchen  2026-11-12: Checked that the world's Queen's Cup won is laid over the player's own last step in the Arena
 //      Paulinchen  2026-11-11: Checked that a Raid look owes the untranslated game's job items by the events database
@@ -256,8 +258,8 @@ public sealed class StoryTopicsTests
     /// game's order: a kept key the track never wrote goes to its default, a key the player's own
     /// unanswered write held keeps their value while a later push of it comes, the chest flags are
     /// the player's, a Queen's Cup step the track just wrote stays where it plays while the world's
-    /// Cup won is laid over the player's own last step in the Arena, a frozen fight's held value wins
-    /// until the fight is won, and the affection kept higher and the unlock held stay and go to the
+    /// Cup won is laid over the player's own last step in the Arena, a key an earlier release's frozen
+    /// fight held takes the world's value (#92), and the affection kept higher and the unlock held stay and go to the
     /// relay again. Only writes that change the player's story come back.
     /// </summary>
     [Fact]
@@ -273,8 +275,7 @@ public sealed class StoryTopicsTests
         topics.RelayOf = id => id == world ? relay.Address : null;
         topics.Run = work => work();
         topics.FetchMapping = (_, _) => JsonDocument.Parse(Mapping().GetRawText());
-        FrozenFights fights = FreezeTopics.Register(context, () => new PoolLedger(() => 0), new RaidRoster(), () => TinyEvents.Of(new TinyGame()));
-        topics.FrozenHeld = () => fights.Held;
+        FreezeTopics.Register(context, () => new PoolLedger(() => 0), new RaidRoster(), () => TinyEvents.Of(new TinyGame()));
         var player = new RubyHash { { "world", world }, { "facts", RubyNil.Value } };
         Call(context, FreezeTopics.Note, new RubyHash
         {
@@ -334,11 +335,55 @@ public sealed class StoryTopicsTests
             new RubyArray
             {
                 new RubyArray { 0, 7096, false }, new RubyArray { 1, 1001, 9 }, new RubyArray { 1, 1052, 3 }, new RubyArray { 2, new RubyArray { 231, 1, "A" }, false },
-                new RubyArray { 0, 7102, true }, new RubyArray { 1, 1062, 5 }, new RubyArray { 1, 1075, 16 },
+                new RubyArray { 0, 7102, true }, new RubyArray { 1, 1062, 5 }, new RubyArray { 1, 1075, 20 },
             },
             laid["writes"]);
         Assert.Contains("""["v3005","n40","game"],["s445","1","game"]""", asked, StringComparison.Ordinal);
         Assert.Equal(new RubyArray { new RubyArray { 1, 1052, 6 }, new RubyArray { 1, 1075, 20 } }, won["writes"]);
+    }
+
+    /// <summary>
+    /// Asserts that a whole track naming a key an earlier release's frozen fight held (#92: the
+    /// relay kept the value that release wrote at the hold) has the game of a player who holds
+    /// another value write theirs again as their own, once, while the lay keeps it; a key the
+    /// player holds as the world does is not written.
+    /// </summary>
+    [Fact]
+    public void Lay_WritesThePlayersOwnValueOfAKeyADroppedHoldHeld()
+    {
+        using var relay = new TestRelay();
+        WorldCode code = WorldCode.Parse(WorldDirectoryTests.Act(WorldDirectoryTests.NewDirectory(relay, WorldDirectoryTests.CreatorKey, "Creator"),
+            directory => directory.Create("Raid", "secret", 4, false, false, [], null, WorldType.Raid))["code"])!;
+        string world = Relays.WorldRoomOf(code.Token);
+        var session = new WorldSession { RelayAddress = _ => relay.Address, Playing = () => (WorldDirectoryTests.CreatorKey, "Creator") };
+        var context = new BridgeContext(1, new QuietLog());
+        StoryTopics topics = StoryTopics.Register(context, session);
+        topics.RelayOf = id => id == world ? relay.Address : null;
+        topics.Run = work => work();
+        topics.FetchMapping = (_, _) => JsonDocument.Parse(Mapping().GetRawText());
+        session.Open(code.ToText());
+        WaitFor(() => Message.Decode(session.Describe())["state"] == "open", "the world open");
+        Call(context, StoryTopics.EnterTopic, new RubyHash { { "world", world }, { "fresh", false } });
+        Drain(context, 1);
+        Drain(context, 2);
+        WaitFor(() => relay.TrackFrames.Length == 1, "the sync at the relay");
+        relay.Tell(world, """track {"t":"state","why":"sync","track":"world","rev":5,"part":"1","gate":null,"world":{"rev":5,"part":"1","route":"none","done":[],"checkpoints":[]},"mapping":7,"seq":0,"keys":{"v1001":"n9","v1075":"n14"},"chests":{},"tellings":[],"dropped_holds":["v1001","v1075"]}""");
+        long frame = 3;
+        WaitFor(() => Drain(context, frame++).Any(entry => entry.Topic == StoryTopics.StatusEvent && entry.Payload.AsHash()["synced"].AsBool()), "the player placed");
+        RubyHash Lay() => Call(context, StoryTopics.LayTopic, new RubyHash
+        {
+            { "values", new RubyArray { new RubyArray { 1, 1001, 9 }, new RubyArray { 1, 1075, 20 } } }, { "map", 1 }, { "x", RubyNil.Value }, { "unlocks", new RubyArray() },
+        }).AsHash();
+
+        Call(context, StoryTopics.TakeTopic, RubyNil.Value);
+        RubyHash laid = Lay();
+        WaitFor(() => relay.TrackFrames.Any(sent => sent.Json.Contains("game:hold_repair", StringComparison.Ordinal)), "the player's own value at the relay");
+        string repair = relay.TrackFrames.Single(sent => sent.Json.Contains("game:hold_repair", StringComparison.Ordinal)).Json;
+        session.Close();
+
+        Assert.DoesNotContain(laid["writes"].AsArray(), write => write.AsArray()[1].AsInt() == 1075);
+        Assert.Contains("""["v1075","n20","game:hold_repair"]""", repair, StringComparison.Ordinal);
+        Assert.DoesNotContain("v1001", repair, StringComparison.Ordinal);
     }
 
     /// <summary>

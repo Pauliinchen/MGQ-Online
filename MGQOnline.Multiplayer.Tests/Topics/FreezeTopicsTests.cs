@@ -2,6 +2,10 @@
 //  FreezeTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked that a noted fight holds nothing of the shared story though its earlier release's record held a key, which lays the world's values again
+//                            - Asked the blocker with the fight's own events alone
+//                            - Expected the dropped hold to name the key it held
+//      Paulinchen  2026-11-13: Dropped the held values a world entry picked
 //      Paulinchen  2026-11-08: Walked the record's end, the items given back, the held values, the records check and the blocker through their topics
 //                            - Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Created
@@ -31,8 +35,9 @@ public sealed class FreezeTopicsTests
     /// <summary>
     /// Asserts that an event's battle against Sonya Chaos fights her pool; lost with a record, the
     /// record waits and its defeat goes back, an event's own change to its start, the player's own
-    /// value left and the item it took given back; its frozen fight holds its keys for the world,
-    /// the record waits and pressing the fight's own event resumes it; once the world empties her
+    /// value left and the item it took given back; its frozen fight holds nothing of the shared
+    /// story though the record of an earlier release held a key, whose drop lays the world's values
+    /// again (#92), the record waits and pressing the fight's own event resumes it; once the world empties her
     /// pool the fight is over for every caller, the list and the record drop it and the relay is
     /// asked to end it, and a battle against her wins at once (#78); a lost event battle that froze
     /// no record puts nothing back (#71).
@@ -44,10 +49,11 @@ public sealed class FreezeTopicsTests
         var ledger = new PoolLedger(() => now);
         var roster = new RaidRoster();
         var events = TinyEvents.Of(new TinyGame());
+        var laidAgain = new System.Collections.Generic.List<string>();
         var topics = new TopicCaller(context =>
         {
             RaidTopics.Register(context, new PoolOutbox(ledger), roster);
-            FreezeTopics.Register(context, () => ledger, roster, () => events);
+            FreezeTopics.Register(context, () => ledger, roster, () => events).HoldsDropped = (_, held) => laidAgain.Add(string.Join(", ", held));
         });
         RubyHash table = topics.Call(RaidTopics.Bosses, new RubyHash())!.AsHash();
         RubyHash facts = Facts(table, 33);
@@ -64,31 +70,26 @@ public sealed class FreezeTopicsTests
             { "rows", new RubyArray { new RubyArray { 1, 1075, false, true }, new RubyArray { 1, 1011, false, false }, new RubyArray { 1, 1050, true, false } } },
             { "items", new RubyHash { { "before", new RubyArray { new RubyArray { "i", 557, 1 } } }, { "after", new RubyArray() } } },
         })!.AsHash();
-        RubyHash entryHeld = topics.Call(FreezeTopics.RecordsHeld, new RubyHash
-        {
-            { "start", new RubyArray { new RubyArray { 0, 22, true }, new RubyArray { 1, 1075, false } } },
-            { "undone", new RubyArray { new RubyArray { 1, 1075 }, new RubyArray { 1, 1011 } } },
-        })!.AsHash();
 
         Assert.Equal(("event", false), (fights["kind"].AsText(), fights["defeated"].AsBool()));
         Assert.True(defeat is null || defeat.IsNil);
         Assert.Equal("lost", end["record"].AsText());
         Assert.Equal(new RubyArray { "start", "was", RubyNil.Value }, undo["values"]);
         Assert.Equal(new RubyArray { new RubyArray { "i", 557, 1 } }, undo["items"]);
-        Assert.Equal((new RubyArray { false, true }, new RubyArray { false, true }), (entryHeld["start"], entryHeld["undone"]));
 
         RubyHash noted = topics.Call(FreezeTopics.Note, Base(facts).With("entry", Entry()))!.AsHash();
         RubyHash held = topics.Call(FreezeTopics.State, Base(facts))!.AsHash();
         RubyHash waiting = topics.Call(FreezeTopics.RecordsCheck, Base(facts).With("records", new RubyArray { new RubyArray { Troop, "frozen" } }))!.AsHash();
         RubyValue pressed = topics.Call(FreezeTopics.Blocker, new RubyHash
         {
-            { "map", 138 }, { "event", 13 }, { "trigger", 0 }, { "writes", new RubyArray() },
-            { "tableaux", new RubyArray { new RubyArray { Troop, new RubyArray { 13 }, new RubyArray { new RubyArray { 1, 1075 } }, true } } },
+            { "map", 138 }, { "event", 13 }, { "trigger", 0 },
+            { "tableaux", new RubyArray { new RubyArray { Troop, new RubyArray { 13 }, true } } },
         })!;
 
         Assert.True(noted["held"].AsBool());
         Assert.Equal(Troop, noted["writes"].AsArray().Single().AsArray()[0].AsInt());
-        Assert.Equal(new RubyArray { new RubyArray { 1, 1075, 16 } }, held["held"]);
+        Assert.Equal((new RubyArray(), false), (held["entries"].AsArray().Single().AsHash()["held"], held.ContainsKey("held")));
+        Assert.Equal(["v1075"], laidAgain);
         Assert.Equal(new RubyArray { Troop }, waiting["listed"]);
         Assert.Equal((Troop, true), (pressed.AsHash()["troop"].AsInt(), pressed.AsHash()["leads_in"].AsBool()));
 
@@ -171,7 +172,8 @@ public sealed class FreezeTopicsTests
     };
 
     /// <summary>
-    /// Writes Sonya Chaos's frozen fight: her stand-in on the scene's map, holding the scene's step.
+    /// Writes Sonya Chaos's frozen fight as an earlier release noted it: her stand-in on the scene's
+    /// map, holding the scene's step.
     /// </summary>
     /// <returns>The entry.</returns>
     private static RubyHash Entry() => new()

@@ -2,12 +2,12 @@
 //  FreezeRecordsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Dropped the check of the story values a world entry held
 //      Paulinchen  2026-11-08: Created
 //
 //----------------------------------------------------------------
 
 using System.Collections.Generic;
-using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Raid;
 
 namespace MGQOnline.Game.Tests.Raid;
@@ -25,9 +25,8 @@ public sealed class FreezeRecordsTests
 
     /// <summary>
     /// Asserts that a lost event battle with a record keeps it waiting while its defeat is put
-    /// back, the card the defeat took comes back, the world's entry holds the event's start values
-    /// that are no player's own and then the undone ones once each, and the record waits until the
-    /// world calls its fight over; a defeat that puts nothing back drops the record instead.
+    /// back, the card the defeat took comes back, and the record waits until the world calls its
+    /// fight over; a defeat that puts nothing back drops the record instead.
     /// </summary>
     [Fact]
     public void LostFight_WaitsHeldForTheWorldUntilItsFightIsOver()
@@ -35,15 +34,10 @@ public sealed class FreezeRecordsTests
         RecordPlan lost = FreezeRecords.AtEnd(new RecordEnd(2, "event", FreezeRecords.Battle, false, true, null, null));
         RecordPlan refused = FreezeRecords.AtEnd(new RecordEnd(2, "event", FreezeRecords.Battle, true, true, null, null));
         IReadOnlyList<(string, int, int)> items = FreezeRules.ItemsBack([("i", 557, 1), ("i", 1, 3)], [("i", 1, 3), ("w", 4, 1)]);
-        (IReadOnlyList<bool> start, IReadOnlyList<bool> undone) = FreezeRecords.Held(
-            [(0, 22, true), (0, 31, false), (1, 1075, false)],
-            [(1, 1075), (0, 2307), (2, new RubyArray([138, 13, "A"]))]);
 
         Assert.Equal((false, FreezeRecords.Lost), (lost.Won, lost.Record));
         Assert.Equal(FreezeRecords.Drop, refused.Record);
         Assert.Equal([("i", 557, 1), ("w", 4, -1)], items);
-        Assert.Equal([false, true, true], start);
-        Assert.Equal([false, true, true], undone);
 
         (IReadOnlyList<int> waiting, IReadOnlyList<(int, string)> none) = FreezeRecords.Check([(Troop, FreezeRecords.Frozen), (807, FreezeRecords.Battle)], _ => null);
         (IReadOnlyList<int> listed, IReadOnlyList<(int, string)> dropped) = FreezeRecords.Check([(Troop, FreezeRecords.Frozen)], troop => troop == Troop ? "its pools are defeated" : null);

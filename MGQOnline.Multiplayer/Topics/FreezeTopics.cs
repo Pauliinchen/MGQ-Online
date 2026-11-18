@@ -2,6 +2,9 @@
 //  FreezeTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Handed out the frozen fights without held values, as a fight holds nothing of the shared story
+//                            - Found the fight that keeps an event from starting by its own events alone
+//      Paulinchen  2026-11-13: Dropped the topic that picked the story values a world entry holds
 //      Paulinchen  2026-11-11: Handed out the frozen fights, whose held values the story's lay reads
 //      Paulinchen  2026-11-08: Answered the records, the tableau, the fresh start and the blocker of the frozen fights, and the items a defeat gives back
 //                            - Moved to the MGQOnline.Multiplayer namespace
@@ -32,8 +35,7 @@ internal static class FreezeTopics
 {
     /// <summary>
     /// Hands out the list after dropping the fights that are over: <c>world</c>, <c>facts</c> in;
-    /// <c>version</c>, <c>entries</c>, <c>held</c> ([kind, key, value] each, the oldest fight's for a
-    /// key two hold) and <c>writes</c> out.
+    /// <c>version</c>, <c>entries</c> and <c>writes</c> out.
     /// </summary>
     public const string State = "freeze.fights.state";
 
@@ -97,13 +99,6 @@ internal static class FreezeTopics
     public const string RecordsCheck = "freeze.records.check";
 
     /// <summary>
-    /// Picks the story values a record's world entry holds (<see cref="FreezeRecords.Held"/>):
-    /// <c>start</c> ([kind, key, personal] each) and <c>undone</c> ([kind, key] each) in; per row of
-    /// each, under the same names, whether the entry holds it out.
-    /// </summary>
-    public const string RecordsHeld = "freeze.records.held";
-
-    /// <summary>
     /// Decides what becomes of the player's record as a raid boss battle ends
     /// (<see cref="FreezeRecords.AtEnd"/>): <c>result</c>, <c>kind</c>, <c>state</c>, <c>refused</c>,
     /// <c>took</c>, <c>entry_spot</c> and <c>record_spot</c> in; <c>won</c>, <c>record</c>,
@@ -129,8 +124,7 @@ internal static class FreezeTopics
 
     /// <summary>
     /// Finds the frozen fight that keeps an event from starting (<see cref="FreezeBlocker.Find"/>):
-    /// <c>map</c>, <c>event</c>, <c>trigger</c>, <c>writes</c> ([kind, first, last] or [2, letter]
-    /// each) and <c>tableaux</c> ([troop, blocked, held [kind, key] each, shown] each) in;
+    /// <c>map</c>, <c>event</c>, <c>trigger</c> and <c>tableaux</c> ([troop, blocked, shown] each) in;
     /// <c>troop</c>, <c>reason</c> and <c>leads_in</c>, or nil, out.
     /// </summary>
     public const string Blocker = "freeze.blocker";
@@ -147,7 +141,7 @@ internal static class FreezeTopics
     /// <param name="ledger">Gives the pools.</param>
     /// <param name="roster">The troops' sizes.</param>
     /// <param name="events">Gives the game's events once a topic is called.</param>
-    /// <returns>The frozen fights, whose held values the story's lay reads.</returns>
+    /// <returns>The frozen fights.</returns>
     public static FrozenFights Register(BridgeContext context, Func<PoolLedger> ledger, RaidRoster roster, Func<GameEvents> events)
     {
         RubyHash? kept = null;
@@ -183,7 +177,6 @@ internal static class FreezeTopics
             {
                 { "version", fights.Version },
                 { "entries", new RubyArray(fights.Entries) },
-                { "held", new RubyArray(fights.Held) },
                 { "writes", Writes(fights) },
             };
         });
@@ -228,11 +221,10 @@ internal static class FreezeTopics
         context.Register(Defeat, (_, request) => DefeatOf(request.AsHash()));
         context.Register(Undo, (_, request) => UndoOf(Tables(), request.AsHash()));
         context.Register(RecordsCheck, (_, request) => CheckOf(request.AsHash(), OverFor(request.AsHash())));
-        context.Register(RecordsHeld, (_, request) => HeldOf(request.AsHash()));
         context.Register(RecordsEnd, (_, request) => EndOf(request.AsHash()));
         context.Register(Tableau, (_, request) => TableauOf(Tables(), request.AsHash()));
         context.Register(Fresh, (_, request) => FreshOf(Tables(), request.AsHash()));
-        context.Register(Blocker, (_, request) => BlockerOf(Tables(), request.AsHash()));
+        context.Register(Blocker, (_, request) => BlockerOf(request.AsHash()));
         return fights;
     }
 
@@ -289,23 +281,6 @@ internal static class FreezeTopics
         {
             { "listed", Ints(listed) },
             { "dropped", new RubyArray(dropped.Select(each => (RubyValue)new RubyArray([each.Troop, each.Reason]))) },
-        };
-    }
-
-    /// <summary>
-    /// Answers <see cref="RecordsHeld"/>.
-    /// </summary>
-    /// <param name="request">The request.</param>
-    /// <returns><c>start</c> and <c>undone</c>.</returns>
-    private static RubyHash HeldOf(RubyHash request)
-    {
-        List<(int, RubyValue, bool)> start = [.. request["start"].AsArray().Select(row => row.AsArray()).Select(row => (row[0].AsInt(), row[1], Flag(row[2])))];
-        List<(int, RubyValue)> undone = [.. request["undone"].AsArray().Select(row => row.AsArray()).Select(row => (row[0].AsInt(), row[1]))];
-        (IReadOnlyList<bool> fromStart, IReadOnlyList<bool> fromUndone) = FreezeRecords.Held(start, undone);
-        return new RubyHash
-        {
-            { "start", new RubyArray(fromStart.Select(held => (RubyValue)held)) },
-            { "undone", new RubyArray(fromUndone.Select(held => (RubyValue)held)) },
         };
     }
 
@@ -392,18 +367,13 @@ internal static class FreezeTopics
     /// <summary>
     /// Answers <see cref="Blocker"/>.
     /// </summary>
-    /// <param name="tables">The freeze's tables, see <see cref="EventTableTopics.Sites"/>.</param>
     /// <param name="request">The request.</param>
     /// <returns><c>troop</c>, <c>reason</c> and <c>leads_in</c>; nil when the event may start.</returns>
-    private static RubyValue BlockerOf(RubyHash tables, RubyHash request)
+    private static RubyValue BlockerOf(RubyHash request)
     {
-        List<PageWrite> writes = [.. request["writes"].AsArray().Select(write => write.AsArray())
-            .Select(write => write[0].AsInt() == 2 ? new PageWrite(2, 0, 0, write[1].AsText()) : new PageWrite(write[0].AsInt(), write[1].AsInt(), write[2].AsInt(), string.Empty))];
         List<BlockingTableau> tableaux = [.. request["tableaux"].AsArray().Select(tableau => tableau.AsArray())
-            .Select(tableau => new BlockingTableau(tableau[0].AsInt(), [.. tableau[1].AsArray().Select(id => id.AsInt())],
-                [.. tableau[2].AsArray().Select(value => value.AsArray()).Select(value => (value[0].AsInt(), value[1]))], Flag(tableau[3])))];
-        (HashSet<int> switches, HashSet<int> variables) = DefeatWrites(tables);
-        BlockedStart? found = FreezeBlocker.Find(new BlockerAsk(request["map"].AsInt(), request["event"].AsInt(), request["trigger"].AsInt(), writes, tableaux), switches, variables);
+            .Select(tableau => new BlockingTableau(tableau[0].AsInt(), [.. tableau[1].AsArray().Select(id => id.AsInt())], Flag(tableau[2])))];
+        BlockedStart? found = FreezeBlocker.Find(new BlockerAsk(request["map"].AsInt(), request["event"].AsInt(), request["trigger"].AsInt(), tableaux));
         return found is null ? RubyNil.Value : new RubyHash { { "troop", found.Troop }, { "reason", found.Reason }, { "leads_in", found.LeadsIn } };
     }
 

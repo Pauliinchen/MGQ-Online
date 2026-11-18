@@ -2,6 +2,7 @@
 #  ui_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Kept the frozen fight's own events alone from starting, as a fight holds no story value whose writers it would keep
 #      Paulinchen  2026-11-11: Looked at the frozen fights afresh for a start only once the world's list or the player's own records changed
 #      Paulinchen  2026-11-10: Answered at once that a character sprite hides nothing while no frozen fight shows, without making objects
 #      Paulinchen  2026-11-08: Asked the DLL which frozen fight keeps an event from starting and whether the start resumes it
@@ -23,9 +24,8 @@
 # in the save, made anew on every map and after every load. A tableau holds only the boss and the
 # characters the fight's scene brought out, so the map's own people stay live. The live events a
 # stand-in stands for hide meanwhile, the boss's always, any other only while its page runs
-# nothing, so a shop or a villager to talk to never hides; and neither the frozen event nor an
-# event whose page writes a story value the fight holds can start, as the DLL tells (topic
-# freeze.blocker). The stand-ins step aside while
+# nothing, so a shop or a villager to talk to never hides; and the frozen event cannot start, as
+# the DLL tells (topic freeze.blocker). The stand-ins step aside while
 # the scene plays live: another player tells the story on the map, or an event the fight blocks
 # runs. The action button facing the boss's stand-in, or the Join Battle hotkey near it (see
 # battles_coop_join.rbx), resumes the fight, whose HP bar ui_raid_bar.rbx draws above the stand-in;
@@ -73,9 +73,7 @@ module MGQ_MpRaidFreezeUi
   # @!attribute hidden [Hash{Integer => Row}] The rows that stand for live events of the map, by
   #   the event's id, see hidden?.
   # @!attribute blocked [Array<Integer>] The live events that cannot start while it shows.
-  # @!attribute held [Array<Array>] The story values it holds, each as kind and key, whose writers
-  #   cannot start while it shows.
-  Tableau = Struct.new(:troop, :name, :own, :standins, :boss, :hidden, :blocked, :held)
+  Tableau = Struct.new(:troop, :name, :own, :standins, :boss, :hidden, :blocked)
 
   # The frozen fights of the map as last built: its map id, the hash of the sources they were built
   # from and the tableaux, nil until built.
@@ -99,9 +97,6 @@ module MGQ_MpRaidFreezeUi
 
   # Why each frozen fight steps aside, by troop, see played_reason.
   @played = {}
-
-  # The writes of each list of commands the start of an event looked at, by the list's object id.
-  @writes = {}
 
 
   # The frame of the last refused start of each event the player started, by map and event.
@@ -142,8 +137,7 @@ module MGQ_MpRaidFreezeUi
   # run.
   #
   # A start looks at the sources afresh once the world's list or the player's own records changed,
-  # since a world's entry arrives together with the held values that turn the frozen event's page
-  # back on, and a fight just frozen turns its event's page back on as its defeat is undone.
+  # since a fight just frozen turns its event's page back on as its defeat is undone.
   #
   # @param fresh [Boolean] Whether to look at the sources afresh on such a change rather than every
   #   SCAN_FRAMES.
@@ -242,7 +236,7 @@ module MGQ_MpRaidFreezeUi
     # The hash of the sources' contents, so a record changed in place reads as a change.
     return @built[2] if same_map && @built[1] == found.hash
 
-    tableaux = found.map { |troop, own, data, held| data[0].to_i == map_id ? tableau_of(troop, own, data, held) : nil }.compact
+    tableaux = found.map { |troop, own, data| data[0].to_i == map_id ? tableau_of(troop, own, data) : nil }.compact
     note_built(map_id, tableaux)
     @built = [map_id, found.hash, tableaux]
     tableaux
@@ -251,8 +245,7 @@ module MGQ_MpRaidFreezeUi
   # Lists the frozen fights the player's game knows: the player's own records, then the world's
   # entries of the bosses the player keeps no record of, an own record winning.
   #
-  # @return [Array<Array>] Each fight's troop, whether it is the player's own, its tableau and the
-  #   story values it holds.
+  # @return [Array<Array>] Each fight's troop, whether it is the player's own, and its tableau.
   def self.sources
     own = defined?(MGQ_MpRaidFreeze) ? Array(MGQ_MpRaidFreeze.records) : []
     found = own.map { |record| source_of(record, true) }.compact
@@ -269,12 +262,11 @@ module MGQ_MpRaidFreezeUi
     found
   end
 
-  # Reads the troop, the tableau and the held story values of a record or a world's entry; a record
-  # holds what its world's entry would, see MGQ_MpRaidFreeze.entry_of.
+  # Reads the troop and the tableau of a record or a world's entry.
   #
   # @param kept [Hash] The record or entry.
   # @param own [Boolean] Whether it is the player's own record.
-  # @return [Array, nil] Its troop, own, tableau and held values, nil when it carries no tableau.
+  # @return [Array, nil] Its troop, own and tableau, nil when it carries no tableau.
   def self.source_of(kept, own)
     return nil unless kept.is_a?(Hash)
 
@@ -282,9 +274,7 @@ module MGQ_MpRaidFreezeUi
     troop = kept["troop"].to_i
     return nil unless troop > 0 && data.is_a?(Array) && data[1].is_a?(Array)
 
-    held = kept["held"]
-    held = MGQ_MpRaidFreeze.entry_of(kept)["held"] if held.nil? && own && defined?(MGQ_MpRaidFreeze) && MGQ_MpRaidFreeze.respond_to?(:entry_of)
-    [troop, own, data, Array(held)]
+    [troop, own, data]
   end
 
   # Builds a frozen fight's stand-ins from its tableau.
@@ -292,9 +282,8 @@ module MGQ_MpRaidFreezeUi
   # @param troop [Integer] The boss's troop.
   # @param own [Boolean] Whether it comes from the player's own record.
   # @param data [Array] The tableau: its map, its rows and the events it blocks.
-  # @param held [Array<Array>] The story values it holds, each as kind, key and value.
   # @return [Tableau, nil] The tableau, nil when no row is whole.
-  def self.tableau_of(troop, own, data, held = [])
+  def self.tableau_of(troop, own, data)
     rows = data[1].first(MAX_ROWS).map { |entry| row_of(entry) }.compact
     return nil if rows.empty?
 
@@ -302,8 +291,7 @@ module MGQ_MpRaidFreezeUi
     hidden = rows.each_with_object({}) { |row, ids| ids[row.event_id] = row if row.hide == 1 && row.event_id > 0 }
     blocked = Array(data[2]).map { |id| id.to_i }.select { |id| id > 0 }
     boss = standins.find { |standin| standin.boss? } || standins.first
-    keys = Array(held).select { |kind, _key, _value| [0, 1, 2].include?(kind) }.map { |kind, key, _value| [kind, key] }
-    Tableau.new(troop, MGQ_MpRaidPool.troop_label(troop), own, standins, boss, hidden, blocked, keys)
+    Tableau.new(troop, MGQ_MpRaidPool.troop_label(troop), own, standins, boss, hidden, blocked)
   end
 
   # Reads a row of a tableau, its values made the types the stand-in takes.
@@ -493,8 +481,8 @@ module MGQ_MpRaidFreezeUi
   end
 
   # Keeps an event from starting while a frozen fight of the map holds (see blocker_of), so the
-  # frozen scene does not run again and no earlier scene moves the held story values back; an event
-  # of the fight's own the player starts resumes the fight instead, as the DLL tells. Called around
+  # frozen scene does not run again; an event of the fight's own the player starts resumes the fight
+  # instead, as the DLL tells. Called around
   # Game_Event#start, which an event that runs by itself calls every frame.
   #
   # @param event [Game_Event] The event.
@@ -556,7 +544,7 @@ module MGQ_MpRaidFreezeUi
   end
 
   # Asks the DLL which frozen fight keeps an event from starting (FreezeBlocker.Find): one that
-  # blocks the event itself, else one that holds a story value the event's page writes; and whether
+  # blocks the event itself; and whether
   # the player's start resumes that fight instead, as pressing or touching one of the fight's own
   # events does while its stand-ins show.
   #
@@ -566,24 +554,10 @@ module MGQ_MpRaidFreezeUi
   #   nil for none.
   def self.blocker_of(event, shown)
     visible = tableaux
-    rows = shown.map { |tableau| [tableau.troop, tableau.blocked, tableau.held, visible.any? { |each| each.equal?(tableau) }] }
-    answer = MGQ_Multiplayer::Bridge.call(BLOCKER_TOPIC, "map" => $game_map.map_id, "event" => event.id, "trigger" => event.trigger.to_i,
-                                                         "writes" => page_writes(event), "tableaux" => rows)
+    rows = shown.map { |tableau| [tableau.troop, tableau.blocked, visible.any? { |each| each.equal?(tableau) }] }
+    answer = MGQ_Multiplayer::Bridge.call(BLOCKER_TOPIC, "map" => $game_map.map_id, "event" => event.id, "trigger" => event.trigger.to_i, "tableaux" => rows)
     tableau = answer.is_a?(Hash) ? shown.find { |each| each.troop == answer["troop"] } : nil
     tableau ? [tableau, answer["reason"].to_s, answer["leads_in"] ? true : false] : nil
-  end
-
-  # Lists what the page an event shows writes, through the common events it calls too, as the DLL's
-  # command index tells it (MGQ_MpCoopEvents.page_writes), kept per list of commands.
-  #
-  # @param event [Game_Event] The event.
-  # @return [Array<Array>] Each write: 0 or 1 with the first and last switch or variable, or 2 with
-  #   the self switch's letter.
-  def self.page_writes(event)
-    list = event.list
-    return [] unless list
-
-    @writes[list.object_id] ||= MGQ_MpCoopEvents.page_writes(event).map { |kind, target| kind == 2 ? [2, target.to_s] : [kind, target.first, target.last] }
   end
 
   # Logs a refused start once in REFUSE_FRAMES per event; an event that runs by itself is logged once.
@@ -640,7 +614,6 @@ module MGQ_MpRaidFreezeUi
     @fresh_at = nil
     @fresh_seen = nil
     @played = {}
-    @writes = {}
     @refused = {}
     @contact = {}
     @resumed_at = nil

@@ -2,6 +2,7 @@
 #  ui_raid_freeze_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Kept only the fight's own events from starting, as a frozen fight holds no story value whose writers it would keep
 #      Paulinchen  2026-11-11: Covered that a start looks at the frozen fights afresh only once the world's list or the own records changed
 #      Paulinchen  2026-11-08: Answered which frozen fight keeps an event from starting with fixed values per case, and checked what the scripts hand the DLL
 #                            - Expected the frozen fights with their bosses' tiles, the pick within reach being the DLL
@@ -17,8 +18,7 @@
 # built from the player's own records and the world's entries, an own record winning, only on their
 # map and never while their resume runs, outside the story or in battle; the stand-ins with their
 # rows' looks and places; the live events hidden (the boss's always, any other only while its page
-# runs nothing); the fight's own events and those whose page writes a held story value kept from
-# starting, at once for an entry that just arrived; the fight's own events the player presses or
+# runs nothing); the fight's own events kept from starting, at once for an entry that just arrived; the fight's own events the player presses or
 # touches (a cutscene's field source, another caller of its common event) resuming the fight
 # instead, once per touch and never while the scene plays live, with no other start in that frame;
 # the stand-ins stepping aside while another player tells the story on the map or a blocked event
@@ -181,25 +181,6 @@ module MGQ_MpWorldFreeze
   # The list's version.
   def self.version; $version; end
 end
-# The DLL's command index of a page: what its commands write, through the common events of
-# $data_common_events it calls.
-module MGQ_MpCoopEvents
-  # Lists what an event's page writes.
-  def self.page_writes(event); writes_in(event.list || [], {}); end
-  # Lists what commands write, each common event once.
-  def self.writes_in(list, seen)
-    list.flat_map do |command|
-      params = command.parameters
-      case command.code
-      when 121 then [[0, params[0]..params[1]]]
-      when 122 then [[1, params[0]..params[1]]]
-      when 123 then [[2, params[0]]]
-      when 117 then seen[params[0]] || !$data_common_events[params[0]] ? [] : (seen[params[0]] = true; writes_in($data_common_events[params[0]].list, seen))
-      else []
-      end
-    end
-  end
-end
 # The notification box, its messages kept in $notices.
 module MGQ_MpNotices; def self.message(_key, text, _frames); $notices << text; end; end
 # The hotkeys, the join hotkey being J.
@@ -355,7 +336,7 @@ sonya.trigger = 3
 sonya.update
 guard.start
 check("the DLL hears the event, its trigger and the map's fight with the events it blocks, shown",
-      $blocker_asked.first.values_at("map", "event", "trigger", "writes", "tableaux"), [138, 13, 3, [], [[868, [13], [], true]]])
+      $blocker_asked.first.values_at("map", "event", "trigger", "tableaux"), [138, 13, 3, [[868, [13], true]]])
 check("the frozen event that runs by itself cannot start again: after its update it does not count as starting",
       [sonya.starting, $game_map.setup_starting_map_event.equal?(guard)], [false, true])
 $frame += 1
@@ -462,18 +443,18 @@ $teller = MGQ_MpOverworldSync::Peers::Peer.new({ "telling" => true, "map" => "13
 $blocker[37] = [126, "it is the fight's own event", false]
 source.start
 check("while another player tells the story here the DLL hears that the stand-in steps aside, and the source event stays blocked",
-      [$blocker_asked.last["tableaux"].first[3], source.starting, $resumed, $notices], [false, false, [], []])
+      [$blocker_asked.last["tableaux"].first[2], source.starting, $resumed, $notices], [false, false, [], []])
 
 # A world's entry that arrives on the fight's map blocks at once.
 reset
 sonya = Game_Event.new(13, 30, 8, 3)
 $game_map.events = { 13 => sonya }
 check("nothing frozen yet", ui.tableaux, [])
-$entries = [frozen(868, 138, sonya_rows, [13]).merge("held" => [[1, 1075, 14]])]
+$entries = [frozen(868, 138, sonya_rows, [13])]
 $version = 2
 $blocker[13] = [868, "it is the fight's own event", false]
 sonya.update
-check("an entry that arrived this very frame keeps the autorun its held values turned on from starting",
+check("an entry that arrived this very frame keeps its autorun from starting",
       [sonya.starting, ui.tableaux.map { |each| each.troop }], [false, [868]])
 
 # An autorun page kept from starting starts every frame, which looks at the frozen fights afresh only
@@ -502,39 +483,21 @@ $records = [frozen(126, 138, [row(5, 10, 6, "$Morrigan", 1)], [5]).merge("state"
 morrigan.update
 check("an own record frozen while the world was not told keeps it from starting in that same frame", morrigan.starting, false)
 
-# Events whose page writes a story value the fight holds cannot start; the others stay live.
+# A start the fight keeps is logged once in REFUSE_FRAMES, without a message; the map's other events
+# stay live.
 reset
-$entries = [frozen(868, 138, sonya_rows, [13]).merge("held" => [[1, 1075, 14], [0, 2307, true], [1, 11, 0], [2, [138, 40, "A"], false]])]
-$data_common_events[500] = Struct.new(:list).new([RPG::EventCommand.new(121, 0, [2300, 2310, 1]), RPG::EventCommand.new(0, 0, [])])
+$entries = [frozen(868, 138, sonya_rows, [13, 32])]
 writer = Game_Event.new(32, 32, 7)
-writer.list = [RPG::EventCommand.new(101, 0, []), RPG::EventCommand.new(122, 0, [1075, 1075, 0, 0, 13]), RPG::EventCommand.new(0, 0, [])]
-calling = Game_Event.new(33, 33, 7)
-calling.list = [RPG::EventCommand.new(117, 0, [500]), RPG::EventCommand.new(0, 0, [])]
-self_writer = Game_Event.new(40, 34, 7)
-self_writer.list = [RPG::EventCommand.new(123, 0, ["A", 0]), RPG::EventCommand.new(0, 0, [])]
-other_self = Game_Event.new(41, 35, 7)
-other_self.list = [RPG::EventCommand.new(123, 0, ["A", 0]), RPG::EventCommand.new(0, 0, [])]
-inn = Game_Event.new(42, 36, 7)
-inn.list = [RPG::EventCommand.new(122, 0, [11, 11, 0, 0, 1]), RPG::EventCommand.new(121, 0, [22, 22, 0]), RPG::EventCommand.new(0, 0, [])]
+writer.list = [RPG::EventCommand.new(101, 0, []), RPG::EventCommand.new(0, 0, [])]
 talk = Game_Event.new(43, 37, 7)
 talk.list = [RPG::EventCommand.new(101, 0, []), RPG::EventCommand.new(0, 0, [])]
-$game_map.events = { 32 => writer, 33 => calling, 40 => self_writer, 41 => other_self, 42 => inn, 43 => talk }
-$blocker[32] = [868, "its page writes v1075, which the fight holds", false]
-$blocker[33] = [868, "its page writes s2307, which the fight holds", false]
-$blocker[40] = [868, "its page writes self switch 138.40.A, which the fight holds", false]
+$game_map.events = { 32 => writer, 43 => talk }
+$blocker[32] = [868, "it is the fight's own event", false]
 $game_map.events.each_value(&:start)
-asked = lambda { |id| $blocker_asked.find { |request| request["event"] == id } }
-check("the DLL hears what each page writes, through the common events it calls, and the values the fight holds",
-      [asked.call(32)["writes"], asked.call(33)["writes"], asked.call(40)["writes"], asked.call(32)["tableaux"].first[2]],
-      [[[1, 1075, 1075]], [[0, 2300, 2310]], [[2, "A"]], [[1, 1075], [0, 2307], [1, 11], [2, [138, 40, "A"]]]])
-check("those the DLL names cannot start", [writer.starting, calling.starting, self_writer.starting], [false, false, false])
-check("the others start", [other_self.starting, inn.starting, talk.starting], [true, true, true])
-check("each refusal is logged with the value",
-      [$log.grep(/kept event 32 on map 138 from starting: its page writes v1075, which the fight holds/).size,
-       $log.grep(/kept event 33 on map 138 from starting: its page writes s2307/).size,
-       $log.grep(/kept event 40 on map 138 from starting: its page writes self switch 138\.40\.A/).size], [1, 1, 1])
+check("the event the fight blocks cannot start, the other starts", [writer.starting, talk.starting], [false, true])
+check("the refusal is logged", $log.grep(/kept event 32 on map 138 from starting: it is the fight's own event/).size, 1)
 check("and the player who started it gets no message, only the log", $notices, [])
-check("none of them resumes the fight", $resumed, [])
+check("it does not resume the fight", $resumed, [])
 $notices.clear
 $frame += 1
 writer.start

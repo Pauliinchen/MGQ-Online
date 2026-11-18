@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Checked that a lost fight whose record waits tells that it waits to be fought again
+#      Paulinchen  2026-11-13: Checked that the world's entry of a lost fight holds no story value
 #      Paulinchen  2026-11-11: Gave the sites their battle numbers and covered a fight whose battle sits at another index than the data's
 #                            - Loaded story_replay.rbx, whose count of a list's commands gives the battle number
 #      Paulinchen  2026-11-10: Checked that the frames wait between hand-overs of a journal the DLL refuses
@@ -954,7 +955,6 @@ check("and names the world", [notes["world"], notes["records"].keys], ["w1", [86
 # Lost: the defeat's changes go back once its chain ended, except what the post-defeat processing
 # writes itself and the player's own values.
 $raid_answers.items = [["i", 557, 1]]
-$raid_answers.held = { "start" => [false, true, true], "undone" => [true, false, true] }
 held = lose(SONYA_DEFEAT)
 check("the writes are held from the defeat through its scene and the map's part, then let go", [held, freeze.holding_writes?], [[true, true, true], false])
 check("and its fight waits to be fought again, so its event's story writes go nowhere", $waited, true)
@@ -968,11 +968,8 @@ check("each undone value and item is logged", $log.grep(/put back s2307 off -> o
 check("the fight waits frozen without a message, the stand-in telling enough", record["state"], "frozen")
 $raid_answers.checked = SONYA_LISTED
 check("no message tells of the frozen fight", $notices.grep(/waits/), [])
-check("the DLL picks the held values of the event's start values, the player's own named, and of the undone ones",
-      $raid_answers.asked("freeze.records.held").last,
-      { "start" => [[0, 22, true], [0, 31, false], [1, 1075, false]], "undone" => [[0, 2307], [1, 1075], [2, [138, 13, "A"]]] })
-check("the world hears of it, holding the picked start values, then the picked undone ones",
-      $noted.last && $noted.last["held"], [[0, 31, nil], [1, 1075, 14], [0, 2307, true], [2, [138, 13, "A"], nil]])
+check("the world hears of it holding no story value: the relay never took the event's writes before the battle",
+      $noted.last && $noted.last["held"], [])
 check("the world's entry carries where the boss waits", [$noted.last["troop"], $noted.last["site"], $noted.last["outer"], $noted.last["scene"], $noted.last["spot"]],
       [868, ["map", 138, 13, 1], ["map", 138, 13, 1], false, [138, 32, 9, 8]])
 check("it is the player's own record of the open world", [freeze.records.map { |r| r["troop"] }, freeze.resuming?], [[868], false])

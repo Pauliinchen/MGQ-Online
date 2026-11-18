@@ -2,6 +2,7 @@
 //  FreezeRecords.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Dropped picking the story values a world entry holds, which holds none now
 //      Paulinchen  2026-11-08: Created
 //
 //----------------------------------------------------------------
@@ -9,7 +10,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using MGQOnline.Bridge.Ruby;
 
 namespace MGQOnline.Game.Raid;
 
@@ -66,21 +66,6 @@ public static class FreezeRecords
         }
 
         return (listed, dropped);
-    }
-
-    /// <summary>
-    /// Picks the story values a record's world entry holds: the values at the fight's start that
-    /// are no player's own, then the values its defeat's undo wrote, the first of a key winning.
-    /// </summary>
-    /// <param name="start">The values the fight's event changed before the battle: kind, key and whether it is the player's own.</param>
-    /// <param name="undone">The values the defeat's undo wrote: kind and key.</param>
-    /// <returns>Per row of each list whether the entry holds it.</returns>
-    public static (IReadOnlyList<bool> Start, IReadOnlyList<bool> Undone) Held(IReadOnlyList<(int Kind, RubyValue Key, bool Personal)> start, IReadOnlyList<(int Kind, RubyValue Key)> undone)
-    {
-        ArgumentNullException.ThrowIfNull(start);
-        ArgumentNullException.ThrowIfNull(undone);
-        var seen = new HashSet<(int, RubyValue)>();
-        return ([.. start.Select(row => !row.Personal && seen.Add((row.Kind, row.Key)))], [.. undone.Select(row => seen.Add((row.Kind, row.Key)))]);
     }
 
     /// <summary>
