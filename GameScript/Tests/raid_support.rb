@@ -2,6 +2,7 @@
 #  raid_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Answered the most max HP a tier raises an enemy to
 #      Paulinchen  2026-11-13: Dropped the answer of the held values a world entry picked, which holds none now
 #      Paulinchen  2026-11-08: Answered the frozen fights' records, their check and end, tableau, fresh start and items given back with the values each test sets
 #      Paulinchen  2026-11-05: Took the noted requests from bridge_support.rb
@@ -60,6 +61,7 @@ class RaidAnswers
                      ["Metatronne and Sandalphone", 1599], ["Tamamo (cap 83)", 1814], ["Sisel", 2016], ["EX-Kyubi", 2017], ["The All-Knowing", 2133], ["Hiruko, Kanon and Kanade", 2221],
                      ["Chaos", 2219], ["Fourth Law", 2549], ["Void Image of Paradise", 3127], ["Chaos Maria", 2410]],
     "stats" => ["def", "mdf"],
+    "most_hp" => 1_000_000_000_000_000_000,
     "titles" => ["Heavenly Knight", "Archangel", "Six Ancestors", "Apostle of Chaos", "Phenomenon of Ruin", "Chaos' Phantom"],
     "sections" => [["Part 1", ["Four bandits", "Queen Harpy", "Morrigan"]],
                    ["Part 2", ["Alma Elma, then Granberia", "Spider Princess", "Black Dahlia, Black Mamba and Black Rose (cap 55)", "Black Alice (cap 65)",

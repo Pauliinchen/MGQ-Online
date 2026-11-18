@@ -2,6 +2,7 @@
 #  battles_raid_bosses.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Read the most max HP a tier raises an enemy to
 #      Paulinchen  2026-11-11: Answered no table while the bridge is closed without counting it as a failed read, and removed tier_stats
 #      Paulinchen  2026-11-05: Read the bosses' table from the DLL, which keeps it and decides by it, and handed it the story values its rules read
 #      Paulinchen  2026-10-11: Counted 22 more story bosses as raid bosses
@@ -59,8 +60,9 @@ module MGQ_MpRaidBosses
   # each battle's child opens the bridge, and every child would inherit the failure.
   #
   # @return [Hash] :troops (Boss by troop), :order (the troops in story order), :tiers ({stat =>
-  #   factor} by tier), :stats, :titles, :sections, :reads ([switches, variables]) and :key_troops
-  #   (the last phase of each pool key's boss); empty while the DLL does not answer.
+  #   factor} by tier), :stats, :titles, :sections, :reads ([switches, variables]), :key_troops
+  #   (the last phase of each pool key's boss) and :most_hp (see most_hp); empty while the DLL does
+  #   not answer.
   def self.table
     return @table if @table && (@sized || $data_troops.nil?)
     return {} unless MGQ_Multiplayer::Bridge.open?
@@ -97,7 +99,7 @@ module MGQ_MpRaidBosses
     reads = answer["reads"] || {}
     { :troops => troops, :order => answer["troops"].map(&:first), :tiers => tiers, :stats => Array(answer["stats"]).map(&:to_sym),
       :titles => Array(answer["titles"]), :sections => Array(answer["sections"]), :reads => [Array(reads["switches"]), Array(reads["variables"])],
-      :key_troops => key_troops }
+      :key_troops => key_troops, :most_hp => answer["most_hp"] }
   end
 
   # Counts the enemies the game's setup of every troop makes, where that is not one: its members
@@ -227,6 +229,13 @@ module MGQ_MpRaidBosses
   # @return [Hash{Integer => Hash{Symbol => Float}}] The factors by stat, by tier.
   def self.tiers
     table[:tiers] || {}
+  end
+
+  # Tells the most max HP a tier raises an enemy to, the most a pool tracks.
+  #
+  # @return [Integer, nil] The most, nil while the DLL hands no table.
+  def self.most_hp
+    table[:most_hp]
   end
 
   # Finds the factor a boss troop's tier gives one of its enemies' stats.

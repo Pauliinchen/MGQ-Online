@@ -2,6 +2,7 @@
 //  BossTable.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Named the most max HP a tier raises an enemy to, the most a pool tracks
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -28,6 +29,12 @@ public static class BossTable
     /// The switch the game's events turn on right before every story boss battle and off right after it.
     /// </summary>
     public const int BossSwitch = 22;
+
+    /// <summary>
+    /// The most max HP a tier's factor raises an enemy to: the highest raid max HP a pool report may
+    /// name, so every boss's pool can track it, such as Chaos's last form, whose factor would pass it.
+    /// </summary>
+    public const long MostHp = (long)PoolReport.MaxRaidHp;
 
     /// <summary>
     /// The section of the one-time bosses of <see cref="Optional"/>, after the story's.

@@ -2,6 +2,7 @@
 //  RaidTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Handed the most max HP a tier raises an enemy to with the bosses' table
 //      Paulinchen  2026-11-05: Kept the troops' sizes in a roster the frozen fights' topics read too
 //                            - Created
 //
@@ -29,7 +30,7 @@ public static class RaidTopics
     /// every later question) in; <c>troops</c> ([troop, milestone, name, tier, title, section, pool
     /// key] each, in story order), <c>tiers</c> ([tier, [[stat, factor as text], ...]] each), <c>key_troops</c>
     /// ([pool key, the troop of its boss's last phase] each), <c>stats</c> (the stats any tier changes besides max HP), <c>titles</c>, <c>sections</c> ([name, [boss
-    /// names]] each) and <c>reads</c> (<c>switches</c> and <c>variables</c>, the order of the facts'
+    /// names]] each), <c>most_hp</c> (see <see cref="BossTable.MostHp"/>) and <c>reads</c> (<c>switches</c> and <c>variables</c>, the order of the facts'
     /// <c>s</c> and <c>v</c>) out.
     /// </summary>
     public const string Bosses = "raid.bosses";
@@ -128,6 +129,7 @@ public static class RaidTopics
                 .Select(key => (key, troop: BossTable.TroopOfKey(key))).Where(pair => pair.troop is not null).Select(pair => (RubyValue)new RubyArray([pair.key, pair.troop!.Value])))
         },
         { "stats", new RubyArray(BossTable.TierStats.Select(stat => (RubyValue)stat)) },
+        { "most_hp", BossTable.MostHp },
         { "titles", new RubyArray(BossTable.Titles.Select(title => (RubyValue)title)) },
         { "sections", new RubyArray(BossTable.Sections.Select(section => (RubyValue)new RubyArray([section.Name, new RubyArray(section.Bosses.Select(name => (RubyValue)name))]))) },
         {

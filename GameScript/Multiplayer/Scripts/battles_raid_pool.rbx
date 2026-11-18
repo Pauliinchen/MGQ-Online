@@ -2,6 +2,7 @@
 #  battles_raid_pool.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Raised an enemy's max HP no further than a pool tracks, logged
 #      Paulinchen  2026-11-11: Wrapped the stats of a battle's tier as the battle takes it, so the battle server's battles raise them too
 #      Paulinchen  2026-11-10: Kept the pools' keys of each troop once the DLL told them, which stay the same while the game runs
 #      Paulinchen  2026-11-06: Dropped hp_of, a copy of the DLL's rule, and rounded a scaled enemy's HP up in place
@@ -201,6 +202,9 @@ module MGQ_MpRaidPool
     # The tier the factors are of, nil before any battle.
     @tier = nil
 
+    # The most max HP the factors raise an enemy to (MGQ_MpRaidBosses.most_hp), nil for no limit.
+    @most_hp = nil
+
     # The stats of Game_Enemy wrapped so far, which stay wrapped while the game runs.
     @wrapped = []
 
@@ -223,6 +227,9 @@ module MGQ_MpRaidPool
       @enemies = {}
       enemies.each { |enemy| @enemies[enemy.__id__] = enemy }
       fresh.each_with_index { |enemy, index| enemy.hp = (shares[index] * enemy.mhp).ceil unless enemy.dead? }
+      fresh.each do |enemy|
+        MGQ_MpRaidPool.log("capped the max HP of #{enemy.name} at #{@most_hp}, the most a pool tracks") if @most_hp && enemy.mhp.to_i >= @most_hp
+      end
     end
 
     # Keeps the factors of a tier for the battle.
@@ -232,6 +239,7 @@ module MGQ_MpRaidPool
       return if @tier && tier == @tier
 
       @tier = tier
+      @most_hp = MGQ_MpRaidBosses.most_hp
       @factors = MGQ_MpRaidBosses.tiers.fetch(tier, {}).reject { |_stat, factor| factor == 1 }
       wrap(@factors.keys)
     end
@@ -245,7 +253,8 @@ module MGQ_MpRaidPool
     end
 
     # Finds one of an enemy's stats: for an enemy of the battle that has its tier's stats, its own
-    # times the tier's factor of the stat, rounded half away from zero.
+    # times the tier's factor of the stat, rounded half away from zero, its max HP no more than the
+    # most a pool tracks.
     #
     # @param enemy [Game_Enemy] The enemy.
     # @param stat [Symbol] The stat, such as :mhp.
@@ -255,7 +264,10 @@ module MGQ_MpRaidPool
       return own if @enemies.empty? || !@enemies[enemy.__id__].equal?(enemy)
 
       factor = @factors[stat]
-      factor ? (own * factor).round : own
+      return own unless factor
+
+      raised = (own * factor).round
+      stat == :mhp && @most_hp && raised > @most_hp ? @most_hp : raised
     end
 
     # Wraps max HP as the game starts running; the other stats a tier changes are wrapped as a battle

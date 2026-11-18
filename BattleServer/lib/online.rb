@@ -2,6 +2,7 @@
 #  online.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Logged each of the server's boss reports the relay refused
 #      Paulinchen  2026-11-07: Checked for MGQ Online after entering the game, whatever tag the Mod Framework gives it
 #                            - Took MGQ Online's log before it loads
 #      Paulinchen  2026-11-05: Stood in for the battle channel's and the world room's ports of the scripts in place of the DLL's exports, the core writing and reading the messages
@@ -234,11 +235,13 @@ module Online
       @told << entry
     end
 
-    # Hands the core's ledger what the relay told since the last flush, oldest first.
+    # Hands the core's ledger what the relay told since the last flush, oldest first, logging each of
+    # the server's reports the relay refused.
     #
     # @param world [String] The world's id the game's scripts expect.
     def flush(world)
       while (entry = next_told)
+        Online.write_log("raid pool: the relay refused the server's report of #{entry['key']}") if entry["answer"] && entry["left"].nil?
         MGQ_Multiplayer::Bridge.call(HEARD_TOPIC, entry.reject { |key, _| key == "kind" }.merge("world" => world))
       end
     end

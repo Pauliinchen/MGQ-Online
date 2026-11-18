@@ -2,6 +2,7 @@
 #  raid_tiers_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a tier raises a boss's max HP no further than a pool tracks
 #      Paulinchen  2026-11-05: Answered the raid bosses' rules with fixed values per case on a bridge and dropped the checks of the refusals, which the DLL keeps
 #                            - Kept the single player switch and pushed the raid bosses as true or false, as the DLL hands them
 #                            - Expected the invite's tier as true
@@ -472,6 +473,15 @@ chaos = enemy
 check("a tier 0 boss gets 50 times its max HP and 5 times both defenses", [tiered, chaos.mhp, chaos.hp, chaos.def, chaos.mdf], [[2219, 1, 0], 50000, 50000, 500, 500])
 other = Game_Enemy.new(0, 9)
 check("an enemy outside the battle keeps its own", [other.mhp, other.def, MGQ_MpRaidPool::Stats.stat(other, :def, 100)], [1000, 100, 100])
+# #69: Chaos's last form, 50 times her own max HP, would pass the most a pool tracks.
+$data_enemies[9].mhp = 45_500_000_000_000_000
+reset
+tiers.choose(true)
+$raid_answers.tier_kinds[2219] = { "kind" => "event" }
+lines = logged_lines { start([[:battle, 2219]]) }
+check("a boss whose tier would raise its max HP past what a pool tracks gets that most, logged",
+      [enemy.mhp, enemy.hp, lines.grep(/capped the max HP of Chaos at 1000000000000000000, the most a pool tracks/).size], [10**18, 10**18, 1])
+$data_enemies[9].mhp = 1000
 reset
 tiers.choose(true)
 $raid_answers.tier_kinds[71] = { "kind" => "event" }

@@ -2,6 +2,7 @@
 //  RaidFight.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Logged every report the DLL refused, with its pool, number and raid max HP
 //      Paulinchen  2026-10-30: Kept whether the battle is a side battle and its count of enemies, for the battle server
 //                            - Created
 //
@@ -38,11 +39,6 @@ public sealed class RaidFight
     /// The smallest share of a pool's max a report carries.
     /// </summary>
     public const double MinDelta = 1e-12;
-
-    /// <summary>
-    /// Whether the DLL refused a report of the battle, logged once.
-    /// </summary>
-    private bool _refusedLogged;
 
     /// <summary>
     /// Initializes a fight nothing was reported of yet.
@@ -315,12 +311,7 @@ public sealed class RaidFight
             if (!turn.Relay.Report(World, member.Key, Battle, text))
             {
                 member.Held = true;
-                if (!_refusedLogged)
-                {
-                    _refusedLogged = true;
-                    turn.Log($"the DLL took no report of battle {Battle}: what it dealt goes with the next");
-                }
-
+                turn.Log($"the DLL took no report of battle {Battle} for {member.Key} #{seq} ({delta.ToString("F6", CultureInfo.InvariantCulture)} of {max}): what it dealt goes with the next");
                 continue;
             }
 

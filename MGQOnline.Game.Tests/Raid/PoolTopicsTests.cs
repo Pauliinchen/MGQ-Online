@@ -2,6 +2,7 @@
 //  PoolTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked that a fight at the most max HP a tier gives reports to its pool
 //      Paulinchen  2026-11-05: Handed a fight's enemies as values
 //      Paulinchen  2026-10-30: Covered a served fight's export and import
 //                            - Covered the fights' moments and the battle server's outbox
@@ -117,6 +118,28 @@ public sealed class PoolTopicsTests
         Assert.Equal(["w1|Sara|b1|1\t0.1000000000\t900\t0"], _context.Ask(PoolTopics.Reports)!.AsArray().Select(report => string.Join("|", report.AsArray().Select(field => field.AsText()))));
         Turn("end", 360);
         Assert.Null(_context.Ask(PoolTopics.FightTurn, new RubyHash { { "moment", "phase" }, { "reporter", true }, { "enemies", new RubyArray() } }));
+    }
+
+    /// <summary>
+    /// Asserts that a fight whose boss's max HP stands at the most a tier raises it to reports to its
+    /// pool (#69: Chaos's last form at 50 times her max HP passed the relay's limit, so every report
+    /// was refused).
+    /// </summary>
+    [Fact]
+    public void Fight_AtTheMostHp_ReportsToItsPool()
+    {
+        RubyHash Turn(string moment, long hp) => _context.Ask(PoolTopics.FightTurn, new RubyHash
+        {
+            { "moment", moment }, { "reporter", true }, { "enemies", new RubyArray { new RubyArray { 0, hp, BossTable.MostHp, false, 7 } } },
+        })!.AsHash();
+        _ledger.Enter("w1");
+        _ledger.Hear(new PoolWord("Chaos", 1, BossTable.MostHp, false, string.Empty), PoolSource.Fetched);
+        _context.Ask(PoolTopics.FightOpen, new RubyHash { { "world", "w1" }, { "battle", "b1" }, { "keys", new RubyArray(["Chaos"]) }, { "guest", false } });
+
+        Turn("start", BossTable.MostHp);
+        Turn("phase", BossTable.MostHp / 2);
+
+        Assert.Equal(["w1|Chaos|b1|1\t0.5000000000\t1000000000000000000\t0"], _context.Ask(PoolTopics.Reports)!.AsArray().Select(report => string.Join("|", report.AsArray().Select(field => field.AsText()))));
     }
 
     /// <summary>

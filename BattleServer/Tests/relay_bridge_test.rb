@@ -2,6 +2,7 @@
 #  relay_bridge_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a report the relay refused is logged
 #      Paulinchen  2026-11-05: Read the channel's entries and state as values, as the scripts' port takes them
 #                            - Ran the lines through the real core library, which writes and reads them
 #      Paulinchen  2026-10-30: Checked the seats the channel's state names as their entries pass to the scripts
@@ -69,6 +70,12 @@ check("nothing reaches the core's ledger before the scripts read the pools", poo
 bridge.bosses.flush("w1")
 check("then the relay's word of each pool does",
       pools.call, [["Ilias", 0.5, 4000, false, ""], ["Sara", 0.0, 900, true, "Player\t2"]])
+relay.puts(JSON.generate(op: "boss", key: "Chaos", answer: true))
+sleep(0.05)
+Online.instance_variable_set(:@log, server_log = StringIO.new)
+bridge.bosses.flush("w1")
+check("a report the relay refused is logged as the scripts read the pools",
+      server_log.string, "[mgq] raid pool: the relay refused the server's report of Chaos\n")
 
 # Takes the channel's entries as the scripts take them, until a count of them came.
 #
