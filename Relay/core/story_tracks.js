@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Kept the player whose write last changed each key in the store, so a run after a restart still finds it
+//                            - Numbered each batch by the game's session and refused a batch of an older save the player played past
 //      Paulinchen  2026-11-11: Took a sync without a level as an unknown level, so a save loaded is never moved on by the level of the save before
 //      Paulinchen  2026-11-08: Kept the route lock and the part checkpoints of the keyed story a world's track starts from
 //      Paulinchen  2026-11-07: Put every run that gave or used up a found item on every other player's own track, keyed runs too
@@ -106,6 +107,8 @@ export const TRACK_CODE = Object.freeze({
   sync: "sync",
   // A request that repeats one the relay took already.
   seen: "seen",
+  // A request a loaded save kept that the player's story went past since, as another save played on.
+  stale: "stale",
   bad: "bad",
   // A telling lock another game holds.
   taken: "taken",
@@ -126,6 +129,22 @@ const KIND = Object.freeze({ personal: "personal", shared: "shared", oneWay: "on
  * A run entry's id.
  */
 const RUN_ID = /^[A-Za-z0-9_:.-]{1,80}$/;
+
+/**
+ * A game's session, which names the batches it sent since it entered the world's story with a save,
+ * and the relay's own session of a player who sent none yet (`relay-<uuid>`).
+ */
+const SESSION = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Makes the relay's own session of a player, which no game names, so a save of another player or
+ * of another world never names the player's place.
+ *
+ * @returns {string} The session.
+ */
+function relaySession() {
+  return `relay-${globalThis.crypto.randomUUID()}`;
+}
 
 /**
  * A run entry's packed replay, in base64.
@@ -569,9 +588,12 @@ export class StoryTracks {
     }
 
     if (!record) {
-      record = { player, track: null, seen: null, chests: {}, seq: 0 };
+      record = { player, track: null, seen: null, chests: {}, seq: 0, session: relaySession() };
       this.players.set(player, record);
     }
+
+    // A player kept before batches named their session starts on the relay's own.
+    record.session ??= relaySession();
 
     const commit = { players: [record] };
     let why = "sync";
@@ -782,21 +804,23 @@ export class StoryTracks {
   /**
    * Takes a game's batch of writes, in order, and answers it; pushes what changed to every game on
    * each track it changed, the world's and the player's own, then the run entry the batch ends
-   * with, which the player's track keeps.
+   * with, which the player's track keeps. A batch a loaded save kept goes in only where the
+   * player's story stands as that save left it, so an older save, or one copied from another
+   * player, never sends outdated changes.
    *
    * @param {string} player The player's id.
-   * @param {any} frame `seq` (above the last batch's), `track` (the one the game plays on), `writes`, each `[key, value, site]`, and `run`, the entry of a run that ended after them, see readRun; no writes with a run.
+   * @param {any} frame `session` (the game's), `seq` (its number in the session), `track` (the one the game plays on), `writes`, each `[key, value, site]`, `run`, the entry of a run that ended after them, see readRun, no writes with a run; and for a batch a loaded save kept, `saved` true with `base`, `{session, seq}` of the batch before it in the save, or for the save's first of the last batch the relay took as the save knew it; null for none known, which is refused.
    * @returns {Promise<void>} Completes once answered.
    */
   async write(player, frame) {
-    const seq = frame.seq;
+    const { seq, session } = frame;
 
-    if (!Number.isSafeInteger(seq) || seq < 1) {
-      this.reply(player, { t: "error", code: TRACK_CODE.bad, error: "seq must be a whole number above 0" });
+    if (!Number.isSafeInteger(seq) || seq < 1 || typeof session !== "string" || !SESSION.test(session)) {
+      this.reply(player, { t: "error", code: TRACK_CODE.bad, error: "seq must be a whole number above 0 and session 1 to 64 of A-Z, a-z, 0-9, _ and -" });
       return;
     }
 
-    const answer = (fields) => this.reply(player, { t: "answer", seq, ...fields });
+    const answer = (fields) => this.reply(player, { t: "answer", seq, session, ...fields });
 
     if (!this.online.get(player).synced) {
       answer({ code: TRACK_CODE.sync });
@@ -806,8 +830,13 @@ export class StoryTracks {
     const record = await this.record(player);
     const track = record.track?.id ?? WORLD_TRACK;
 
-    if (seq <= record.seq) {
+    if (session === record.session && seq <= record.seq) {
       answer({ code: TRACK_CODE.seen, revs: this.revsOf(record) });
+      return;
+    }
+
+    if (frame.saved === true && session !== record.session && !(frame.base?.session === record.session && frame.base?.seq === record.seq)) {
+      answer({ code: TRACK_CODE.stale, revs: this.revsOf(record) });
       return;
     }
 
@@ -830,7 +859,7 @@ export class StoryTracks {
       return;
     }
 
-    await this.apply(record, seq, writes.list, run?.run ?? null);
+    await this.apply(record, { session, seq }, writes.list, run?.run ?? null);
   }
 
   /**
@@ -838,12 +867,12 @@ export class StoryTracks {
    * Called inside exclusive.
    *
    * @param {object} record The player's record.
-   * @param {number} seq The batch's number.
+   * @param {{session: string, seq: number}} batch The batch's session and number.
    * @param {[string, string, string][]} writes The writes.
    * @param {object | null} [run] The run entry, see readRun; null for none.
    * @returns {Promise<void>} Completes once told.
    */
-  async apply(record, seq, writes, run = null) {
+  async apply(record, { session, seq }, writes, run = null) {
     const { pinOf } = await this.pins();
     const world = new Draft(WORLD_TRACK, this.world);
     const own = record.track ? new Draft(record.track.id, await this.trackKeys(record.track.id)) : world;
@@ -896,6 +925,7 @@ export class StoryTracks {
     }
 
     record.seq = seq;
+    record.session = session;
 
     for (const [key, value] of context.chests) {
       record.chests[key] = value;
@@ -913,7 +943,7 @@ export class StoryTracks {
     worldChanged.forEach((value, key) => this.world.set(key, value));
     ownChanged?.forEach((value, key) => own.keys.set(key, value));
 
-    this.reply(record.player, { t: "answer", seq, revs: this.revsOf(record), mapping: this.rules.rev, keys: outcomes, ...(run ? { run: { id: run.id, n: kept.find((one) => one.track === track)?.entry.n ?? null } } : {}) });
+    this.reply(record.player, { t: "answer", seq, session, revs: this.revsOf(record), mapping: this.rules.rev, keys: outcomes, ...(run ? { run: { id: run.id, n: kept.find((one) => one.track === track)?.entry.n ?? null } } : {}) });
 
     if (this.meta.rev !== before.rev) {
       this.pushWorld(before.rev, worldChanged, summaryChanged(before, this.meta));
@@ -1637,7 +1667,7 @@ export class StoryTracks {
     const last = (await this.trackRuns(track)).at(-1)?.n ?? 0;
     this.reply(player, {
       t: "state", why, track, rev: record.track?.rev ?? this.meta.rev, part: record.track?.part ?? this.meta.part, gate, ...(move ? { move } : {}),
-      world: summaryOf(this.meta, this.runningRoute()), mapping: this.rules.rev, seq: record.seq, keys, chests: { ...record.chests }, tellings, cursor, last, log: this.logDelta(keys),
+      world: summaryOf(this.meta, this.runningRoute()), mapping: this.rules.rev, seq: record.seq, session: record.session, keys, chests: { ...record.chests }, tellings, cursor, last, log: this.logDelta(keys),
     });
 
     if (last > cursor) {

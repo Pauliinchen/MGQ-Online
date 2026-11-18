@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Kept the last writer of each key in the tracks' store
+//                            - Named the game's session in each batch
 //      Paulinchen  2026-11-11: Checked that a sync without a level keeps the gate shut whatever level the game named before
 //      Paulinchen  2026-11-08: Checked that a world's track keeps the route lock and the part checkpoints of the keyed story it starts from
 //      Paulinchen  2026-11-07: Checked that a found item's run that changed keys reaches a player behind on their own track at once
@@ -199,7 +200,7 @@ async function startedWorld(step, others = [], options = {}) {
  * @returns {Promise<object>} The answer.
  */
 async function write(world, player, seq, writes, track = WORLD_TRACK) {
-  await world.say(player, { t: "write", seq, track, writes: writes.map(([key, value, site = "map:7:39:1"]) => [key, value, site]) });
+  await world.say(player, { t: "write", session: "g1", seq, track, writes: writes.map(([key, value, site = "map:7:39:1"]) => [key, value, site]) });
   return world.answer(player);
 }
 
@@ -421,7 +422,7 @@ test("an item any player found reaches the whole world, players behind included,
 test("a repeated batch and one before the sync are answered without applying", async () => {
   const world = await startedWorld(3);
   await write(world, ALICE, 5, [["v50", "n1"]]);
-  assert.deepEqual(await write(world, ALICE, 5, [["v50", "n2"]]), { t: "answer", seq: 5, code: TRACK_CODE.seen, revs: { world: 2 } });
+  assert.deepEqual(await write(world, ALICE, 5, [["v50", "n2"]]), { t: "answer", seq: 5, session: "g1", code: TRACK_CODE.seen, revs: { world: 2 } });
   await world.enter(BOB, 1);
   assert.equal((await write(world, BOB, 1, [["v50", "n2"]])).code, TRACK_CODE.sync);
   assert.equal((await write(world, ALICE, 6, [["v50", "x"]])).code, TRACK_CODE.bad);
@@ -474,24 +475,24 @@ function run(id, keys, step) {
 
 test("a run entry stays only when its writes changed the track, so the second of two openers and a refused write make none", async () => {
   const world = await startedWorld(10, [BOB]);
-  await world.say(ALICE, { t: "write", seq: 1, track: WORLD_TRACK, writes: [["v50", "n1", "map:7:39:1"]] });
-  await world.say(BOB, { t: "write", seq: 1, track: WORLD_TRACK, writes: [["v50", "n1", "map:7:39:1"]] });
-  await world.say(ALICE, { t: "write", seq: 2, track: WORLD_TRACK, run: run("first", ["v50"], 10) });
-  await world.say(BOB, { t: "write", seq: 2, track: WORLD_TRACK, run: run("second", ["v50"], 10) });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 1, track: WORLD_TRACK, writes: [["v50", "n1", "map:7:39:1"]] });
+  await world.say(BOB, { t: "write", session: "g1", seq: 1, track: WORLD_TRACK, writes: [["v50", "n1", "map:7:39:1"]] });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 2, track: WORLD_TRACK, run: run("first", ["v50"], 10) });
+  await world.say(BOB, { t: "write", session: "g1", seq: 2, track: WORLD_TRACK, run: run("second", ["v50"], 10) });
 
   world.answer(ALICE);
   world.answer(BOB);
   assert.deepEqual([world.answer(ALICE).run, world.answer(BOB).run], [{ id: "first", n: 1 }, { id: "second", n: null }]);
   assert.deepEqual(world.heard(BOB).filter((frame) => frame.t === "run").map((frame) => [frame.track, frame.run.n, frame.run.id, frame.run.opener]), [[WORLD_TRACK, 1, "first", "Ana"]], "every game on the track hears the entry kept");
 
-  await world.say(ALICE, { t: "write", seq: 3, track: WORLD_TRACK, writes: [["v1001", "n5", "map:7:39:1"]], run: run("lowered", ["v1001"], 10) });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 3, track: WORLD_TRACK, writes: [["v1001", "n5", "map:7:39:1"]], run: run("lowered", ["v1001"], 10) });
   assert.deepEqual(world.answer(ALICE).run, { id: "lowered", n: null }, "a one-way key the write would lower changed nothing");
 });
 
 test("a cursor moves only by its own player's word that their game took the entry, and a sync names the cursor of the game's saved log", async () => {
   const world = await startedWorld(10, [BOB]);
   await write(world, ALICE, 1, [["v50", "n1"]]);
-  await world.say(ALICE, { t: "write", seq: 2, track: WORLD_TRACK, run: run("gift", ["v50"], 10) });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 2, track: WORLD_TRACK, run: run("gift", ["v50"], 10) });
   await world.say(ALICE, { t: "took", track: WORLD_TRACK, n: 1 });
 
   const rejoin = async (cursors) => {
@@ -515,7 +516,7 @@ test("a track keeps every run entry, so a cursor far behind still gets the first
   const world = await startedWorld(10, [BOB]);
 
   for (let index = 1; index <= 1001; index++) {
-    await world.say(ALICE, { t: "write", seq: index, track: WORLD_TRACK, writes: [["v50", `n${index}`, "map:7:39:1"]], run: run(`gift${index}`, ["v50"], 10) });
+    await world.say(ALICE, { t: "write", session: "g1", seq: index, track: WORLD_TRACK, writes: [["v50", `n${index}`, "map:7:39:1"]], run: run(`gift${index}`, ["v50"], 10) });
   }
 
   const [state, page] = await (async () => {
@@ -530,15 +531,15 @@ test("a track keeps every run entry, so a cursor far behind still gets the first
 test("a player who reaches the world's track from their own walks it from their world cursor, the world's runs they never played among them", async () => {
   const world = await startedWorld(10);
   await write(world, ALICE, 1, [["v50", "n1"]]);
-  await world.say(ALICE, { t: "write", seq: 2, track: WORLD_TRACK, run: run("early", ["v50"], 10) });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 2, track: WORLD_TRACK, run: run("early", ["v50"], 10) });
   await write(world, ALICE, 3, [["v1001", "n19"]]);
   await write(world, ALICE, 4, [["v60", "n1"]]);
-  await world.say(ALICE, { t: "write", seq: 5, track: WORLD_TRACK, run: run("later", ["v60"], 19) });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 5, track: WORLD_TRACK, run: run("later", ["v60"], 19) });
 
   await world.enter(CARA, 1);
   await world.say(CARA, { t: "sync", level: { best: 10, cap: null }, seed: { v1001: "n2" }, cursors: {} });
   await write(world, CARA, 1, [["v1001", "n15"], ["v50", "n7"]], "t1");
-  await world.say(CARA, { t: "write", seq: 2, track: "t1", run: run("own", ["v50"], 10) });
+  await world.say(CARA, { t: "write", session: "g1", seq: 2, track: "t1", run: run("own", ["v50"], 10) });
   assert.deepEqual(world.answer(CARA).run, { id: "own", n: 1 }, "a track of one's own keeps its own entries");
   world.heard(CARA);
 
@@ -556,17 +557,17 @@ test("a run that gave a found item and changed no key goes on the world's track 
   await write(world, CARA, 1, [["v1001", "n15"]], "t1");
   world.heard(CARA);
 
-  await world.say(ALICE, { t: "write", seq: 2, track: WORLD_TRACK, run: { ...run("pass", [], 19), found: true } });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 2, track: WORLD_TRACK, run: { ...run("pass", [], 19), found: true } });
   assert.deepEqual(world.answer(ALICE).run, { id: "pass", n: 1 });
   assert.deepEqual([world.heard(BOB), world.heard(CARA)].map((frames) => frames.filter((frame) => frame.t === "run").map((frame) => [frame.track, frame.run.id])),
     [[[WORLD_TRACK, "pass"]], [["t1", "pass"]]], "a player behind gets it on their own track at once");
 
   await write(world, ALICE, 3, [["v50", "n1"]]);
-  await world.say(ALICE, { t: "write", seq: 4, track: WORLD_TRACK, run: { ...run("chest", ["v50"], 19), found: true } });
+  await world.say(ALICE, { t: "write", session: "g1", seq: 4, track: WORLD_TRACK, run: { ...run("chest", ["v50"], 19), found: true } });
   assert.deepEqual([world.heard(BOB), world.heard(CARA)].map((frames) => frames.filter((frame) => frame.t === "run").map((frame) => [frame.track, frame.run.id])),
     [[[WORLD_TRACK, "chest"]], [["t1", "chest"]]], "so does a run that also changed keys of the world's story");
 
-  await world.say(BOB, { t: "write", seq: 1, track: WORLD_TRACK, run: run("nothing", [], 10) });
+  await world.say(BOB, { t: "write", session: "g1", seq: 1, track: WORLD_TRACK, run: run("nothing", [], 10) });
   assert.equal(world.answer(BOB).code, TRACK_CODE.bad, "a run without a key and without a found item is no entry");
 });
 

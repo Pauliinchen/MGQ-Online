@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-13: Checked that a replay of an event the game lacks tells the DLL why it cannot start
+#                            - Checked that the save keeps the story's unanswered writes and a loaded save hands them back
 #                            - Took the runs handed to the player from a stand-in of the DLL's log, checked that the others go on while a replay asks, and left a run the DLL cannot decide yet to the C# tests
 #                            - Checked that a lost raid boss battle's undo holds the runs handed to the player
 #                            - Checked that a run the DLL cannot decide yet holds back no later run
@@ -887,15 +888,18 @@ MGQ_MpStoryReplay.update
 check("a Classic member ahead of the leader keeps the route key items when the leader returns to the Great Decision",
       [$game_self_switches[[889, 3, "A"]], (568..580).map { |id| $game_party.item_number(id) }.uniq], [true, [1]])
 
-# The save keeps the DLL's log; a loaded save hands it back with its place.
+# The save keeps the DLL's log and the story's writes the relay has not answered; a loaded save
+# hands both back with its place.
 logs = []
+outbox = { "version" => 1, "world" => "w1", "batches" => [] }
 fake.answer("story.replay_log_save") { |_request| { "version" => 1, "steps" => [] } }
+fake.answer("story.outbox_save") { |_request| outbox }
 fake.answer("story.replay_log") { |request| logs << request; nil }
 $game_system = Object.new
 MGQ_MpStoryReplay.saving
 MGQ_MpStoryReplay.loaded
-check("the save keeps the log, and a loaded save hands it back with its place",
-      logs, [{ "log" => { "version" => 1, "steps" => [] }, "place" => [0, 0, 0, 0] }])
+check("the save keeps the log and the story's unanswered writes, and a loaded save hands both back with its place",
+      logs, [{ "log" => { "version" => 1, "steps" => [] }, "place" => [0, 0, 0, 0], "outbox" => outbox }])
 
 # A run handed over while the player is not free waits in the DLL's log, which nothing is asked of
 # meanwhile; a loaded save hands its log back, and a world that closes forgets it.
@@ -912,7 +916,7 @@ $game_system.instance_variable_set(:@mgq_mp_replay_log, { "version" => 1 })
 MGQ_MpStoryReplay.loaded
 MGQ_MpStoryReplay.forget
 check("a run handed over while the player is not free waits in the DLL's log, which a loaded save hands back and a world that closes forgets",
-      [held, logs.last(2)], [[["e1"], 0], [{ "log" => { "version" => 1 }, "place" => [0, 0, 0, 0] }, { "log" => nil, "place" => nil }]])
+      [held, logs.last(2)], [[["e1"], 0], [{ "log" => { "version" => 1 }, "place" => [0, 0, 0, 0], "outbox" => outbox }, { "log" => nil, "place" => nil, "outbox" => nil }]])
 def MGQ_MpOverworldSync.map_free?; true; end
 
 # A battle the opener's run fought is noted by the command that started it once the battle ended,

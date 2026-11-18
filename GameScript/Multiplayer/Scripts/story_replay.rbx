@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-13: Told the DLL why a replay could not start, which gives its run up at once
+#                            - Kept the story's writes the relay has not answered in the save and handed a loaded save's to the DLL
 #                            - Noted how many runs the DLL gave up at each replay's end, which the catch-up's look reads
 #                            - Kept no queue of the runs handed to the player and took the one the DLL's log names due at each quiet moment, the others going on while a replay asks the player
 #                            - Took the runs handed to the player only at a quiet moment, which a lost raid boss battle's undo holds too
@@ -96,6 +97,7 @@ module MGQ_MpStoryReplay
   DUE_TOPIC = "story.replay_due"
   LOG_TOPIC = "story.replay_log"
   LOG_SAVE_TOPIC = "story.replay_log_save"
+  OUTBOX_SAVE_TOPIC = "story.outbox_save"
   WIRE_TOPIC = "story.replay_wire"
   UNWIRE_TOPIC = "story.replay_unwire"
   DERIVE_TOPIC = "story.replay_derive"
@@ -103,6 +105,9 @@ module MGQ_MpStoryReplay
 
   # The field of $game_system the save keeps the DLL's log in.
   LOG_FIELD = :@mgq_mp_replay_log
+
+  # The field of $game_system the save keeps the story's writes in that the relay has not answered.
+  OUTBOX_FIELD = :@mgq_mp_story_outbox
 
   # Frames between two asks whether a waiting run is due again, two seconds.
   DUE_FRAMES = 120
@@ -754,11 +759,12 @@ module MGQ_MpStoryReplay
     receive(entry)
   end
 
-  # Hands the DLL the log of the save loaded, or begins one at its place for a save without one, and
-  # takes the runs that wait in it in place of those of the game before. Called after a save's
-  # contents were read.
+  # Hands the DLL the log of the save loaded, or begins one at its place for a save without one, with
+  # the story's writes it kept, and takes the runs that wait in it in place of those of the game
+  # before. Called after a save's contents were read.
   def self.loaded
-    log_of($game_system ? $game_system.instance_variable_get(LOG_FIELD) : nil, true)
+    system = $game_system
+    log_of(system ? system.instance_variable_get(LOG_FIELD) : nil, true, system ? system.instance_variable_get(OUTBOX_FIELD) : nil)
   end
 
   # Begins the log of a new game, with no run waiting. Called after a new game's objects were made.
@@ -772,28 +778,33 @@ module MGQ_MpStoryReplay
     log_of(nil, false)
   end
 
-  # Hands the DLL a save's log, whose runs wait in it; the replay that waited on the player is
-  # forgotten.
+  # Hands the DLL a save's log, whose runs wait in it, and the story's writes it kept; the replay
+  # that waited on the player is forgotten.
   #
   # @param saved [Hash, nil] The log, nil for none.
   # @param placed [Boolean] Whether a save is open, whose place starts a log it lacks.
-  def self.log_of(saved, placed)
+  # @param outbox [Hash, nil] The story's writes the save kept, nil for none.
+  def self.log_of(saved, placed, outbox = nil)
     @asking = nil
     return unless MGQ_Multiplayer::Bridge.open? && (!placed || $game_variables)
 
     place = placed ? MGQ_MpStoryIds.markers.map { |id| $game_variables[id].to_i } : nil
-    answer = MGQ_Multiplayer::Bridge.call(LOG_TOPIC, "log" => saved, "place" => place)
+    answer = MGQ_Multiplayer::Bridge.call(LOG_TOPIC, "log" => saved, "place" => place, "outbox" => outbox)
     log("#{answer.size} runs handed to the player wait in the save's log") if answer.is_a?(Array) && !answer.empty?
   rescue => e
     log("handing the save's log over failed: #{e.class}: #{e.message}")
   end
 
-  # Keeps the DLL's log in the save. Called before the game writes a save's contents.
+  # Keeps the DLL's log in the save, and the story's writes the relay has not answered, this frame's
+  # too. Called before the game writes a save's contents.
   def self.saving
     return unless MGQ_Multiplayer::Bridge.open? && $game_system
 
+    MGQ_MpStoryKeys.flush if defined?(MGQ_MpStoryKeys)
+    MGQ_Multiplayer::Bridge.flush
     saved = MGQ_Multiplayer::Bridge.call(LOG_SAVE_TOPIC)
     $game_system.instance_variable_set(LOG_FIELD, saved) if saved
+    $game_system.instance_variable_set(OUTBOX_FIELD, MGQ_Multiplayer::Bridge.call(OUTBOX_SAVE_TOPIC))
   rescue => e
     log("keeping the log in the save failed: #{e.class}: #{e.message}")
   end

@@ -2,7 +2,11 @@
 //  StoryTrack.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Asked the relay again for each value the player kept over its lower one only once
+//      Paulinchen  2026-11-18: Logged a run the relay refused after its writes went as reaching no other player
+//      Paulinchen  2026-11-13: Logged the batches of the story before that a new start drops
+//                            - Based each batch the save keeps on the one before it and kept the relay's last batch in every save
+//                            - Asked the relay again for each value the player kept over its lower one only once
+//                            - Kept the writes and runs the relay has not answered in the save, numbered by the session, and sent a loaded save's again
 //      Paulinchen  2026-11-11: Told the whole track waiting to be taken
 //                            - Forgot the level on entering, so a sync after a save loads names none until the catch-up's look
 //      Paulinchen  2026-10-31: Read the routes the Great Decision offers from the world's summary
@@ -19,9 +23,11 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Telling;
 
 namespace MGQOnline.Game.Story;
@@ -36,7 +42,9 @@ namespace MGQOnline.Game.Story;
 /// <remarks>
 /// A value the relay hands for a key the player's own request wrote is dropped while that request is
 /// unanswered: the relay applied the batch that carried it before the player's, so the player's value
-/// stands unless the answer brings the relay's own.
+/// stands unless the answer brings the relay's own. A batch stays in the save until the relay
+/// answered it, so a crash loses none, and the relay takes one a loaded save kept only where the
+/// player's story stands as that save left it.
 /// </remarks>
 public sealed partial class StoryTrack : ITellingLock
 {
@@ -61,9 +69,14 @@ public sealed partial class StoryTrack : ITellingLock
     public const int MaxFreezeLength = 65_536;
 
     /// <summary>
+    /// The version of the batches as a save keeps them, see <see cref="SaveOutbox"/>.
+    /// </summary>
+    public const int OutboxVersion = 1;
+
+    /// <summary>
     /// The answers' codes of a whole batch the relay did not take.
     /// </summary>
-    private static readonly HashSet<string> BatchCodes = new(StringComparer.Ordinal) { "sync", "seen", "track", "bad" };
+    private static readonly HashSet<string> BatchCodes = new(StringComparer.Ordinal) { "sync", "seen", "stale", "track", "bad" };
 
     /// <summary>
     /// What the track reaches outside itself.
@@ -76,14 +89,14 @@ public sealed partial class StoryTrack : ITellingLock
     private readonly Func<string> newTelling;
 
     /// <summary>
-    /// The batches sent and not answered yet, oldest first.
+    /// Makes up the id of a new session.
     /// </summary>
-    private readonly List<Batch> unanswered = [];
+    private readonly Func<string> newSession;
 
     /// <summary>
-    /// The writes recorded while the player is not synced, which go once they are.
+    /// The batches the relay has not answered yet, sent or not, oldest first.
     /// </summary>
-    private readonly List<StoryWrite> queued = [];
+    private readonly List<Batch> outbox = [];
 
     /// <summary>
     /// How many of the player's requests not answered yet wrote each key.
@@ -141,9 +154,25 @@ public sealed partial class StoryTrack : ITellingLock
     private TrackState? pendingState;
 
     /// <summary>
-    /// The number of the next batch.
+    /// The session the batches recorded now are numbered in, made each time the story starts.
+    /// </summary>
+    private string session = string.Empty;
+
+    /// <summary>
+    /// The number of the next batch in the session.
     /// </summary>
     private long nextSeq = 1;
+
+    /// <summary>
+    /// The last batch the relay took as the game last heard, or before that as the save loaded knew
+    /// it; <see langword="null"/> for neither.
+    /// </summary>
+    private BatchId? relayAt;
+
+    /// <summary>
+    /// The batches of the save loaded last, which the story's next start sends again; <see langword="null"/> for none.
+    /// </summary>
+    private SavedOutbox? restoring;
 
     /// <summary>
     /// The player's own telling: its id, map and site; <see langword="null"/> while they tell none.
@@ -176,10 +205,12 @@ public sealed partial class StoryTrack : ITellingLock
     /// </summary>
     /// <param name="host">What it reaches outside itself.</param>
     /// <param name="newTelling">Makes up the id of a new telling, 1 to 32 of A-Z, a-z, 0-9, _ and -.</param>
-    public StoryTrack(IStoryTrackHost host, Func<string> newTelling)
+    /// <param name="newSession">Makes up the id of a new session, 1 to 64 of A-Z, a-z, 0-9, _ and -; 16 random hexadecimal digits when left out.</param>
+    public StoryTrack(IStoryTrackHost host, Func<string> newTelling, Func<string>? newSession = null)
     {
         this.host = host;
         this.newTelling = newTelling;
+        this.newSession = newSession ?? (() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)));
     }
 
     /// <summary>
@@ -267,7 +298,7 @@ public sealed partial class StoryTrack : ITellingLock
     /// <summary>
     /// Gets the number of writes waiting to go or to be answered.
     /// </summary>
-    public int Unanswered => queued.Count + unanswered.Sum(batch => batch.Writes.Count);
+    public int Unanswered => outbox.Sum(batch => batch.Writes.Count);
 
     /// <summary>
     /// Gets the seat of a teller whose telling on the player's track ended at a revision the game
@@ -295,8 +326,9 @@ public sealed partial class StoryTrack : ITellingLock
 
     /// <summary>
     /// Starts the player's story in a Raid World on tracks, as the world opens, a save loads or a
-    /// new game starts: what waited of the story before is dropped, and the relay places the player
-    /// again with no level until the catch-up's look tells it.
+    /// new game starts: what waited of the story before is dropped, the batches the save loaded
+    /// last kept for this world wait in their place under a new session, and the relay places the
+    /// player again with no level until the catch-up's look tells it.
     /// </summary>
     /// <remarks>
     /// The level of the save before must not reach the relay, whose gates would move a save loaded
@@ -313,13 +345,21 @@ public sealed partial class StoryTrack : ITellingLock
         Level = null;
         pendingState = null;
         pendingKeys.Clear();
-        // Writes of the story before belong to it; the relay answers those already sent.
-        foreach (StoryWrite write in queued)
+        // The batches of the story before belong to it: its save, if any, kept them for itself.
+        foreach (Batch batch in outbox)
         {
-            Release(write.Key);
+            batch.Writes.ForEach(write => Release(write.Key));
         }
 
-        queued.Clear();
+        if (outbox.Count > 0)
+        {
+            host.Log($"story track: the story starts anew: dropped the {outbox.Count} batch(es) the relay had not answered of the story before");
+        }
+
+        outbox.Clear();
+        session = newSession();
+        nextSeq = 1;
+        TakeRestored(startsAfresh, worldId);
         askedAgain.Clear();
         ForgetRuns();
         world = worldId;
@@ -352,8 +392,8 @@ public sealed partial class StoryTrack : ITellingLock
         World = null;
         pendingState = null;
         pendingKeys.Clear();
-        unanswered.Clear();
-        queued.Clear();
+        outbox.Clear();
+        relayAt = null;
         ownPending.Clear();
         tellings.Clear();
         told.Clear();
@@ -386,7 +426,7 @@ public sealed partial class StoryTrack : ITellingLock
         connected = open;
         Synced = false;
         Syncing = false;
-        foreach (Batch batch in unanswered)
+        foreach (Batch batch in outbox)
         {
             batch.Sent = false;
         }
@@ -432,8 +472,8 @@ public sealed partial class StoryTrack : ITellingLock
 
     /// <summary>
     /// Takes the writes the scripts recorded in a frame: each is the player's own newest value of its
-    /// key, so a value waiting for that key is dropped, and they go to the relay as one batch, or wait
-    /// until the player is synced.
+    /// key, so a value waiting for that key is dropped, and they go to the relay as one numbered batch,
+    /// or more for more writes than one carries, or wait until the player is synced.
     /// </summary>
     /// <param name="writes">The writes, in order.</param>
     public void Write(IReadOnlyList<StoryWrite> writes)
@@ -462,8 +502,93 @@ public sealed partial class StoryTrack : ITellingLock
             return;
         }
 
-        queued.AddRange(fitting);
+        for (int at = 0; at < fitting.Count; at += MaxWrites)
+        {
+            outbox.Add(new Batch(new BatchId(session, nextSeq++), fitting.GetRange(at, Math.Min(MaxWrites, fitting.Count - at))));
+        }
+
         SendQueued();
+    }
+
+    /// <summary>
+    /// Writes the batches the relay has not answered as the save keeps them, each with the batch the
+    /// relay must have taken last for it to go in: the one before it, and for the first the relay's
+    /// last as the game knew it then, unless a loaded save kept it with its own.
+    /// </summary>
+    /// <remarks>
+    /// The relay's last batch is kept even with no batch waiting, so batches written after loading
+    /// the save before the relay answered still name one.
+    /// </remarks>
+    /// <returns>{"version", "world", "at" (the relay's last batch, [session, seq] or nil), "batches" (each {"session", "seq", "base" ([session, seq] or nil), "writes" ([[key, value, site], ...]), "run" (a run's entry, see <see cref="ReplayEntry.Write"/>, or nil), "opener"})}; nil outside a world's story or with neither a batch waiting nor the relay's last batch known.</returns>
+    public RubyValue SaveOutbox()
+    {
+        if (!entered || (outbox.Count == 0 && relayAt is null))
+        {
+            return RubyNil.Value;
+        }
+
+        var batches = new RubyArray();
+        for (int index = 0; index < outbox.Count; index++)
+        {
+            Batch batch = outbox[index];
+            BatchId? at = index > 0 ? outbox[index - 1].Id : batch.Saved ? batch.Base : relayAt;
+            batches.Add(new RubyHash
+            {
+                { "session", batch.Id.Session },
+                { "seq", batch.Id.Seq },
+                { "base", RubyOf(at) },
+                { "writes", new RubyArray(batch.Writes.Select(write => (RubyValue)new RubyArray { write.Key, write.Value, write.Site })) },
+                { "run", batch.RunEntry?.Write() ?? (RubyValue)RubyNil.Value },
+                { "opener", batch.Opener },
+            });
+        }
+
+        if (outbox.Count > 0)
+        {
+            host.Log($"story track: the save keeps {outbox.Count} batch(es) the relay has not answered");
+        }
+
+        return new RubyHash { { "version", OutboxVersion }, { "world", world }, { "at", RubyOf(relayAt) }, { "batches", batches } };
+    }
+
+    /// <summary>
+    /// Takes the batches a loaded save kept, see <see cref="SaveOutbox"/>, which the story's next
+    /// start sends again; a save without any, or one whose batches do not read, brings none.
+    /// </summary>
+    /// <param name="saved">The batches as the save keeps them, nil for none.</param>
+    public void RestoreOutbox(RubyValue saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        restoring = null;
+        if (saved.IsNil)
+        {
+            return;
+        }
+
+        try
+        {
+            RubyHash outboxSaved = saved.AsHash();
+            if (outboxSaved["version"] is not RubyInteger version || version.AsLong() != OutboxVersion)
+            {
+                host.Log("story track: the save's batches are of another version, so none goes again");
+                return;
+            }
+
+            var batches = new List<Batch>();
+            foreach (RubyValue value in outboxSaved["batches"].AsArray())
+            {
+                RubyHash fields = value.AsHash();
+                List<StoryWrite> writes = [.. fields["writes"].AsArray().Select(write => write.AsArray()).Select(write => new StoryWrite(write[0].AsText(), write[1].AsText(), write[2].AsText()))];
+                ReplayEntry? run = fields["run"].IsNil ? null : ReplayEntry.Read(fields["run"]);
+                batches.Add(new Batch(new BatchId(fields["session"].AsText(), fields["seq"].AsLong()), writes, run, fields["opener"].IsNil ? null : fields["opener"].AsText()) { Saved = true, Base = IdOf(fields["base"]) });
+            }
+
+            restoring = new SavedOutbox(outboxSaved["world"].AsText(), batches, IdOf(outboxSaved["at"]));
+        }
+        catch (RubyValueException ex)
+        {
+            host.Log($"story track: the save's batches do not read, so none goes again: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -730,8 +855,46 @@ public sealed partial class StoryTrack : ITellingLock
     }
 
     /// <summary>
-    /// Sends the writes and runs that waited, once the player is synced: each run ends the batch of
-    /// the writes queued before it.
+    /// Takes the batches the save loaded last kept for this world in place of the story's own, as
+    /// the player's own requests, and the relay's last batch it knew while the game has heard none,
+    /// unless the story starts afresh.
+    /// </summary>
+    /// <param name="startsAfresh">Whether the story starts afresh, as a new game.</param>
+    /// <param name="worldId">The world's id.</param>
+    private void TakeRestored(bool startsAfresh, string worldId)
+    {
+        SavedOutbox? saved = restoring;
+        restoring = null;
+        if (saved is null)
+        {
+            return;
+        }
+
+        if (startsAfresh || saved.World != worldId)
+        {
+            if (saved.Batches.Count > 0)
+            {
+                host.Log($"story track: dropped the {saved.Batches.Count} batch(es) the save kept, as {(startsAfresh ? "the story starts afresh" : $"they belong to world {Short(saved.World)}")}");
+            }
+
+            return;
+        }
+
+        relayAt ??= saved.At;
+        foreach (Batch batch in saved.Batches)
+        {
+            batch.Writes.ForEach(write => ownPending[write.Key] = ownPending.GetValueOrDefault(write.Key) + 1);
+            outbox.Add(batch);
+        }
+
+        if (saved.Batches.Count > 0)
+        {
+            host.Log($"story track: the save kept {saved.Batches.Count} batch(es) the relay had not answered, which go again first");
+        }
+    }
+
+    /// <summary>
+    /// Sends the batches not sent over this connection in their order, once the player is synced.
     /// </summary>
     private void SendQueued()
     {
@@ -740,59 +903,70 @@ public sealed partial class StoryTrack : ITellingLock
             return;
         }
 
-        while (queued.Count > 0 || queuedRuns.Count > 0)
+        foreach (Batch batch in outbox.Where(batch => !batch.Sent).ToList())
         {
-            int count = Math.Min(queued.Count, MaxWrites);
-            QueuedRun? run = queuedRuns.Count > 0 && queuedRuns[0].After <= count ? queuedRuns[0] : null;
-            count = run?.After ?? count;
-            var batch = new Batch(nextSeq, queued.GetRange(0, count), run is null ? null : RunJson(run, Track));
-            if ((batch.Writes.Count > 0 || batch.Run is not null) && !SendBatch(batch))
+            if (!SendBatch(batch))
             {
                 return;
-            }
-
-            queued.RemoveRange(0, count);
-            if (run is not null)
-            {
-                queuedRuns.RemoveAt(0);
-            }
-
-            queuedRuns.ForEach(waiting => waiting.After -= count);
-            if (batch.Writes.Count > 0 || batch.Run is not null)
-            {
-                unanswered.Add(batch);
-                nextSeq++;
             }
         }
     }
 
     /// <summary>
-    /// Sends one batch of writes on the player's track, with the run that ended after them.
+    /// Sends one batch on the player's track: its writes, or a run's entry; a run the relay could not
+    /// keep is dropped.
     /// </summary>
     /// <param name="batch">The batch.</param>
-    /// <returns>Whether it went out.</returns>
-    private bool SendBatch(Batch batch) => batch.Sent = Send(writer =>
+    /// <returns>Whether it went out, or was dropped.</returns>
+    private bool SendBatch(Batch batch)
     {
-        writer.WriteString("t", "write");
-        writer.WriteNumber("seq", batch.Seq);
-        writer.WriteString("track", Track);
-        writer.WriteStartArray("writes");
-        foreach (StoryWrite write in batch.Writes)
+        string? run = batch.RunEntry is { } entry ? RunJson(entry, batch.Opener, Track!) : null;
+        if (batch.Writes.Count == 0 && run is null)
         {
-            writer.WriteStartArray();
-            writer.WriteStringValue(write.Key);
-            writer.WriteStringValue(write.Value);
-            writer.WriteStringValue(write.Site);
-            writer.WriteEndArray();
+            outbox.Remove(batch);
+            return true;
         }
 
-        writer.WriteEndArray();
-        if (batch.Run is { } run)
+        return batch.Sent = Send(writer =>
         {
-            writer.WritePropertyName("run");
-            writer.WriteRawValue(run);
-        }
-    });
+            writer.WriteString("t", "write");
+            writer.WriteString("session", batch.Id.Session);
+            writer.WriteNumber("seq", batch.Id.Seq);
+            writer.WriteString("track", Track);
+            if (batch.Saved)
+            {
+                writer.WriteBoolean("saved", true);
+                if (batch.Base is { } at)
+                {
+                    writer.WriteStartObject("base");
+                    writer.WriteString("session", at.Session);
+                    writer.WriteNumber("seq", at.Seq);
+                    writer.WriteEndObject();
+                }
+                else
+                {
+                    writer.WriteNull("base");
+                }
+            }
+
+            writer.WriteStartArray("writes");
+            foreach (StoryWrite write in batch.Writes)
+            {
+                writer.WriteStartArray();
+                writer.WriteStringValue(write.Key);
+                writer.WriteStringValue(write.Value);
+                writer.WriteStringValue(write.Site);
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndArray();
+            if (run is not null)
+            {
+                writer.WritePropertyName("run");
+                writer.WriteRawValue(run);
+            }
+        });
+    }
 
     /// <summary>
     /// Tells the relay the player's telling.
@@ -853,8 +1027,8 @@ public sealed partial class StoryTrack : ITellingLock
     }
 
     /// <summary>
-    /// Takes a whole track: the player stands on it now, every value waiting before is older, and
-    /// the batches not answered go again, then the writes that waited.
+    /// Takes a whole track: the player stands on it now, every value waiting before is older, the
+    /// relay names the last batch it took, and the batches not answered go again in their order.
     /// </summary>
     /// <param name="frame">The state.</param>
     private void TakeState(JsonElement frame)
@@ -892,7 +1066,7 @@ public sealed partial class StoryTrack : ITellingLock
         Part = Text(frame, "part");
         Gate = gate;
         MappingRev = Math.Max(MappingRev, Number(frame, "mapping"));
-        nextSeq = Math.Max(nextSeq, Number(frame, "seq") + 1);
+        relayAt = new BatchId(Text(frame, "session"), Number(frame, "seq"));
         if (frame.TryGetProperty("world", out JsonElement world))
         {
             World = SummaryOf(world);
@@ -914,19 +1088,14 @@ public sealed partial class StoryTrack : ITellingLock
 
     /// <summary>
     /// Sends the batches the relay may not have taken again in their order, then the player's
-    /// telling, what they watch and the writes that waited, as after a new sync.
+    /// telling and what they watch, as after a new sync.
     /// </summary>
     private void Resend()
     {
-        foreach (Batch batch in unanswered.Where(batch => !batch.Sent).ToList())
-        {
-            SendBatch(batch);
-        }
-
+        SendQueued();
         SendTell();
         watchedTelling = null;
         SendWatch();
-        SendQueued();
     }
 
     /// <summary>
@@ -980,19 +1149,20 @@ public sealed partial class StoryTrack : ITellingLock
     /// <summary>
     /// Takes the answer to a batch: its keys are the player's to change again, and each request the
     /// relay did not keep as written brings the relay's value; a batch it did not take at all goes
-    /// again after a sync, or is dropped.
+    /// again after a sync, or is dropped, one a loaded save kept that the player's story went past
+    /// too.
     /// </summary>
     /// <param name="frame">The answer.</param>
     private void TakeAnswer(JsonElement frame)
     {
-        long seq = Number(frame, "seq");
-        int at = unanswered.FindIndex(batch => batch.Seq == seq);
+        var id = new BatchId(Text(frame, "session"), Number(frame, "seq"));
+        int at = outbox.FindIndex(batch => batch.Id == id);
         if (at < 0)
         {
             return;
         }
 
-        Batch batch = unanswered[at];
+        Batch batch = outbox[at];
         List<StoryWrite> writes = batch.Writes;
         string code = Text(frame, "code");
         MappingRev = Math.Max(MappingRev, Number(frame, "mapping"));
@@ -1007,13 +1177,18 @@ public sealed partial class StoryTrack : ITellingLock
                 return;
             }
 
-            unanswered.RemoveAt(at);
+            outbox.RemoveAt(at);
             foreach (StoryWrite write in writes)
             {
                 Release(write.Key);
             }
 
-            host.Log($"story track: the relay did not take batch {seq} of {writes.Count} write(s) ({code}){(code == "bad" ? $": {Text(frame, "error")}" : string.Empty)}");
+            host.Log($"story track: the relay did not take batch {id.Seq} of session {id.Session}{(batch.Saved ? " the save kept" : string.Empty)}, {writes.Count} write(s){(batch.RunEntry is { } refused ? $" and the run {refused.Id}" : string.Empty)} ({code}){(code == "bad" ? $": {Text(frame, "error")}" : string.Empty)}");
+            if (batch.RunEntry is { } lost)
+            {
+                host.Log($"story track: the run {lost.Id} of {lost.Site} reaches no other player: the relay refused it ({code}), and the writes it took before stay on the track that took them");
+            }
+
             if (code != "bad")
             {
                 // A batch taken before or on a track the player left: the whole track tells how it stands.
@@ -1023,10 +1198,16 @@ public sealed partial class StoryTrack : ITellingLock
             return;
         }
 
-        unanswered.RemoveAt(at);
+        outbox.RemoveAt(at);
+        relayAt = id;
         foreach (StoryWrite write in writes)
         {
             Release(write.Key);
+        }
+
+        if (batch.Saved)
+        {
+            host.Log($"story track: the relay took batch {id.Seq} of session {id.Session} the save kept");
         }
 
         if (frame.TryGetProperty("run", out JsonElement run) && run.ValueKind == JsonValueKind.Object)
@@ -1298,17 +1479,18 @@ public sealed partial class StoryTrack : ITellingLock
     private static bool Flag(JsonElement frame, string name) => frame.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
 
     /// <summary>
-    /// A batch of writes sent to the relay and not answered yet.
+    /// A batch the relay has not answered yet: writes, or a run's entry.
     /// </summary>
-    /// <param name="seq">Its number.</param>
-    /// <param name="writes">Its writes.</param>
-    /// <param name="run">The JSON of the run entry that ends it, <see langword="null"/> for none.</param>
-    private sealed class Batch(long seq, List<StoryWrite> writes, string? run)
+    /// <param name="id">Its session and number.</param>
+    /// <param name="writes">Its writes, none for a run's.</param>
+    /// <param name="runEntry">The run's entry, <see langword="null"/> for writes.</param>
+    /// <param name="opener">The player's name, which the run's receivers' notice names.</param>
+    private sealed class Batch(BatchId id, List<StoryWrite> writes, ReplayEntry? runEntry = null, string? opener = null)
     {
         /// <summary>
-        /// Gets its number.
+        /// Gets its session and number.
         /// </summary>
-        public long Seq { get; } = seq;
+        public BatchId Id { get; } = id;
 
         /// <summary>
         /// Gets its writes.
@@ -1316,15 +1498,60 @@ public sealed partial class StoryTrack : ITellingLock
         public List<StoryWrite> Writes { get; } = writes;
 
         /// <summary>
-        /// Gets the JSON of the run entry that ends it, <see langword="null"/> for none.
+        /// Gets the run's entry, <see langword="null"/> for writes.
         /// </summary>
-        public string? Run { get; } = run;
+        public ReplayEntry? RunEntry { get; } = runEntry;
+
+        /// <summary>
+        /// Gets the player's name, which the run's receivers' notice names.
+        /// </summary>
+        public string? Opener { get; } = opener;
+
+        /// <summary>
+        /// Gets a value indicating whether a loaded save kept it.
+        /// </summary>
+        public bool Saved { get; init; }
+
+        /// <summary>
+        /// Gets the batch the relay must have taken last for it to go in, as the save that kept it
+        /// named it; <see langword="null"/> for none known, which the relay refuses.
+        /// </summary>
+        public BatchId? Base { get; init; }
 
         /// <summary>
         /// Gets or sets whether it went out over the connection open now.
         /// </summary>
         public bool Sent { get; set; }
     }
+
+    /// <summary>
+    /// A batch's session and number.
+    /// </summary>
+    /// <param name="Session">The session.</param>
+    /// <param name="Seq">The number in it.</param>
+    private sealed record BatchId(string Session, long Seq);
+
+    /// <summary>
+    /// The batches a loaded save kept.
+    /// </summary>
+    /// <param name="World">The world they belong to.</param>
+    /// <param name="Batches">The batches, oldest first.</param>
+    /// <param name="At">The relay's last batch as the save knew it, <see langword="null"/> for none.</param>
+    private sealed record SavedOutbox(string World, List<Batch> Batches, BatchId? At);
+
+    /// <summary>
+    /// Reads a batch's id as the save keeps it.
+    /// </summary>
+    /// <param name="saved">[session, seq] or nil.</param>
+    /// <returns>The id, <see langword="null"/> for nil.</returns>
+    private static BatchId? IdOf(RubyValue saved) => saved is RubyArray { Count: 2 } id ? new BatchId(id[0].AsText(), id[1].AsLong()) : null;
+
+    /// <summary>
+    /// Writes a batch's id as the save keeps it.
+    /// </summary>
+    /// <param name="id">The id, <see langword="null"/> for none.</param>
+    /// <returns>[session, seq] or nil.</returns>
+    private static RubyValue RubyOf(BatchId? id) => id is { } known ? new RubyArray { known.Session, known.Seq } : RubyNil.Value;
 
     /// <summary>
     /// Cuts a text for the log.

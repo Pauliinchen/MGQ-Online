@@ -2,8 +2,10 @@
 //  StoryTrackRelayTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Walked the track as it hands each entry on at once
+//      Paulinchen  2026-11-13: Checked that a save of two sessions and a save made before the first state reach the relay complete
+//                            - Walked the track as it hands each entry on at once
 //                            - Checked that a run reaches the other game though the relay restarted between its writes and its entry
+//                            - Checked that a write a save kept reaches the relay after a crash, but never from an older save or another player's
 //      Paulinchen  2026-11-11: Told the level after entering, as the catch-up's look does
 //      Paulinchen  2026-11-06: Ran the harness next to it
 //      Paulinchen  2026-11-05: Checked the keys and values one game's scripts hand over reaching the other game's scripts as the same values, in the track and in a run
@@ -169,6 +171,94 @@ public sealed class StoryTrackRelayTests : IDisposable
     }
 
     /// <summary>
+    /// Asserts that a write the relay never took before the game crashed, but the save kept, reaches
+    /// the relay and the other game once the save loads again.
+    /// </summary>
+    [Fact]
+    public void AGame_SendsTheWriteItsSaveKeptAfterACrash()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Connection(false);
+        alice.Write([new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        RubyValue saved = alice.SaveOutbox();
+        StoryTrack loaded = Reload("a1", saved);
+
+        Assert.Equal([new("v1062", "n7")], bob.Take()!.Keys);
+        Assert.Equal(0, loaded.Unanswered);
+    }
+
+    /// <summary>
+    /// Asserts that a save holding the batch of the session before and two of its own, all written
+    /// while the relay was out of reach, reaches the relay and the other game complete.
+    /// </summary>
+    [Fact]
+    public void ASaveOfTwoSessions_ReachesTheRelayCompleteAfterAnOutage()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Connection(false);
+        alice.Write([new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        StoryTrack loaded = Reload("a1", alice.SaveOutbox(), connect: false);
+        loaded.Write([new StoryWrite("s31", "1", "map:7:39:1")]);
+        loaded.Write([new StoryWrite("s7096", "1", "map:7:39:1")]);
+        Reload("a1", loaded.SaveOutbox());
+
+        Assert.Equal(["s31 1", "s7096 1", "v1062 n7"], bob.Take()!.Keys.Select(key => $"{key.Key} {key.Value}").Order());
+        Assert.DoesNotContain(games["a1"].Host.Received, frame => frame.Contains("\"code\":\"stale\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Asserts that a write made after loading a save, before the relay told the game anything, and
+    /// kept by the next save reaches the relay once that save loads.
+    /// </summary>
+    [Fact]
+    public void ASaveMadeBeforeTheFirstState_SendsItsWrite()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        StoryTrack loaded = Reload("a1", alice.SaveOutbox(), connect: false);
+        loaded.Write([new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        Reload("a1", loaded.SaveOutbox());
+
+        Assert.Equal([new("v1062", "n7")], bob.Take()!.Keys);
+    }
+
+    /// <summary>
+    /// Asserts that a write a save kept goes in neither once the player played past it from another
+    /// save, nor from that save copied to another player, so the world keeps the newer value.
+    /// </summary>
+    [Fact]
+    public void AnOlderSave_NeverSendsTheWriteThePlayerPlayedPast()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+
+        alice.Connection(false);
+        alice.Write([new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        RubyValue older = alice.SaveOutbox();
+        Reload("a1", RubyNil.Value).Write([new StoryWrite("v1062", "n9", "map:7:39:1")]);
+        Pump();
+        StoryTrack reloaded = Reload("a1", older);
+        StoryTrack copied = Reload("b2", older);
+        Join("c3", 2, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+
+        Assert.Equal("n9", games["c3"].Track.Take()!.State!.Keys["v1062"]);
+        Assert.Equal((0, 0), (reloaded.Unanswered, copied.Unanswered));
+        Assert.Equal(2, games.Values.Sum(game => game.Host.Received.Count(frame => frame.Contains("\"code\":\"stale\"", StringComparison.Ordinal))));
+    }
+
+    /// <summary>
     /// Asserts that the keys and values one game's scripts stage (a switch, a self switch, a whole
     /// number, a text, a Float and a frozen fight) reach the other game's scripts through the relay's
     /// track as the same values, and that a run handed over after them reaches the other game's replay with the
@@ -270,6 +360,38 @@ public sealed class StoryTrackRelayTests : IDisposable
         Assert.True(track.NeedsSeed);
         track.Seed(seed);
         Pump();
+        return track;
+    }
+
+    /// <summary>
+    /// Ends a player's game, as a crash or the game closing does, and starts it again with a save
+    /// loaded: the save's batches go to the new game's track before the story starts.
+    /// </summary>
+    /// <param name="player">The player's id.</param>
+    /// <param name="saved">The batches the save kept, see <see cref="StoryTrack.SaveOutbox"/>.</param>
+    /// <param name="connect">Whether the relay is in reach of the new game.</param>
+    /// <returns>The new game's track.</returns>
+    private StoryTrack Reload(string player, RubyValue saved, bool connect = true)
+    {
+        int seat = games.Keys.ToList().IndexOf(player);
+        Step(new { op = "leave", player });
+        var host = new Game(player);
+        var track = new StoryTrack(host, () => $"{player}t");
+        games[player] = (track, host);
+        track.RestoreOutbox(saved);
+        if (connect)
+        {
+            Step(new { op = "enter", player, seat });
+        }
+
+        track.Enter(false, "w1");
+        track.TakeLevel(new StoryLevel(10, null));
+        if (connect)
+        {
+            track.Connection(true);
+            Pump();
+        }
+
         return track;
     }
 

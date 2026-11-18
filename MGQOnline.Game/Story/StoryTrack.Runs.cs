@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Handed each entry of the player's track on as it came, noted taken once the save's log holds it, without waiting for the game to take the one before
+//                            - Sent each run of the player's own as a numbered batch of its own
 //      Paulinchen  2026-11-09: Told which streams are a Raid World's tracks and which is the world's own
 //                            - Started the walk of another track from the save's cursor when the game took more of it than the relay knows
 //                            - Named a track's stream for the replay's own drops
@@ -37,11 +38,6 @@ public sealed partial class StoryTrack
     /// The start of the name of every stream of a Raid World's tracks.
     /// </summary>
     private const string TrackStreamStart = "raid:";
-
-    /// <summary>
-    /// The runs handed over that wait for the writes queued before them.
-    /// </summary>
-    private readonly List<QueuedRun> queuedRuns = [];
 
     /// <summary>
     /// The entries of the player's track received and not handed yet, by number.
@@ -82,7 +78,7 @@ public sealed partial class StoryTrack
 
     /// <summary>
     /// Hands over a run of the player's own game that changed the track's keys, or gave or used up
-    /// a found item, which goes to the relay after the writes recorded before it.
+    /// a found item, which goes to the relay as a batch of its own after the writes recorded before it.
     /// </summary>
     /// <param name="entry">The run's entry.</param>
     /// <param name="opener">The player's name, which the receivers' notice names.</param>
@@ -94,7 +90,7 @@ public sealed partial class StoryTrack
             return;
         }
 
-        queuedRuns.Add(new QueuedRun(entry, opener, queued.Count));
+        outbox.Add(new Batch(new BatchId(session, nextSeq++), [], entry, opener));
         SendQueued();
     }
 
@@ -182,7 +178,6 @@ public sealed partial class StoryTrack
     /// </summary>
     private void ForgetRuns()
     {
-        queuedRuns.Clear();
         runQueue.Clear();
         runsTrack = null;
         runsTaken = 0;
@@ -327,12 +322,13 @@ public sealed partial class StoryTrack
     /// <summary>
     /// Writes a run entry as the relay keeps it, named as a stream of the track it goes on.
     /// </summary>
-    /// <param name="run">The run.</param>
+    /// <param name="run">The run's entry.</param>
+    /// <param name="opener">The player's name.</param>
     /// <param name="track">The track.</param>
     /// <returns>The entry's JSON, <see langword="null"/> when the relay could not keep it.</returns>
-    private string? RunJson(QueuedRun run, string track)
+    private string? RunJson(ReplayEntry run, string? opener, string track)
     {
-        ReplayEntry entry = run.Entry with { Stream = StreamOf(track) };
+        ReplayEntry entry = run with { Stream = StreamOf(track) };
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
@@ -361,9 +357,9 @@ public sealed partial class StoryTrack
                 writer.WriteNull("place");
             }
 
-            if (run.Opener is { } opener)
+            if (opener is { } name)
             {
-                writer.WriteString("opener", opener);
+                writer.WriteString("opener", name);
             }
             else
             {
@@ -387,30 +383,6 @@ public sealed partial class StoryTrack
         }
 
         return json;
-    }
-
-    /// <summary>
-    /// A run handed over that waits for the writes queued before it.
-    /// </summary>
-    /// <param name="entry">Its entry.</param>
-    /// <param name="opener">The player's name.</param>
-    /// <param name="after">How many of the queued writes go before it.</param>
-    private sealed class QueuedRun(ReplayEntry entry, string? opener, int after)
-    {
-        /// <summary>
-        /// Gets its entry.
-        /// </summary>
-        public ReplayEntry Entry { get; } = entry;
-
-        /// <summary>
-        /// Gets the player's name.
-        /// </summary>
-        public string? Opener { get; } = opener;
-
-        /// <summary>
-        /// Gets or sets how many of the queued writes go before it.
-        /// </summary>
-        public int After { get; set; } = after;
     }
 
     /// <summary>

@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Checked that a value the relay answered is never asked again, a frozen fight's hold laid as a view
+//                            - Numbered the batches by the game's session
 //      Paulinchen  2026-11-11: Expected the sync on entering without a level, and the later syncs with the level the catch-up told
 //      Paulinchen  2026-10-31: Checked the routes the Great Decision offers
 //                            - Checked the place where the world's log starts
@@ -33,7 +34,7 @@ public sealed class StoryTrackTests
     public void Enter_SyncsAndHandsTheSeedTheRelayNeeds()
     {
         var host = new Host();
-        var track = new StoryTrack(host, () => "t1");
+        var track = new StoryTrack(host, () => "t1", () => "g1");
         track.TakeLevel(new StoryLevel(40, null));
         track.Enter(true);
         track.Connection(true);
@@ -48,17 +49,17 @@ public sealed class StoryTrackTests
     }
 
     /// <summary>
-    /// Asserts that writes before the relay placed the player wait, then go numbered after the last
-    /// batch the relay took, and that the state waits for the scripts' take.
+    /// Asserts that writes before the relay placed the player wait, then go numbered in the game's
+    /// session, and that the state waits for the scripts' take.
     /// </summary>
     [Fact]
-    public void State_SendsTheWritesThatWaitedAfterTheLastBatch()
+    public void State_SendsTheWritesThatWaitedInTheGamesSession()
     {
         var host = new Host();
-        StoryTrack track = Synced(host, seq: 41);
+        StoryTrack track = Synced(host);
         StoryTake? take = track.Take();
 
-        Assert.Equal("""{"t":"write","seq":42,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", host.Sent.Last());
+        Assert.Equal("""{"t":"write","session":"g1","seq":1,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", host.Sent.Last());
         Assert.NotNull(take);
         Assert.Equal(("sync", "world", "n12", true), (take.State!.Why, take.State.Track, take.State.Keys["v1001"], take.State.Held.Contains("s7096")));
         Assert.Null(track.Take());
@@ -77,8 +78,8 @@ public sealed class StoryTrackTests
         track.Write([new StoryWrite("v1001", "n13", "map:7:39:1")]);
         track.Receive("""{"t":"push","track":"world","rev":6,"prev":5,"keys":{"v1001":"n11","v50":"n2"}}""");
         StoryTake? during = track.Take();
-        track.Receive("""{"t":"answer","seq":1,"revs":{"world":6},"mapping":7,"keys":{}}""");
-        track.Receive("""{"t":"answer","seq":2,"revs":{"world":6},"mapping":7,"keys":{"v1001":{"code":"one_way","value":"n14"}}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":1,"revs":{"world":6},"mapping":7,"keys":{}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":2,"revs":{"world":6},"mapping":7,"keys":{"v1001":{"code":"one_way","value":"n14"}}}""");
         StoryTake? after = track.Take();
 
         Assert.Equal([new("v50", "n2")], during!.Keys);
@@ -97,7 +98,7 @@ public sealed class StoryTrackTests
         var host = new Host();
         StoryTrack track = Synced(host);
         track.Take();
-        track.Receive("""{"t":"answer","seq":1,"keys":{}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":1,"keys":{}}""");
         byte[] variables = new byte[3227];
         variables[3226] = (byte)(StoryClass.Kept | StoryClass.OneWay | StoryClass.WholeWorld);
         var table = new StoryTable(1, new byte[1], variables, new Dictionary<string, StoryClass>(), new HashSet<long>(), [], new Dictionary<string, int>());
@@ -113,7 +114,7 @@ public sealed class StoryTrackTests
         LaidTake view = Lay(249);
         track.Receive("""{"t":"push","track":"world","rev":7,"prev":6,"keys":{"v3226":"n249"}}""");
         Lay(300);
-        track.Receive("""{"t":"answer","seq":2,"keys":{"v3226":{"code":"one_way","value":"n249"}}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":2,"keys":{"v3226":{"code":"one_way","value":"n249"}}}""");
         Lay(300);
 
         Assert.Equal([new(StoryKey.Variable(3226), "n237")], view.Writes);
@@ -130,7 +131,7 @@ public sealed class StoryTrackTests
         var host = new Host();
         StoryTrack track = Synced(host);
         track.Take();
-        track.Receive("""{"t":"answer","seq":1,"keys":{}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":1,"keys":{}}""");
         track.Receive("""{"t":"push","track":"world","rev":6,"prev":5,"keys":{"v50":"n2"}}""");
         track.Write([new StoryWrite("v50", "n3", "ce:20")]);
 
@@ -205,15 +206,15 @@ public sealed class StoryTrackTests
     {
         var host = new Host();
         StoryTrack track = Synced(host);
-        track.Receive("""{"t":"answer","seq":1,"code":"sync"}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":1,"code":"sync"}""");
         Sync(track);
         string again = host.Sent.Last();
-        track.Receive("""{"t":"answer","seq":1,"code":"seen","revs":{"world":5}}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":1,"code":"seen","revs":{"world":5}}""");
         string asked = host.Sent.Last();
         track.Write([new StoryWrite("s9", "1", "game")]);
-        track.Receive("""{"t":"answer","seq":2,"code":"bad","error":"no","index":0}""");
+        track.Receive("""{"t":"answer","session":"g1","seq":2,"code":"bad","error":"no","index":0}""");
 
-        Assert.Equal("""{"t":"write","seq":1,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", again);
+        Assert.Equal("""{"t":"write","session":"g1","seq":1,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", again);
         Assert.Equal("""{"t":"sync"}""", asked);
         Assert.Equal(0, track.Unanswered);
     }
@@ -235,7 +236,7 @@ public sealed class StoryTrackTests
         Sync(track);
 
         Assert.Equal(
-            ["""{"t":"write","seq":1,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", """{"t":"tell","telling":"t1","map":7,"event":"map:7:39:1"}""",
+            ["""{"t":"write","session":"g1","seq":1,"track":"world","writes":[["s7096","1","map:7:39:1"]]}""", """{"t":"tell","telling":"t1","map":7,"event":"map:7:39:1"}""",
              """{"t":"tell","telling":"t1","map":7,"event":"map:7:39:1"}"""],
             host.Sent);
     }
@@ -309,15 +310,14 @@ public sealed class StoryTrackTests
     /// Enters a track, connects it, records a write and takes the relay's state.
     /// </summary>
     /// <param name="host">The host.</param>
-    /// <param name="seq">The last batch the relay took.</param>
     /// <returns>The track.</returns>
-    private static StoryTrack Synced(Host host, long seq = 0)
+    private static StoryTrack Synced(Host host)
     {
-        var track = new StoryTrack(host, () => "t1");
+        var track = new StoryTrack(host, () => "t1", () => "g1");
         track.Enter(false);
         track.Connection(true);
         track.Write([new StoryWrite("s7096", "1", "map:7:39:1")]);
-        Sync(track, seq);
+        Sync(track);
         return track;
     }
 
@@ -325,9 +325,8 @@ public sealed class StoryTrackTests
     /// Hands a track the relay's state of the world's track at revision 5.
     /// </summary>
     /// <param name="track">The track.</param>
-    /// <param name="seq">The last batch the relay took.</param>
-    private static void Sync(StoryTrack track, long seq = 0) =>
-        track.Receive($$"""{"t":"state","why":"sync","track":"world","rev":5,"part":"1","gate":null,"world":{"rev":5,"part":"1","route":"none","done":[],"checkpoints":[]},"mapping":7,"seq":{{seq}},"keys":{"v1001":"n12","s7096":"0"},"chests":{},"tellings":[]}""");
+    private static void Sync(StoryTrack track) =>
+        track.Receive("""{"t":"state","why":"sync","track":"world","rev":5,"part":"1","gate":null,"world":{"rev":5,"part":"1","route":"none","done":[],"checkpoints":[]},"mapping":7,"seq":0,"session":"relay-1","keys":{"v1001":"n12","s7096":"0"},"chests":{},"tellings":[]}""");
 
     /// <summary>
     /// Keeps the frames a track sends.

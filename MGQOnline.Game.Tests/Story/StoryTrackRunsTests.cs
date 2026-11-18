@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Expected the entries handed without waiting for the game to take the one before, whether the player is free or not
+//                            - Expected a run as the batch after its writes'
 //      Paulinchen  2026-11-11: Entered the story without a level, as the track now does
 //      Paulinchen  2026-11-09: Checked that an entry handed before the player fell behind is done when they come back
 //      Paulinchen  2026-10-31: Created
@@ -28,7 +29,7 @@ public sealed class StoryTrackRunsTests
     private static readonly ReplaySite Site = ReplaySite.Page(7, 39, 0);
 
     /// <summary>
-    /// Asserts that a run goes to the relay in the batch after its writes, named as a stream of the
+    /// Asserts that a run goes to the relay as the batch after its writes', named as a stream of the
     /// world's track it is sent on, with its opener.
     /// </summary>
     [Fact]
@@ -42,10 +43,11 @@ public sealed class StoryTrackRunsTests
         track.Hand(Entry("gift", "story"), "Ana");
         Sync(track);
 
+        using JsonDocument writes = JsonDocument.Parse(host.Sent[^2]);
         using JsonDocument sent = JsonDocument.Parse(host.Sent.Last());
         JsonElement run = sent.RootElement.GetProperty("run");
         ReplayEntry wired = ReplayWire.Read(run.GetProperty("wire").GetString()!);
-        Assert.Equal("v50", sent.RootElement.GetProperty("writes")[0][0].GetString());
+        Assert.Equal("v50", writes.RootElement.GetProperty("writes")[0][0].GetString());
         Assert.Equal(("gift", "map:7:39:1", "v50", 10, "Ana"), (run.GetProperty("id").GetString(), run.GetProperty("site").GetString(), run.GetProperty("keys")[0].GetString(),
             run.GetProperty("place")[0].GetInt32(), run.GetProperty("opener").GetString()));
         Assert.Equal("raid:w1:world", wired.Stream);

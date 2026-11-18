@@ -2,7 +2,8 @@
 #  world_story_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Dropped the walk of the track's runs, which the DLL hands to the save's log
+#      Paulinchen  2026-11-13: Checked that a save loaded from the title starts the world's story once
+#                            - Dropped the walk of the track's runs, which the DLL hands to the save's log
 #      Paulinchen  2026-11-11: Checked what the scripts hand the DLL to lay a take and that they write what it laid, and nothing of a take it did not lay
 #                            - Entered the world without a level and dropped the level check, which the DLL's catch-up tells the relay now
 #      Paulinchen  2026-11-06: Dropped the stand-in of the base form, which no screen builds
@@ -700,3 +701,12 @@ frames(1)
 MGQ_MpWorld.world = nil
 frames(1)
 check("a Classic world has the DLL fetch the story mapping, and no longer once it closed", fetches, ["c1", nil])
+
+# A save loaded from the title opens the Raid World: its story starts once, since a second start
+# would drop the batches the save kept before they reached the relay.
+$raid = true
+MGQ_MpWorld.world = MGQ_MpWorld::World.new("w1")
+$story_staged.clear
+DataManager.load_game_without_rescue(0)
+frames(2)
+check("a save loaded from the title starts the world's story once", staged("story.enter"), [{ "world" => "w1", "fresh" => false }])

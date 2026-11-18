@@ -2,6 +2,7 @@
 //  server.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Named the game's session in a story batch
 //      Paulinchen  2026-11-12: Named 0.7.1 as the version of the games and the lowest version served while the setting names none
 //      Paulinchen  2026-11-08: Tested the update refusal on every route of the retired mod catalog in place of its routes
 //      Paulinchen  2026-11-06: Tested that a 0.6.9.2 game asking for a PvP room gets the update refusal
@@ -835,7 +836,7 @@ test("every game plays a Raid World's story over the world room: writes reach ev
   viewer.say({ t: "sync", level: { best: 9, cap: null }, seed: { v1001: "n3" } });
   assert.equal((await viewer.hears((frame) => frame.t === "state")).track, "world");
 
-  teller.say({ t: "write", seq: 1, track: "world", writes: [["v77", "n2", "map:7:39:1"], ["v1001", "n1", "map:7:39:1"]] });
+  teller.say({ t: "write", session: "g1", seq: 1, track: "world", writes: [["v77", "n2", "map:7:39:1"], ["v1001", "n1", "map:7:39:1"]] });
   assert.deepEqual((await teller.hears((frame) => frame.t === "answer")).keys, { v1001: { code: "one_way", value: "n3" } });
   assert.deepEqual(await viewer.hears((frame) => frame.t === "push").then((push) => [push.rev, push.prev, push.keys]), [2, 1, { v77: "n2" }]);
 

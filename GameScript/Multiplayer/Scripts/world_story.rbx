@@ -2,7 +2,8 @@
 #  world_story.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
+#      Paulinchen  2026-11-13: Started the world's story once when a save loaded from the title opens it, so the save's batches are not dropped
+#                            - Left handing the entries of the player's track to the replay to the DLL, which keeps them in the save's log as they come
 #      Paulinchen  2026-11-11: Left laying the relay's take over the player's story to the DLL, which also keeps joining what waits while the opening runs
 #                            - Left telling the relay the player's level to the DLL's catch-up, which leaves visiting companions out as its own gates do
 #      Paulinchen  2026-11-08: Read the transfer map and the warp ban from the story ids
@@ -413,6 +414,7 @@ module MGQ_MpWorldStory
     log("#{reason == :load ? 'a save was loaded' : 'a new game started'}: the relay places the player on a track again")
     MGQ_MpStoryKeys.drop
     forget(reason)
+    note_open(world_id)
     @fetch_due = true
     enter(reason == :new_game)
   rescue => e
@@ -460,13 +462,24 @@ module MGQ_MpWorldStory
     return if id == @world_id
 
     forget(:entry)
+    note_open(id)
+    @fetch_due = true
+    log("a Raid World is open (#{id[0, 12]}): the relay places the player on a track")
+    enter(false)
+  end
+
+  # Notes the world whose story starts, so the next frame does not start it again.
+  #
+  # A second start would drop the batches of the save just loaded before they reached the relay.
+  #
+  # @param id [String] The world's id.
+  def self.note_open(id)
+    return if id == @world_id
+
     @world_id = id
     @greeted = false
     @behind_told = false
     @comps = nil
-    @fetch_due = true
-    log("a Raid World is open (#{id[0, 12]}): the relay places the player on a track")
-    enter(false)
   end
 
   # Starts the player's story on the relay's tracks.

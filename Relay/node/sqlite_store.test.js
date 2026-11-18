@@ -2,6 +2,7 @@
 //  sqlite_store.test.js
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Named the game's session in a story batch
 //      Paulinchen  2026-11-08: Checked that the retired mod catalog's rows stay in the database for a rollback, in place of the catalog's own checks
 //                            - Read the kept story through what the story tracks start from
 //      Paulinchen  2026-11-06: Checked the database in memory without a path
@@ -255,10 +256,10 @@ test("a Raid World's story tracks outlast a restart, a player's track goes with 
   await tracks.enter(alice, 0);
   await tracks.frame(alice, `track ${JSON.stringify({ t: "sync", level: { best: 9, cap: null }, seed: { v1001: "n10" } })}`);
   const run = (id) => ({ id, site: "map:7:39:1", keys: ["v50"], place: [10, 0, 0, 0], opener: null, wire: "AAAA" });
-  await tracks.frame(alice, `track ${JSON.stringify({ t: "write", seq: 1, track: "world", writes: [["v50", "n1", "map:7:39:1"], ["v1001", "n19", "map:7:39:1"]], run: run("r1") })}`);
+  await tracks.frame(alice, `track ${JSON.stringify({ t: "write", session: "g1", seq: 1, track: "world", writes: [["v50", "n1", "map:7:39:1"], ["v1001", "n19", "map:7:39:1"]], run: run("r1") })}`);
   await tracks.enter(bob, 1);
   await tracks.frame(bob, `track ${JSON.stringify({ t: "sync", level: { best: 3, cap: null }, seed: { v1001: "n2" } })}`);
-  await tracks.frame(bob, `track ${JSON.stringify({ t: "write", seq: 1, track: "t1", writes: [["v50", "n2", "map:7:39:1"]], run: run("r2") })}`);
+  await tracks.frame(bob, `track ${JSON.stringify({ t: "write", session: "g1", seq: 1, track: "t1", writes: [["v50", "n2", "map:7:39:1"]], run: run("r2") })}`);
   first.close();
 
   const second = openSqliteStores(path);

@@ -2,6 +2,7 @@
 //  StoryTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-13: Answered the player's batch by its session
 //      Paulinchen  2026-11-12: Checked that the world's Queen's Cup won is laid over the player's own last step in the Arena
 //      Paulinchen  2026-11-11: Checked that a Raid look owes the untranslated game's job items by the events database
 //                            - Checked that the relay hears the level of the catch-up's look, a visiting companion and the cap as the catch-up counts them
@@ -297,8 +298,8 @@ public sealed class StoryTopicsTests
         long frame = 3;
         WaitFor(() => Drain(context, frame++).Any(entry => entry.Topic == StoryTopics.StatusEvent && entry.Payload.AsHash()["synced"].AsBool()), "the player placed");
         WaitFor(() => relay.TrackFrames.Any(sent => sent.Json.Contains("\"v1062\"", StringComparison.Ordinal)), "the player's write at the relay");
-        long seq = JsonDocument.Parse(relay.TrackFrames.Last(sent => sent.Json.Contains("\"v1062\"", StringComparison.Ordinal)).Json).RootElement.GetProperty("seq").GetInt64();
-        relay.Tell(world, $$"""track {"t":"answer","seq":{{seq}},"mapping":7}""");
+        JsonElement batch = JsonDocument.Parse(relay.TrackFrames.Last(sent => sent.Json.Contains("\"v1062\"", StringComparison.Ordinal)).Json).RootElement;
+        relay.Tell(world, $$"""track {"t":"answer","session":"{{batch.GetProperty("session").GetString()}}","seq":{{batch.GetProperty("seq").GetInt64()}},"mapping":7}""");
         relay.Tell(world, """track {"t":"push","track":"world","rev":6,"prev":5,"keys":{"v1052":"n2","v1062":"n5","v1075":"n20","s445":"0"}}""");
         RubyHash? waiting = null;
         WaitFor(() => (waiting = Drain(context, frame++).LastOrDefault(entry => entry.Topic == StoryTopics.StatusEvent).Payload as RubyHash) is { } status && status["pending_progress"] is RubyInteger,

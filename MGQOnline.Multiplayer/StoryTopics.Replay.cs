@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-11-13: Gave up at once a run whose replay could not start, logging why
+//                            - Handed the story's batches the loaded save kept to the track, and answered them for the save
 //                            - Answered at each replay's end how many runs were given up since the game started
 //                            - Told how the runs handed to the player stand: how many wait, the oldest wait, how many were given up and repaired
 //                            - Logged that the catch-up gives the rewards and companion joins of a run of the world's log given up
@@ -175,9 +176,16 @@ internal sealed partial class StoryTopics
     /// <summary>
     /// The topic that takes the log of the save loaded: {"log" (as <see cref="ReplayLogSaveTopic"/>
     /// answered it, nil for a save without one or for no save), "place" ([markers] of the save, its
-    /// start place when it has no log)}. Answers the runs that wait to be taken, [entry, ...].
+    /// start place when it has no log), "outbox" (as <see cref="OutboxSaveTopic"/> answered it, nil
+    /// for none)}. Answers the runs that wait to be taken, [entry, ...].
     /// </summary>
     public const string ReplayLogTopic = "story.replay_log";
+
+    /// <summary>
+    /// The topic that answers the story's batches the relay has not answered, for the save, see
+    /// <see cref="StoryTrack.SaveOutbox"/>.
+    /// </summary>
+    public const string OutboxSaveTopic = "story.outbox_save";
 
     /// <summary>
     /// The topic that answers the log for the save, see <see cref="RunLog.Write"/>, without the steps
@@ -295,6 +303,7 @@ internal sealed partial class StoryTopics
         });
         context.Register(ReplayLogTopic, (_, request) => topics.LoadLog(request.AsHash()));
         context.Register(ReplayLogSaveTopic, (_, _) => topics.SaveLog());
+        context.Register(OutboxSaveTopic, (_, _) => topics._track.SaveOutbox());
         context.Register(ReplayWireTopic, (_, request) => ReplayWire.Write(ReplayEntry.Read(request)));
         context.Register(ReplayUnwireTopic, (_, request) => ReplayWire.Read(request.AsText()).Write());
         context.Register(ReplayDeriveTopic, (_, request) => topics.ReplayDerive(request.AsHash()));
@@ -1085,12 +1094,14 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
-    /// Answers <see cref="ReplayLogTopic"/>: takes the save's log, or begins one at its place.
+    /// Answers <see cref="ReplayLogTopic"/>: takes the save's log, or begins one at its place, and
+    /// hands the story's batches the save kept to the track.
     /// </summary>
-    /// <param name="request">{"log", "place"}.</param>
+    /// <param name="request">{"log", "place", "outbox"}.</param>
     /// <returns>The runs that wait to be taken.</returns>
     private RubyArray LoadLog(RubyHash request)
     {
+        _track.RestoreOutbox(request["outbox"]);
         RunPlace? place = ReplayEntry.PlaceOf(request["place"]);
         _refusals.Clear();
         _asked.Clear();
