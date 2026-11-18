@@ -2,6 +2,7 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Sent the story writes of the event a telling told before its end, so the revision it ends at holds them
 #      Paulinchen  2026-11-11: Kept a story common event that runs by itself under the same holds as a story event of the map, through one shared check
 #                            - Handed a sort the values the DLL names until it names no new one, and logged why an ask gave no answer
 #      Paulinchen  2026-11-05: Took the self switches a sort needs as the game keys them
@@ -1784,13 +1785,19 @@ module MGQ_MpCoopEvents
   end
 
   # Ends the telling of the map's main event once it ended, which the DLL's telling machine hears
-  # (the telling may still go on at the story's next event, see start_telling).
+  # (the telling may still go on at the story's next event, see start_telling). The event's story
+  # writes go to the relay first, so the revision the telling ends at, which the watchers' story
+  # events wait for, holds them.
   #
   # @param interpreter [Game_Interpreter] The interpreter that ended.
   def self.finished(interpreter)
     if $game_map && interpreter.equal?($game_map.interpreter)
       @lock_hold = nil
-      MGQ_Multiplayer::Bridge.call(TELLING_END_TOPIC) if @telling
+      if @telling
+        MGQ_MpStoryKeys.run_ended(interpreter) if defined?(MGQ_MpStoryKeys)
+        MGQ_Multiplayer::Bridge.flush
+        MGQ_Multiplayer::Bridge.call(TELLING_END_TOPIC)
+      end
       @telling = false
     end
   end

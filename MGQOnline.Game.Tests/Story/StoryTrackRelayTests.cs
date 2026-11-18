@@ -2,7 +2,11 @@
 //  StoryTrackRelayTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-13: Checked that a save of two sessions and a save made before the first state reach the relay complete
+//      Paulinchen  2026-11-13: Checked that the game's retry of a lost battle drops the lost attempt's battle writes and sends the won attempt's
+//                            - Named the lost battle whose writes go but its affection a raid boss fight that waits to be fought again
+//                            - Checked that an event's writes reach the other game as one batch at its end, a lost battle's only with its affection, a save's mid-event after a crash and a parallel loop's after ten seconds
+//                            - Checked F68's case: a lost Cup final sends no step and takes the world's Cup win later
+//                            - Checked that a save of two sessions and a save made before the first state reach the relay complete
 //                            - Walked the track as it hands each entry on at once
 //                            - Checked that a run reaches the other game though the relay restarted between its writes and its entry
 //                            - Checked that a write a save kept reaches the relay after a crash, but never from an older save or another player's
@@ -256,6 +260,148 @@ public sealed class StoryTrackRelayTests : IDisposable
         Assert.Equal("n9", games["c3"].Track.Take()!.State!.Keys["v1062"]);
         Assert.Equal((0, 0), (reloaded.Unanswered, copied.Unanswered));
         Assert.Equal(2, games.Values.Sum(game => game.Host.Received.Count(frame => frame.Contains("\"code\":\"stale\"", StringComparison.Ordinal))));
+    }
+
+    /// <summary>
+    /// Asserts that a story event's writes, made over several frames, reach no other game while it
+    /// runs and reach it together as one batch once it ends.
+    /// </summary>
+    [Fact]
+    public void AWonEvent_ReachesTheOtherGameAsOneBatchAtItsEnd()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+        int Answers() => games["a1"].Host.Received.Count(frame => frame.Contains("\"t\":\"answer\"", StringComparison.Ordinal));
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n5", "map:7:39:1")]);
+        alice.Hold(1, false, 11, [new StoryWrite("s7096", "1", "map:7:39:1")]);
+        alice.Hold(1, false, 90, [new StoryWrite("v1062", "n7", "map:7:39:1"), new StoryWrite("v1001", "n6", "map:7:39:1")]);
+        Pump();
+        StoryTake? during = bob.Take();
+        int answered = Answers();
+        alice.EndRun(1);
+        Pump();
+
+        Assert.Null(during);
+        Assert.Equal(1, Answers() - answered);
+        Assert.Equal(["s7096 1", "v1001 n6", "v1062 n7"], bob.Take()!.Keys.Select(key => $"{key.Key} {key.Value}").Order());
+    }
+
+    /// <summary>
+    /// Asserts that the writes a story event made before the raid boss fight the player lost, which
+    /// waits to be fought again, never reach another game, while the affection it raised does (user
+    /// decisions 2026-11-13).
+    /// </summary>
+    [Fact]
+    public void ALostBossFight_SendsOnlyTheAffectionItsEventRaised()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1"), new StoryWrite("s7096", "1", "map:7:39:1"), new StoryWrite("v3005", "n40", "map:7:39:1")]);
+        alice.LoseRun(1, key => key.ToString() == "v3005");
+        Pump();
+
+        Assert.Equal([new("v3005", "n40")], bob.Take()!.Keys);
+        Assert.Equal((0, 0), (alice.Held, alice.Unanswered));
+    }
+
+    /// <summary>
+    /// Asserts that the game's retry of a lost battle drops what the lost attempt's battle wrote,
+    /// which the retry put back, while the event's writes before the battle and the won attempt's
+    /// reach the other game as one batch at the event's end.
+    /// </summary>
+    [Fact]
+    public void ARetriedBattle_SendsTheWonAttemptsWritesAlone()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        alice.Hold(1, false, 11, [new StoryWrite("s7096", "1", "game:troop")], battle: true);
+        alice.RetryBattle(1);
+        alice.Hold(1, false, 12, [new StoryWrite("v1001", "n6", "game:troop")], battle: true);
+        alice.BattleGoesOn(1);
+        alice.EndRun(1);
+        Pump();
+
+        Assert.Equal(["v1001 n6", "v1062 n7"], bob.Take()!.Keys.Select(key => $"{key.Key} {key.Value}").Order());
+        Assert.Equal((0, 0), (alice.Held, alice.Unanswered));
+    }
+
+    /// <summary>
+    /// Asserts F68's case, the Queen's Cup final lost in a loop: the step the loser's final set before
+    /// Alma Elma's battle never reaches the world, and the world's Cup win reaches the loser, whose
+    /// game no longer keeps that step as its own.
+    /// </summary>
+    [Fact]
+    public void ALostCupFinal_TakesTheWorldsCupWinLater()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        alice.Take();
+        bob.Take();
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1052", "n5", "map:483:86:1")]);
+        alice.LoseRun(1, _ => false);
+        int sent = alice.Unanswered;
+        bob.Hold(1, false, 20, [new StoryWrite("v1052", "n5", "map:483:86:1"), new StoryWrite("v1052", "n6", "map:483:86:1")]);
+        bob.EndRun(1);
+        Pump();
+
+        Assert.Equal(0, sent);
+        Assert.Equal([new("v1052", "n6")], alice.Take()!.Keys);
+    }
+
+    /// <summary>
+    /// Asserts that a save made while a story event runs keeps the event's writes so far, which
+    /// reach the other game once the save loads after a crash.
+    /// </summary>
+    [Fact]
+    public void ASaveMadeMidEvent_SendsTheEventsWritesAfterACrash()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1")]);
+        RubyValue saved = alice.SaveOutbox();
+        Pump();
+        StoryTake? before = bob.Take();
+        Reload("a1", saved);
+
+        Assert.Null(before);
+        Assert.Equal([new("v1062", "n7")], bob.Take()!.Keys);
+    }
+
+    /// <summary>
+    /// Asserts that a parallel event that never ends sends what it holds once it held it ten seconds.
+    /// </summary>
+    [Fact]
+    public void AParallelLoop_SendsItsWritesAfterTenSeconds()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Hold(1, true, 100, [new StoryWrite("v1062", "n7", "ce:20")]);
+        alice.SendLongHeld(100 + StoryTrack.ParallelHoldFrames - 1);
+        Pump();
+        StoryTake? early = bob.Take();
+        alice.SendLongHeld(100 + StoryTrack.ParallelHoldFrames);
+        Pump();
+
+        Assert.Null(early);
+        Assert.Equal([new("v1062", "n7")], bob.Take()!.Keys);
     }
 
     /// <summary>

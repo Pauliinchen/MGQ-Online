@@ -3,7 +3,9 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
-//      Paulinchen  2026-11-13: Wrote a line of how the runs handed to the player stand once a minute
+//      Paulinchen  2026-11-13: Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
+//                            - Held the writes of a run still going until it ends, and dropped those of a run whose battle was lost but the whole world's
+//                            - Wrote a line of how the runs handed to the player stand once a minute
 //                            - Numbered a Classic leader's story messages and told a member when it missed one or connected anew, see ClassicStream
 //                            - Told the catch-up the sites of the runs of the world's log the player's replay gave up
 //                            - Asked the relay again for each value the player keeps only once
@@ -90,6 +92,36 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// </summary>
     public const string WritesTopic = "story.writes";
 
+    /// <summary>
+    /// The topic the scripts stage a frame's writes of a run still going with: {"run" (its number),
+    /// "parallel" (whether a parallel event runs it), "battle" (whether the battle its event fights
+    /// made them), "writes" (as <see cref="WritesTopic"/> takes them)}, see <see cref="StoryTrack.Hold"/>.
+    /// </summary>
+    public const string RunHoldTopic = "story.run_hold";
+
+    /// <summary>
+    /// The topic the scripts stage the number of a run with whose battle was won or goes on, see
+    /// <see cref="StoryTrack.BattleGoesOn"/>.
+    /// </summary>
+    public const string BattleOnTopic = "story.run_battle_on";
+
+    /// <summary>
+    /// The topic the scripts stage the number of a run with whose lost battle the game's retry put
+    /// back, see <see cref="StoryTrack.RetryBattle"/>.
+    /// </summary>
+    public const string BattleRetryTopic = "story.run_battle_retry";
+
+    /// <summary>
+    /// The topic the scripts stage the number of a run that ended with, whose writes go to the relay,
+    /// see <see cref="StoryTrack.EndRun"/>.
+    /// </summary>
+    public const string RunEndTopic = "story.run_end";
+
+    /// <summary>
+    /// The topic the scripts stage the number of a run with whose lost raid boss fight waits to be
+    /// fought again, see <see cref="StoryTrack.LoseRun"/>.
+    /// </summary>
+    public const string RunLostTopic = "story.run_lost";
 
     /// <summary>
     /// The topic that hands the player's story the relay asked for: its keys' rows, see <see cref="StoryPlain"/>.
@@ -474,6 +506,32 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             topics._track.Write(StoryPlain.WritesOf(request.AsArray()));
             return null;
         });
+        context.Register(RunHoldTopic, (_, request) =>
+        {
+            RubyHash run = request.AsHash();
+            topics._track.Hold(run["run"].AsLong(), run["parallel"].AsBool(), context.Frame, StoryPlain.WritesOf(run["writes"].AsArray()), run["battle"] is RubyBool { Flag: true });
+            return null;
+        });
+        context.Register(BattleOnTopic, (_, request) =>
+        {
+            topics._track.BattleGoesOn(request.AsLong());
+            return null;
+        });
+        context.Register(BattleRetryTopic, (_, request) =>
+        {
+            topics._track.RetryBattle(request.AsLong());
+            return null;
+        });
+        context.Register(RunEndTopic, (_, request) =>
+        {
+            topics._track.EndRun(request.AsLong());
+            return null;
+        });
+        context.Register(RunLostTopic, (_, request) =>
+        {
+            topics._track.LoseRun(request.AsLong(), topics.WholeWorld);
+            return null;
+        });
 
         context.Register(SeedTopic, (_, request) =>
         {
@@ -527,6 +585,14 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         context.EveryFrame(_ => topics.Step());
         return topics;
     }
+
+    /// <summary>
+    /// Tells whether the whole world keeps a key by the story mapping, as affection, whose writes
+    /// a run whose battle was lost still sends.
+    /// </summary>
+    /// <param name="key">The key.</param>
+    /// <returns>Whether it does; false before the mapping came.</returns>
+    private bool WholeWorld(StoryKey key) => _table is { } table && (table.ClassOf(key) & StoryClass.WholeWorld) != 0;
 
     /// <summary>
     /// Takes an event of the map's interpreter starting, see <see cref="TellingStartTopic"/>.
@@ -940,6 +1006,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     private void Step()
     {
         _telling.Step(_context.Frame);
+        _track.SendLongHeld(_context.Frame);
         if (_relay is not null)
         {
             int connections = _session.Connections;

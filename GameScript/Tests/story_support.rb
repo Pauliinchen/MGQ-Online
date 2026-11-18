@@ -2,6 +2,8 @@
 #  story_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-13: Kept a run's battle going on and its retry the scripts staged
+#                            - Kept the writes a run holds, its end and a lost run's end the scripts staged
 #      Paulinchen  2026-11-11: Answered the lay of a take with its rows, which the DLL lays by its rules
 #                            - Dropped the level topic, which the DLL's catch-up feeds now
 #      Paulinchen  2026-11-06: Named the story mapping's table and dropped the readers of recorded key names
@@ -51,7 +53,7 @@ def answer_story(fake)
   $lay_requests = []
   $lay_answers = []
   $classes = nil
-  %w(story.enter story.close story.writes story.seed story.watch).each do |topic|
+  %w(story.enter story.close story.writes story.run_hold story.run_end story.run_lost story.run_battle_on story.run_battle_retry story.seed story.watch).each do |topic|
     fake.answer(topic) do |payload|
       $story_staged << [topic, payload]
       nil

@@ -2,6 +2,10 @@
 #  story_keys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
+#      Paulinchen  2026-11-13: Checked that the game's retry drops the lost attempt's battle writes, joins the won attempt's and resets no self switch
+#                            - Checked that a lost battle sends its run's writes and only a lost raid boss fight that waits to be fought again drops them
+#                            - Checked that an event's writes are held under its run, dropped as a lost battle cuts it off and kept through the game's retry
 #      Paulinchen  2026-11-06: Dropped the check of the recorded key kinds
 #      Paulinchen  2026-11-05: Wrote the rewards tables' answer without the catch-up's recording tool
 #                            - Answered a Classic party's table with fixed tables instead of a copy of the C# one
@@ -25,7 +29,8 @@
 # records (the multiplayer's own, a lost battle's defeat scene, another object's), one batch a
 # frame for the DLL, the commands that run inside a story reset, the writes before the mapping
 # came, a Classic leader's writes, a Classic party's table built anew once the chest flags came, the
-# stream a run that changed a world key goes to with where its entry is handed, and a battle's drops.
+# stream a run that changed a world key goes to with where its entry is handed, a battle's drops,
+# and the writes a Raid World's run holds until it ends or a lost battle cuts it off.
 
 require_relative "support"
 require_relative "story_support"
@@ -82,8 +87,9 @@ class Game_Map; attr_accessor :map_id, :events; end
 class Game_Troop; attr_accessor :interpreter; end
 # Stands in for the scene manager and the novel scene of a lost battle's defeat; its run starts the game.
 module SceneManager; class << self; attr_accessor :scene; def run; end; end; end
-# Stands in for the battle manager: its drops run the block in $drop_items.
-module BattleManager; def self.gain_drop_items; $drop_items.call; end; end
+# Stands in for the battle manager: its drops, a lost battle's defeat and the retry of one run the
+# blocks in $drop_items, $defeat and $retry; a battle's end does nothing of its own.
+module BattleManager; def self.gain_drop_items; $drop_items.call; end; def self.process_defeat; $defeat.call; end; def self.retry_battle; $retry.call; end; def self.battle_end(_result); end; end
 class Scene_Novel; end
 # Stands in for the frame counter.
 # A common event of the database.
@@ -346,3 +352,99 @@ $drop_items = lambda { [pass, medal].each { |item| keys.item_changing(item, 1) {
 BattleManager.gain_drop_items
 check("a battle's drop of a key item goes to the DLL with it alone, and its entry to the world's story",
       [drops.map { |request| [request["party"], request["stream"], request["found"]] }, $world_handed.map { |entry| entry["id"] }], [[[false, "t2", [[613, 1]]]], ["d1"]])
+
+# A Raid World's story event holds its writes in the DLL while it runs, a battle's with them: they
+# go once it ends, also after a lost battle the player's game keeps; a lost raid boss fight that the
+# defeat's undo puts back to be fought again sends none but the whole world's (user decisions
+# 2026-11-13). A run a defeat cut off ends once the map's interpreter is set up again; the game's
+# retry of the battle puts the event back with its run, which ends as one.
+class Game_Map; attr_accessor :interpreter; end
+class Game_Interpreter; def running?; !@list.nil?; end; def clear; @list = nil; end; end
+def $game_party.in_battle; $in_battle; end
+# Stands in for the raid freeze: the defeat's undo of a lost raid boss fight runs while $holding,
+# and its fight waits to be fought again while $waits.
+module MGQ_MpRaidFreeze; def self.holding_writes?; $holding ? true : false; end; def self.fight_waits?; $waits ? true : false; end; end
+step = lambda do |interpreter, &write|
+  interpreter.frame = lambda do |running|
+    keys.executing(running)
+    write.call
+    keys.executed(running)
+  end
+  interpreter.update
+  keys.flush
+  MGQ_Multiplayer::Bridge.frame
+end
+# Runs a story event that writes, fights a battle that writes too and loses it.
+#
+# @param undo [Boolean] Whether the defeat's undo runs.
+# @param waits [Boolean] Whether its raid boss fight waits to be fought again.
+# @return [Integer] The run's number.
+lose = lambda do |undo, waits|
+  $story_staged.clear
+  story = Game_Interpreter.new
+  $game_map.interpreter = story
+  story.setup(pages[0], 39)
+  step.call(story) { $game_switches[7096] = true }
+  $in_battle = true
+  $game_troop.interpreter.frame = lambda { |interpreter| interpreter.run { $game_variables[3005] = 41 } }
+  $game_troop.interpreter.update
+  $in_battle = false
+  $defeat = lambda { story.clear; $holding = undo; $waits = waits }
+  BattleManager.process_defeat
+  keys.flush
+  MGQ_Multiplayer::Bridge.frame
+  $holding = $waits = false
+  story.setup([:post_defeat], 0)
+  keys.flush
+  MGQ_Multiplayer::Bridge.frame
+  staged("story.run_hold").first["run"]
+end
+keys.instance_variable_set(:@raid, table)
+keys.instance_variable_set(:@scopes, nil)
+keys.recording = :raid
+number = lose.call(false, false)
+check("an event's writes and its battle's are held under its run, a map event's, the battle's apart, never as the frame's own",
+      [staged("story.run_hold").map { |held| [held["run"], held["parallel"], held["battle"], held["writes"]] }, staged("story.writes")],
+      [[[number, false, false, [[0, 7096, true, ["map", 7, 39, 1]]]], [number, false, true, [[1, 3005, 41, ["game", "troop"]]]]], []])
+check("a lost battle the player's game keeps sends them once the map's interpreter is set up again", [staged("story.run_end"), staged("story.run_lost")], [[number], []])
+number = lose.call(true, true)
+check("a lost raid boss fight that waits to be fought again drops them but the whole world's", [staged("story.run_lost"), staged("story.run_end")], [[number], []])
+number = lose.call(true, false)
+check("a lost fight whose undo runs but that waits for no rematch, as the Queen's Cup final (F68), sends them", [staged("story.run_end"), staged("story.run_lost")], [[number], []])
+
+# The game's retry rebuilds the game as the battle started, the self switches anew: the run goes on
+# with them and drops the lost attempt's battle writes, while the won attempt's join the run.
+resets = []
+fake.answer("story.replay_reset") { |request| resets << request; nil }
+battle = lambda do |value|
+  $in_battle = true
+  $game_troop.interpreter.frame = lambda { |interpreter| interpreter.run { $game_variables[3005] = value } }
+  $game_troop.interpreter.update
+  $in_battle = false
+end
+$story_staged.clear
+story = Game_Interpreter.new
+$game_map.interpreter = story
+story.setup(pages[0], 39)
+step.call(story) { $game_switches[7096] = false }
+battle.call(43)
+$defeat = lambda { story.clear }
+BattleManager.process_defeat
+retried = Game_Interpreter.new
+retried.instance_variable_set(:@list, pages[0])
+$retry = lambda { $game_map.interpreter = retried; $game_self_switches = Game_SelfSwitches.new }
+BattleManager.retry_battle
+battle.call(44)
+BattleManager.battle_end(0)
+step.call(retried) { $game_variables[1001] = 13 }
+keys.join_run(retried, [[0, 7096, false], [1, 1001, 12], [1, 1062, 3]], [[0, 7096, true], [1, 1001, 14], [1, 1062, 4], [0, 8, true]])
+retried.frame = lambda { |interpreter| interpreter.run {} }
+retried.update
+MGQ_Multiplayer::Bridge.frame
+number = staged("story.run_hold").first["run"]
+check("the game's retry goes on with the event's run, which a resumed fight's values join but those of keys it wrote or none keeps, and which ends as one",
+      [staged("story.run_hold").map { |held| [held["run"], held["writes"].map { |kind, key, value, _site| [kind, key, value] }] }, staged("story.run_end"), staged("story.run_lost")],
+      [[[number, [[0, 7096, false]]], [number, [[1, 3005, 43]]], [number, [[1, 3005, 44]]], [number, [[1, 1001, 13]]], [number, [[1, 1062, 4]]]], [number], []])
+check("dropping the lost attempt's battle writes and joining the won attempt's, with no reset of every self switch",
+      [$story_staged.map { |topic, _| topic }.select { |topic| topic.start_with?("story.run_battle") }, staged("story.run_battle_retry"), staged("story.run_battle_on"), resets],
+      [["story.run_battle_retry", "story.run_battle_on"], [number], [number], []])

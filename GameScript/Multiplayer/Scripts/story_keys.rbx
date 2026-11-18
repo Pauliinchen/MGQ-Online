@@ -2,6 +2,12 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
+#      Paulinchen  2026-11-13: Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
+#                            - Dropped a lost battle's run's writes only where the defeat's undo puts its raid boss fight back to be fought again
+#                            - Held a Raid World run's writes in the DLL until the run ends, a battle's with the run of the map's event
+#                            - Dropped the writes of a run a lost battle cut off but the whole world's, unless the game's retry puts the event back
+#                            - Joined the story values a resumed raid boss fight puts back to its run
 #      Paulinchen  2026-11-11: Named a number or item input by the command the interpreter stands at, as the replay names it
 #                            - Found the items unlocking a job or race as the key items the game makes them, without a tag of their own
 #      Paulinchen  2026-11-08: Asked the DLL which classes of keys are shared in a story, side switches included
@@ -46,7 +52,9 @@
 # model"): the party and world keys it changed with their values before, the start values of the
 # world and work keys it read, the inputs of its player and the resets it made. A run that changed a
 # party or world key is logged with the DLL, which answers the entry to hand over when it gives,
-# see run_ended.
+# see run_ended. In a Raid World the DLL holds a run's writes until it ends, which sends them as one
+# batch; a run whose lost raid boss fight the defeat's undo puts back to be fought again sends only
+# those the whole world keeps (user decisions 2026-11-13), see close_held.
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpStoryKeys
@@ -90,6 +98,16 @@ module MGQ_MpStoryKeys
   # The topic a frame's writes go to the DLL by.
   WRITES_TOPIC = "story.writes"
 
+  # The topics of a Raid World's run still going, see StoryTrack.Held.cs in the DLL: a frame's
+  # writes it holds, its end, which sends them, the end of one whose lost raid boss fight waits to
+  # be fought again, which drops them but the whole world's, and its battle won or going on, or put
+  # back by the game's retry, which drops the battle's writes.
+  HOLD_TOPIC = "story.run_hold"
+  RUN_END_TOPIC = "story.run_end"
+  RUN_LOST_TOPIC = "story.run_lost"
+  BATTLE_ON_TOPIC = "story.run_battle_on"
+  BATTLE_RETRY_TOPIC = "story.run_battle_retry"
+
   # The topics of runs handed over by replay, see StoryTopics.Replay.cs in the DLL: who keeps each
   # key, the keys whose start values a run carries, a run's end, the resets of the player's runs and
   # a battle's drops.
@@ -121,9 +139,12 @@ module MGQ_MpStoryKeys
   # A run of the player's own game: its site and place; the party, world and work keys it wrote,
   # each with its scope and value before its first write; the world and work keys anything wrote
   # while it ran, each with its value before; its inputs, counted by command and kind; the keys
-  # scripts read during it; its resets; the self switches object it started with; and how many of
-  # each found item it gave or used up, by the item's id.
-  Run = Struct.new(:site, :place, :before, :starts, :inputs, :counts, :reads, :resets, :self_switches, :found)
+  # scripts read during it; its resets; the self switches object it started with; how many of each
+  # found item it gave or used up, by the item's id; the number the DLL holds its writes by; whether
+  # a parallel event runs it; the keys it holds writes of, each [kind, key], :battle for those only
+  # its battle wrote; whether its lost raid boss fight waits to be fought again; and whether the DLL
+  # holds writes of its battle apart.
+  Run = Struct.new(:site, :place, :before, :starts, :inputs, :counts, :reads, :resets, :self_switches, :found, :number, :parallel, :holds, :lost, :battle)
 
   # The tag at the start of the description of an item the game files with the key items but tags as
   # a plain item, in the translation and the untranslated game: the Small and Large Medals, which stay
@@ -169,6 +190,17 @@ module MGQ_MpStoryKeys
 
   # The writes recorded this frame, each [kind, key, value, site].
   @batch = []
+
+  # The writes recorded this frame of a Raid World's runs still going, by the run's number and
+  # whether its battle wrote them: whether a parallel event runs it and its writes, each as @batch
+  # keeps them.
+  @held = {}
+
+  # How many writes @held keeps.
+  @held_size = 0
+
+  # The number of the last run opened.
+  @run_number = 0
 
   # The writes of a Raid World's story made before its mapping came, each [kind, key, value, site],
   # which the mapping sorts once it comes.
@@ -408,8 +440,15 @@ module MGQ_MpStoryKeys
   def self.recording=(mode)
     return if mode == @recording
 
-    @batch = [] if mode.nil? || !@recording.nil?
+    clear_frame if mode.nil? || !@recording.nil?
     @recording = mode
+  end
+
+  # Forgets the writes recorded this frame.
+  def self.clear_frame
+    @batch = []
+    @held = {}
+    @held_size = 0
   end
 
   # Where the writes recorded go.
@@ -508,24 +547,54 @@ module MGQ_MpStoryKeys
       return @unsorted << [kind, key, value, site] if @raid.nil? && @unsorted.size < MAX_BATCH
       return if @raid.nil? || class_of(kind, key, site, @raid) & REQUESTED == 0
     end
-    add(kind, key, value, site)
+    run = @recording == :raid ? holding_run : nil
+    add(kind, key, value, site, run, run && !run.equal?(current_run) ? true : false)
   rescue => e
     log_once([:written, e.class], "recording a story write failed: #{e.class}: #{e.message}")
   end
 
-  # Adds a write to the frame's writes.
+  # Adds a write to the frame's writes, or to those of the run that holds it.
   #
   # @param kind [Integer] 0 for a switch, 1 for a variable, 2 for a self switch.
   # @param key [Integer, Array] Its id, or a self switch's map, event and letter.
   # @param value [Object] The value written.
   # @param site [Array] Where it came from, see site_of.
-  def self.add(kind, key, value, site)
-    if @batch.size >= MAX_BATCH
+  # @param run [Run, nil] The run that holds it until it ends, nil for none.
+  # @param battle [Boolean] Whether the battle the run's event fights wrote it, see battle_run.
+  def self.add(kind, key, value, site, run = nil, battle = false)
+    if @batch.size + @held_size >= MAX_BATCH
       return log_once(:batch_full, "dropped writes past #{MAX_BATCH} in one frame")
     end
 
     plain = plain_of(kind, value)
-    @batch << [kind, key, plain, site] unless plain.nil?
+    return if plain.nil?
+    return @batch << [kind, key, plain, site] unless run
+
+    name = [kind, kind == 2 ? key.dup : key]
+    run.holds[name] = battle && !run.holds[name].equal?(true) ? :battle : true
+    run.battle ||= battle
+    (@held[[run.number, battle]] ||= [run.parallel, []])[1] << [kind, key, plain, site]
+    @held_size += 1
+  end
+
+  # Finds the run a write of a Raid World's story belongs to, whose writes reach the world once it
+  # ended: the run whose command runs now, or during a battle the run of the map's event that
+  # started it, whose defeat would cut it off.
+  #
+  # @return [Run, nil] The run, nil outside every run.
+  def self.holding_run
+    current_run || battle_run
+  end
+
+  # Finds the run of the map's own interpreter while a battle runs.
+  #
+  # @return [Run, nil] The run, nil outside a battle or without one.
+  def self.battle_run
+    return nil if @runs.empty? || !($game_party && $game_party.respond_to?(:in_battle) && $game_party.in_battle)
+
+    @runs[$game_map.interpreter.object_id]
+  rescue
+    nil
   end
 
   # Reports whether a lost battle's defeat runs: a novel scene, as after a lost story battle, or a
@@ -611,14 +680,19 @@ module MGQ_MpStoryKeys
     1
   end
 
-  # Takes the writes recorded this frame, which their story sends: a Raid World's to the DLL, a
-  # Classic leader's to the party (coop_story.rbx). Called before every frame's Graphics.update.
+  # Takes the writes recorded this frame, which their story sends: a Raid World's to the DLL, those
+  # of its runs still going to be held there, a Classic leader's to the party (coop_story.rbx).
+  # Called before every frame's Graphics.update.
   def self.flush
     send_unsent
-    return if @batch.empty?
+    return if @batch.empty? && @held.empty?
 
     batch = @batch
-    @batch = []
+    held = @held
+    clear_frame
+    held.each { |(number, battle), (parallel, writes)| MGQ_Multiplayer::Bridge.stage(HOLD_TOPIC, "run" => number, "parallel" => parallel, "battle" => battle, "writes" => writes) }
+    return if batch.empty?
+
     case @recording
     when :raid then MGQ_Multiplayer::Bridge.stage(WRITES_TOPIC, batch)
     when :classic then MGQ_MpCoopStory.recorded(batch) if defined?(MGQ_MpCoopStory)
@@ -646,7 +720,7 @@ module MGQ_MpStoryKeys
   # Drops the writes recorded this frame and the runs open, as a loaded save or a new game bring
   # their own story.
   def self.drop
-    @batch = []
+    clear_frame
     @unsorted = []
     @runs.clear
   end
@@ -740,12 +814,14 @@ module MGQ_MpStoryKeys
   end
 
   # Opens a run as the game sets up a list at the top, outside every command: a map event's page or
-  # a common event's, never a troop's nor a list a script makes. Called after an interpreter's setup.
+  # a common event's, never a troop's nor a list a script makes. A run the interpreter still had
+  # never ends now, and what it held goes as if it had (see close_held). Called after an
+  # interpreter's setup.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
   # @param list [Array, nil] Its commands.
   def self.run_set_up(interpreter, list)
-    @runs.delete(interpreter.object_id)
+    close_held(@runs.delete(interpreter.object_id))
     hold(interpreter)
     return if list.nil? || !@running.empty? || replaying? || ($game_troop && interpreter.equal?($game_troop.interpreter)) || scopes.nil?
 
@@ -753,7 +829,8 @@ module MGQ_MpStoryKeys
     return unless site[0] == "map" || site[0] == "ce"
 
     place = MGQ_MpStoryIds.markers.map { |id| $game_variables[id].to_i }
-    @runs[interpreter.object_id] = Run.new(site, place, {}, {}, [], Hash.new(0), {}, [], $game_self_switches, Hash.new(0))
+    parallel = !@holders[interpreter.object_id].is_a?(Game_Map)
+    @runs[interpreter.object_id] = Run.new(site, place, {}, {}, [], Hash.new(0), {}, [], $game_self_switches, Hash.new(0), @run_number += 1, parallel, {}, false, false)
   rescue => e
     log_once([:run_set_up, e.class], "opening a run failed: #{e.class}: #{e.message}")
   end
@@ -781,14 +858,15 @@ module MGQ_MpStoryKeys
   # Closes the runs and forgets the waits of the interpreters the map let go: a loaded save brings
   # a map of its own, a transfer makes the map's events and parallel common events anew, and an
   # event's new page or a common event's switch turned off drops its interpreter. Their lists never
-  # go on, so their runs would never end. Called after the map's update.
+  # go on, so their runs would never end: what they held goes as if they had (see close_held).
+  # Called after the map's update.
   def self.let_go
     return if @holders.empty?
 
     @holders.delete_if do |id, holder|
       next false if held?(holder, id)
 
-      @runs.delete(id)
+      close_held(@runs.delete(id))
       @stacks.delete(id)
       true
     end
@@ -1088,15 +1166,17 @@ module MGQ_MpStoryKeys
     run.resets << [kind, from, to, plain] if run && !plain.nil?
   end
 
-  # Closes a run once its list ended: its resets go to the DLL, and a run that changed a party or
-  # world key is logged there, which answers its entry to hand over when it gives (rule 1); its keys
-  # go on by value as ever. Called after an interpreter's run.
+  # Closes a run once its list ended: the writes it held go to the relay, its resets go to the DLL,
+  # and a run that changed a party or world key is logged there, which answers its entry to hand
+  # over when it gives (rule 1); its keys go on by value as ever. Called after an interpreter's run,
+  # and by coop_events.rbx before a telling ends.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
   def self.run_ended(interpreter)
     run = @runs.delete(interpreter.object_id)
     return unless run
 
+    close_held(run)
     run.resets << [2, 0, ALL_MAPS, false] unless $game_self_switches.equal?(run.self_switches)
     MGQ_Multiplayer::Bridge.call(RESET_TOPIC, run.resets) unless run.resets.empty?
     changed = changed_keys(run)
@@ -1106,6 +1186,130 @@ module MGQ_MpStoryKeys
     hand_over(run, party, ran_request(run, changed))
   rescue => e
     log_once([:run_ended, e.class], "closing a run failed: #{e.class}: #{e.message}")
+  end
+
+  # Lets the writes a closed run held go: to the relay as one batch, after this frame's; or, for a
+  # run whose lost raid boss fight waits to be fought again (see battle_lost), only those the whole
+  # world keeps.
+  #
+  # @param run [Run, nil] The run, nil for none.
+  def self.close_held(run)
+    return unless run && !run.holds.empty?
+
+    flush
+    MGQ_Multiplayer::Bridge.stage(run.lost ? RUN_LOST_TOPIC : RUN_END_TOPIC, run.number)
+    log("the raid boss fight of #{run.site.inspect} was lost and waits to be fought again: its story writes never reach the world, but the whole world's") if run.lost
+  end
+
+  # Notes a lost battle that cut off the event of the map's own interpreter, as the game's defeat
+  # clears it unless the event goes on after a defeat, and whose raid boss fight waits to be fought
+  # again (MGQ_MpRaidFreeze.fight_waits?): that run's writes never go but the whole world's, once it
+  # closes (see close_held). Every other lost battle's run sends its writes
+  # as the player's game keeps them, and an event that goes on after a defeat takes its battle's
+  # writes as its own at once. Called after BattleManager.process_defeat.
+  def self.battle_lost
+    interpreter = $game_map ? $game_map.interpreter : nil
+    run = interpreter ? @runs[interpreter.object_id] : nil
+    return unless run
+    return battle_goes_on(run) if interpreter.running?
+    unless defined?(MGQ_MpRaidFreeze) && MGQ_MpRaidFreeze.fight_waits?
+      return log("the battle of #{run.site.inspect} was lost: its story writes go as the player's game keeps them, as no fight waits to be fought again")
+    end
+
+    run.lost = true
+  rescue => e
+    log_once([:battle_lost, e.class], "noting a lost battle failed: #{e.class}: #{e.message}")
+  end
+
+  # Joins the writes of the battle the map's event fought to its run once the battle was won or
+  # escaped; a lost battle's stay apart for the game's retry, see battle_lost. Called after
+  # BattleManager.battle_end.
+  #
+  # @param result [Integer] 0 won, 1 escaped, 2 lost.
+  def self.battle_ended(result)
+    return if result == 2
+
+    interpreter = $game_map ? $game_map.interpreter : nil
+    run = interpreter ? @runs[interpreter.object_id] : nil
+    battle_goes_on(run) if run
+  rescue => e
+    log_once([:battle_ended, e.class], "following a battle's end failed: #{e.class}: #{e.message}")
+  end
+
+  # Joins the writes of a run's battle to the run's own, which the game's retry no longer puts back.
+  #
+  # @param run [Run] The run.
+  def self.battle_goes_on(run)
+    return unless run.battle
+
+    flush
+    run.battle = false
+    run.holds.keys.each { |name| run.holds[name] = true }
+    MGQ_Multiplayer::Bridge.stage(BATTLE_ON_TOPIC, run.number)
+  end
+
+  # Runs the game's retry of a lost battle, which puts the game back as the battle started, its
+  # event's interpreter and the self switches included: the event's run goes on with them, no
+  # longer lost, and the writes of the lost battle are dropped.
+  #
+  # @yield The retry.
+  # @return [Object] What the retry returns.
+  def self.retrying
+    before = $game_map ? $game_map.interpreter : nil
+    run = before ? @runs.delete(before.object_id) : nil
+    result = yield
+    interpreter = $game_map ? $game_map.interpreter : nil
+    if run && interpreter && !interpreter.equal?(before)
+      run.lost = false
+      run.self_switches = $game_self_switches
+      @runs[interpreter.object_id] = run
+      hold(interpreter)
+      drop_battle(run)
+      log("the game's retry of the battle of #{run.site.inspect} goes on with its event's run")
+    elsif run
+      @runs[before.object_id] = run
+    end
+    result
+  end
+
+  # Drops the writes of a run's lost battle, which the game's retry put back.
+  #
+  # @param run [Run] The run.
+  def self.drop_battle(run)
+    return unless run.battle
+
+    flush
+    run.battle = false
+    run.holds.delete_if { |_name, held| held == :battle }
+    MGQ_Multiplayer::Bridge.stage(BATTLE_RETRY_TOPIC, run.number)
+  end
+
+  # Joins story values to the run of an interpreter as its own writes, which a resumed raid boss
+  # fight put back as they stood at its battle (battles_raid_freeze.rbx) and which the relay never
+  # took, since the lost battle cut their run off: they go with the run once it ends. A key the run
+  # wrote itself keeps its own value.
+  #
+  # @param interpreter [Game_Interpreter] The interpreter.
+  # @param start [Array<Array>] The values at the event's start, each [kind, key, value].
+  # @param values [Array<Array>] The values put back, each [kind, key, value].
+  def self.join_run(interpreter, start, values)
+    run = @runs[interpreter.object_id]
+    return unless run && @recording == :raid && @raid
+
+    starts = {}
+    Array(start).each { |kind, key, value| starts[[kind, key]] = value }
+    joined = Array(values).select do |kind, key, value|
+      name = [kind, key]
+      next false if run.holds.key?(name) || class_of(kind, key, run.site, @raid) & REQUESTED == 0
+
+      scope = scope_of(kind, key, run.site)
+      run.before[name] = [scope, plain_of(kind, starts[name])] if scope && scope != SCOPE_PLAYER && !run.before.key?(name)
+      add(kind, key, value, run.site, run)
+      true
+    end
+    log("the resumed fight's run takes #{joined.size} story value(s) its battle's lost run held") unless joined.empty?
+  rescue => e
+    log_once([:join_run, e.class], "joining story values to a run failed: #{e.class}: #{e.message}")
   end
 
   # Lists the party and world keys a run changed: those whose value at its end differs from the one
@@ -1404,6 +1608,14 @@ begin
       end
     end
     MGQ_MpHooks.after(Game_Temp, :choice_present_id=, "story_keys") { |item_id| MGQ_MpStoryKeys.present_chosen(item_id) }
+  end
+
+  # A battle's writes join its event's run once it was won or goes on, the game's retry of a lost
+  # battle drops them, and a lost raid boss fight that waits to be fought again drops the run's.
+  MGQ_MpHooks.after(BattleManager.singleton_class, :process_defeat, "story_keys") { MGQ_MpStoryKeys.battle_lost } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :process_defeat)
+  MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "story_keys") { |result| MGQ_MpStoryKeys.battle_ended(result) } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :battle_end)
+  if defined?(BattleManager) && has.call(BattleManager.singleton_class, :retry_battle)
+    MGQ_MpHooks.around(BattleManager.singleton_class, :retry_battle, "story_keys") { |_manager, _args, original| MGQ_MpStoryKeys.retrying { original.call } }
   end
 
   # The resets of a run: a range of switches or variables written at once, the self switches of maps

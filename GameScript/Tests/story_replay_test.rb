@@ -2,7 +2,8 @@
 #  story_replay_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Checked that a replay of an event the game lacks tells the DLL why it cannot start
+#      Paulinchen  2026-11-13: Checked that the game's snapshot at a battle's start keeps none of the story's writes
+#                            - Checked that a replay of an event the game lacks tells the DLL why it cannot start
 #                            - Checked that the save keeps the story's unanswered writes and a loaded save hands them back
 #                            - Took the runs handed to the player from a stand-in of the DLL's log, checked that the others go on while a replay asks, and left a run the DLL cannot decide yet to the C# tests
 #                            - Checked that a lost raid boss battle's undo holds the runs handed to the player
@@ -900,6 +901,15 @@ MGQ_MpStoryReplay.saving
 MGQ_MpStoryReplay.loaded
 check("the save keeps the log and the story's unanswered writes, and a loaded save hands both back with its place",
       logs, [{ "log" => { "version" => 1, "steps" => [] }, "place" => [0, 0, 0, 0], "outbox" => outbox }])
+
+# The game's own snapshot as a battle starts keeps none of the story's writes, which the DLL keeps
+# across the battle's retry itself.
+class Scene_Battle; end
+def SceneManager.scene; Scene_Battle.new; end
+MGQ_MpStoryReplay.saving
+check("the game's snapshot at a battle's start keeps none of the story's writes", $game_system.instance_variable_get(:@mgq_mp_story_outbox), nil)
+def SceneManager.scene; :map; end
+MGQ_MpStoryReplay.saving
 
 # A run handed over while the player is not free waits in the DLL's log, which nothing is asked of
 # meanwhile; a loaded save hands its log back, and a world that closes forgets it.

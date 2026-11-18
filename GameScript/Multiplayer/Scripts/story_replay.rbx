@@ -2,7 +2,8 @@
 #  story_replay.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-13: Told the DLL why a replay could not start, which gives its run up at once
+#      Paulinchen  2026-11-13: Kept none of the story's writes in the game's snapshot at a battle's start, which its retry puts back
+#                            - Told the DLL why a replay could not start, which gives its run up at once
 #                            - Kept the story's writes the relay has not answered in the save and handed a loaded save's to the DLL
 #                            - Noted how many runs the DLL gave up at each replay's end, which the catch-up's look reads
 #                            - Kept no queue of the runs handed to the player and took the one the DLL's log names due at each quiet moment, the others going on while a replay asks the player
@@ -804,9 +805,18 @@ module MGQ_MpStoryReplay
     MGQ_Multiplayer::Bridge.flush
     saved = MGQ_Multiplayer::Bridge.call(LOG_SAVE_TOPIC)
     $game_system.instance_variable_set(LOG_FIELD, saved) if saved
-    $game_system.instance_variable_set(OUTBOX_FIELD, MGQ_Multiplayer::Bridge.call(OUTBOX_SAVE_TOPIC))
+    $game_system.instance_variable_set(OUTBOX_FIELD, battle_snapshot? ? nil : MGQ_Multiplayer::Bridge.call(OUTBOX_SAVE_TOPIC))
   rescue => e
     log("keeping the log in the save failed: #{e.class}: #{e.message}")
+  end
+
+  # Reports whether the save made now is the game's own snapshot as a battle starts, which its
+  # retry puts back: the DLL keeps the story's writes across a retry itself, so the snapshot has
+  # none of them to keep.
+  #
+  # @return [Boolean] Whether it is.
+  def self.battle_snapshot?
+    defined?(Scene_Battle) && SceneManager.scene.is_a?(Scene_Battle) ? true : false
   end
 
   # The opener's inputs: the values of each command and kind in the order the run read them.

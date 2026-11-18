@@ -2,6 +2,7 @@
 #  battles_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Told whether a lost fight's defeat leaves its record waiting to be fought again
 #      Paulinchen  2026-11-11: Counted a fight's battle number by the replay's one count of a list's commands of a code
 #                            - Told the troop and state of each of the player's own records without asking the DLL
 #                            - Found a fight's site row by its battle number in the live list, so fights of a translated game freeze too
@@ -228,6 +229,15 @@ module MGQ_MpRaidFreeze
   # @return [Boolean] Whether it is.
   def self.holding_writes?
     @pending ? true : false
+  end
+
+  # Reports whether the lost raid boss battle whose defeat is under way left its fight waiting to
+  # be fought again: the boss stands there as the player's record, not a fight the game's own story
+  # goes on from, such as the Queen's Cup final (F68).
+  #
+  # @return [Boolean] Whether it did.
+  def self.fight_waits?
+    @pending && @pending[:waits] ? true : false
   end
 
   # Reports whether a resume runs: from its start until the map's interpreter it set up stopped.
@@ -1000,7 +1010,7 @@ module MGQ_MpRaidFreeze
       return log("the lost battle against troop #{troop} puts nothing back: #{reason}#{plan['record'] == 'drop' ? '; its record goes' : ''}")
     end
 
-    @pending = { :troop => troop, :kind => battle[:kind], :mark => @seq, :items => item_counts,
+    @pending = { :troop => troop, :kind => battle[:kind], :mark => @seq, :items => item_counts, :waits => plan['record'] == 'lost',
                  :start => battle[:start], :pre => battle[:pre], :at => MGQ_Multiplayer::Bridge.frame_number }
     log("lost the battle against #{label(troop)} (troop #{troop}, #{battle[:kind] || 'no pool'}#{battle[:side] ? ', side' : ''}): " \
         "its defeat's changes of the story go back once it ended#{plan['record'] == 'lost' ? ', and the fight waits' : ''}")

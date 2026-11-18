@@ -2,6 +2,7 @@
 #  raid_freeze_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a lost fight whose record waits tells that it waits to be fought again
 #      Paulinchen  2026-11-11: Gave the sites their battle numbers and covered a fight whose battle sits at another index than the data's
 #                            - Loaded story_replay.rbx, whose count of a list's commands gives the battle number
 #      Paulinchen  2026-11-10: Checked that the frames wait between hand-overs of a journal the DLL refuses
@@ -831,6 +832,7 @@ end
 def lose(scene = nil, plan = LOST)
   $raid_answers.ending = plan
   BattleManager.process_defeat
+  $waited = MGQ_MpRaidFreeze.fight_waits?
   held = [MGQ_MpRaidFreeze.holding_writes?]
   scene.call if scene
   held << MGQ_MpRaidFreeze.holding_writes?
@@ -955,6 +957,7 @@ $raid_answers.items = [["i", 557, 1]]
 $raid_answers.held = { "start" => [false, true, true], "undone" => [true, false, true] }
 held = lose(SONYA_DEFEAT)
 check("the writes are held from the defeat through its scene and the map's part, then let go", [held, freeze.holding_writes?], [[true, true, true], false])
+check("and its fight waits to be fought again, so its event's story writes go nowhere", $waited, true)
 check("the post-defeat processing ran and moved the player to Hades", [$game_map.map_id, $game_switches[31], $game_variables[11]], [154, false, 3])
 check("a value the event set before the battle goes back to its start value, another to its value at the defeat",
       [$game_variables[1075], $game_switches[2307], $game_self_switches[[138, 13, "A"]]], [14, true, false])
