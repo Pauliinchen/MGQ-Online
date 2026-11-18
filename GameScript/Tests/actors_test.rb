@@ -2,6 +2,7 @@
 #  actors_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a rebuilt character counts its party boosts by its owner's party and its side, each actor once
 #      Paulinchen  2026-11-08: Checked that a rebuild applies the steps C# lists with the game's own changers and settles once
 #      Paulinchen  2026-11-07: Dropped the checks of the hero of a replaced Luka
 #      Paulinchen  2026-11-05: Checked the facts handed to C# and the members made of those it reads instead of the text's fields
@@ -84,6 +85,8 @@ class Sample_Actor
   def auto_state_with_switch; {}; end
 end
 $game_system = Struct.new(:battle_count).new(4)
+# The owner's party, whose actors the build names.
+$game_party = Struct.new(:all_members).new([Sample_Actor.new])
 builds.write([Sample_Actor.new])
 sword_facts = { "base" => { "weapon" => 1 }, "gems" => [nil],
                 "enchant" => { "rarity" => 2, "plus" => 1, "sockets" => 1, "variance" => 40, "enchants" => [3],
@@ -92,21 +95,21 @@ check("a character's facts go to C# as the game keeps them, its Floats tagged", 
       { "actors" => [{ "actor" => 2, "level" => 30, "class" => 92, "tribe" => 151, "levels" => [[92, 5], [151, 3]], "param_plus" => [1, 0],
                        "skills" => [10, 11], "abilities" => [[1, [12, nil]]], "equip_abilities" => [], "equips" => [sword_facts, nil],
                        "params" => (100..107).to_a, "rates" => [0.0, 0.25, 0.5, 1.25, 1.5].map { |rate| { "float" => rate.to_s } },
-                       "counters" => [4, 0, 0, 0, 0, 0, 7], "switches" => [] }] })
+                       "counters" => [4, 0, 0, 0, 0, 0, 7], "switches" => [], "party" => [2] }] })
 
 # What C# read of another game's builds: a character this game knows, with a skill, a race and a
 # weapon it lacks, and one of an actor it lacks.
 member_facts = { "actor" => 1, "level" => 99_999, "class" => 92, "tribe" => 999, "levels" => [[92, 5], [999, 2]], "param_plus" => [0] * 8,
                  "skills" => [10, 500], "abilities" => [[1, [12, 500]]], "equip_abilities" => [],
                  "equips" => [{ "base" => { "weapon" => 1 } }, { "base" => { "weapon" => 9 } }, nil],
-                 "params" => [100, 10, 20, 20, 20, 20, 20, 20], "rates" => [{ "float" => "0.95" }, { "float" => "0.05" }], "counters" => [0] * 7, "switches" => [] }
+                 "params" => [100, 10, 20, 20, 20, 20, 20, 20], "rates" => [{ "float" => "0.95" }, { "float" => "0.05" }], "counters" => [0] * 7, "switches" => [], "party" => [1, 169] }
 $read = [member_facts, member_facts.merge("actor" => 50)]
 $requests.clear
 members = builds.parse("builds", 4)
 again = builds.parse("builds", 4)
 check("a reading keeps what this game's data knows, asked of C# once for the same text",
-      [members.size, members[0].to_a.first(10), members[0].rates, again.size, $requests],
-      [1, [1, 9999, 92, nil, { 92 => 5 }, [0] * 8, [10], { 1 => [12] }, {}, [$data_weapons[1], nil, nil]], [0.95, 0.05], 1,
+      [members.size, members[0].to_a.first(10), members[0].rates, members[0].party_ids, again.size, $requests],
+      [1, [1, 9999, 92, nil, { 92 => 5 }, [0] * 8, [10], { 1 => [12] }, {}, [$data_weapons[1], nil, nil]], [0.95, 0.05], [1, 169], 1,
        [{ "text" => "builds", "limit" => 4 }]])
 
 $requests.clear
@@ -163,6 +166,21 @@ check("a rebuild measured in battle compares as its owner's game measured it, th
       [rebuilt.differences, $game_party.in_battle], [[], true])
 rebuilt.define_singleton_method(:param) { |id| id == 2 ? sent.params[id] * 2 : sent.params[id] }
 check("a rebuild that differs outside of battle too still tells", rebuilt.differences, ["Stat2 40 (sent 20)"])
+
+# A rebuilt character boosted by actors in its party, as Miranda by 169 and 170 at 15 % each: the
+# host's party lacks them, its owner's has them, and in battle 169 also stands on its side.
+module NWFeature; module Booster; ACTOR_EXIST_PARAM = :actor_exist_param; end; end
+class Game_MpActor; ACTOR_EXIST_PARAM = NWFeature::Booster::ACTOR_EXIST_PARAM; end
+boosted = Game_MpActor.allocate
+boosted.instance_variable_set(:@member, sent.dup.tap { |member| member.party_ids = [171, 169, 170, 1] })
+boosted.define_singleton_method(:features_sum_booster) { |code, id| code == :actor_exist_param && [169, 170].include?(id) ? 0.15 : 0 }
+boosted.define_singleton_method(:friends_unit) { Struct.new(:members).new([Named.new("Host's 169").tap { |actor| actor.define_singleton_method(:id) { 169 } }, boosted]) }
+boosted.define_singleton_method(:id) { 171 }
+MGQ_MpGame.set($game_party, :in_battle, false)
+outside = boosted.booster_actor_exist_param(2)
+MGQ_MpGame.set($game_party, :in_battle, true)
+check("a rebuilt character's party boost counts its owner's party, and in battle its side too, each actor once [on the map, in battle, max HP]",
+      [outside.round(2), boosted.booster_actor_exist_param(2).round(2), boosted.booster_actor_exist_param(0)], [1.3, 1.3, 1.0])
 
 # A rebuild: the game's setup of the actor, then the steps C# lists through the game's changers,
 # then the game's settle once, which takes off what the character cannot wear.

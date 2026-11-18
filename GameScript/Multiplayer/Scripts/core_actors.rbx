@@ -2,6 +2,7 @@
 #  core_actors.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Counted a rebuilt character's party boosts by its owner's party and its side of the battle, each actor once
 #      Paulinchen  2026-11-11: Let the owner check and pay the gold and item costs of their character in a co-op battle
 #                            - Converted a co-op character's damage into gold against the gold its owner sent with the turn's commands
 #      Paulinchen  2026-11-08: Built a rebuilt character with the game's own setup and changers, in the steps C# gives
@@ -220,7 +221,7 @@ module MGQ_MpActors
     # A character's build: its make-up, the stats and rates its owner's game showed, and what of the
     # owner's save the character reads.
     Member = Struct.new(:actor_id, :base_level, :class_id, :tribe_id, :level_list, :param_plus, :skill_ids,
-                        :abilities, :equip_abilities, :equips, :params, :rates, :counters, :switches_on)
+                        :abilities, :equip_abilities, :equips, :params, :rates, :counters, :switches_on, :party_ids)
 
     # The facts C# read of the texts read last, by text and limit.
     @readings = {}
@@ -283,7 +284,8 @@ module MGQ_MpActors
         "params" => (0...PARAM_COUNT).map { |id| actor.param(id) },
         "rates" => RATES.keys.map { |id| actor.xparam(id) },
         "counters" => COUNTERS.map { |counter| counter_of(actor, counter) },
-        "switches" => switches_on(actor))
+        "switches" => switches_on(actor),
+        "party" => $game_party.all_members.map(&:id))
     end
 
     # Reads a save counter of a party member.
@@ -372,7 +374,8 @@ module MGQ_MpActors
         facts["params"],
         facts["rates"].map { |rate| MGQ_MpActors.float(rate) },
         facts["counters"],
-        facts["switches"])
+        facts["switches"],
+        facts["party"])
       log_left_out(member, facts)
       member
     end
@@ -649,6 +652,20 @@ class Game_MpActor < Game_Actor
   # @return [Boolean] Always false.
   def luca?
     false
+  end
+
+  # Boosts a stat for each actor whose presence the character's features name: those of its
+  # owner's party, which its owner's game counts, and in battle those on its side, each actor once.
+  #
+  # The game counts the running game's party alone, where the owner's characters are missing.
+  #
+  # @param param_id [Integer] The stat.
+  # @return [Float] The boost.
+  def booster_actor_exist_param(param_id)
+    return 1.0 unless (2..7).include?(param_id)
+
+    side = $game_party.in_battle ? friends_unit.members.map(&:id) : []
+    (Array(@member && @member.party_ids) | side).inject(1.0) { |rate, id| rate + features_sum_booster(ACTOR_EXIST_PARAM, id) }
   end
 
   # Has the extra accessory slot when the owner's game had it.

@@ -2,6 +2,7 @@
 //  BuildTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Carried the actors of the owner's party with each character
 //      Paulinchen  2026-11-07: Dropped the hero of a replaced Luka
 //      Paulinchen  2026-11-05: Created
 //
@@ -59,7 +60,7 @@ public sealed class BuildTopicsTests
         RubyValue message = challenger.Value(MessageTopics.Write, new RubyHash { { "fields", new RubyHash { { "duel", "accept" } } }, { "body", body } });
         RubyArray taken = other.Value(WireTopics.Read, other.Value(MessageTopics.Read, message).AsHash()["body"]).AsArray();
 
-        Assert.Equal("3:3,201,101", taken[0].AsText());
+        Assert.Equal("4:3,201,101", taken[0].AsText());
         Assert.True(BuildText.HasBackline(taken[1].AsText()));
         Assert.Equal(actors, other.Value(BuildTopics.Read, new RubyHash { { "text", taken[1] }, { "limit", 20 } }));
     }
@@ -74,7 +75,7 @@ public sealed class BuildTopicsTests
     {
         TopicContext game = Game();
         string text = "backline=0\n"
-            + "member=4;0;7;;7:5000,x:3;1;9,9,8;2:5.x;;w1,a2,ew3.bad,,,,,,w9,w9;100;950;-5,2;0,6\n"
+            + "member=4;0;7;;7:5000,x:3;1;9,9,8;2:5.x;;w1,a2,ew3.bad,,,,,,w9,w9;100;950;-5,2;0,6;1,169,x,169\n"
             + "nobody\n"
             + "member=5;1" + new string(';', BuildText.FieldCount - 2) + "\n"
             + "member=6;1" + new string(';', BuildText.FieldCount - 2);
@@ -89,6 +90,7 @@ public sealed class BuildTopicsTests
         Assert.True(first["equips"].AsArray()[2].IsNil);
         Assert.Equal(new RubyArray { 0, 2, 0, 0, 0, 0, 0 }, first["counters"]);
         Assert.Equal(new RubyArray { 6 }, first["switches"]);
+        Assert.Equal(new RubyArray { 1, 169 }, first["party"]);
         Assert.Equal(new[] { 4, 5 }, read.Select(member => member.AsHash()["actor"].AsInt()));
         Assert.Contains(game.Log.Lines, line => line.Contains("left out equipment ew3.bad: unreadable", System.StringComparison.Ordinal));
         Assert.Contains(game.Log.Lines, line => line.Contains("left out an unreadable member: nobody", System.StringComparison.Ordinal));
@@ -147,6 +149,7 @@ public sealed class BuildTopicsTests
         { "rates", new RubyArray { Kind("float", "0.95"), Kind("float", "0.05"), Kind("float", "0.04"), Kind("float", "0.0"), Kind("float", "0.125") } },
         { "counters", new RubyArray { 4, 0, 1, 0, 0, 0, 7 } },
         { "switches", new RubyArray { 31 } },
+        { "party", new RubyArray { 1, 169, 170 } },
     };
 
     /// <summary>

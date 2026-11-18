@@ -2,6 +2,7 @@
 //  BuildText.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Carried the actors of the owner's party in format 4
 //      Paulinchen  2026-11-07: Dropped the hero of a replaced Luka
 //      Paulinchen  2026-11-05: Created
 //
@@ -36,12 +37,12 @@ public static partial class BuildText
     /// <summary>
     /// The build format, which both games must share, the first part of <see cref="Game"/>.
     /// </summary>
-    public const int Format = 3;
+    public const int Format = 4;
 
     /// <summary>
     /// The fields every member line has.
     /// </summary>
-    public const int FieldCount = 14;
+    public const int FieldCount = 15;
 
     /// <summary>
     /// The entries a list of a member takes at most.
@@ -183,7 +184,7 @@ public static partial class BuildText
     /// id, 1 personal level, 2 job, 3 race, 4 every job and race level as id:level, 5 the stat
     /// growths from items, 6 the skills learned, 7 the abilities learned and 8 set as skill
     /// type:id.id, 9 the equipment per slot (see <see cref="ItemText"/>), 10 the stats, 11 the
-    /// rates, 12 the counters and 13 the switches on.
+    /// rates, 12 the counters, 13 the switches on and 14 the actors of the owner's party.
     /// </summary>
     /// <param name="build">The character's build.</param>
     /// <returns>The member line.</returns>
@@ -205,6 +206,7 @@ public static partial class BuildText
             Joined(build.Rates),
             Joined(build.Counters),
             Joined(build.SwitchesOn),
+            Joined(build.Party),
         ];
         return MemberPrefix + string.Join(";", fields);
     }
@@ -244,7 +246,8 @@ public static partial class BuildText
             Numbers(fields[10]),
             Numbers(fields[11]),
             [.. Numbers(fields[12]).Concat(Enumerable.Repeat(0L, CounterCount)).Take(CounterCount).Select(counter => Math.Max(counter, 0))],
-            [.. Numbers(fields[13]).Where(id => id > 0)]);
+            [.. Numbers(fields[13]).Where(id => id > 0)],
+            [.. Numbers(fields[14]).Where(id => id > 0).Distinct()]);
     }
 
     /// <summary>

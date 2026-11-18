@@ -2,6 +2,7 @@
 //  ActorBuild.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Carried the actors of the owner's party, whom a stat boost of the character counts
 //      Paulinchen  2026-11-07: Dropped the hero of a replaced Luka
 //      Paulinchen  2026-11-05: Created
 //
@@ -32,6 +33,7 @@ namespace MGQOnline.Game.Actors;
 /// <param name="Rates">The rates the scripts compare in per mille, as the owner's game showed them.</param>
 /// <param name="Counters">The counters of the owner's save the character reads, see <see cref="BuildText.CounterCount"/>.</param>
 /// <param name="SwitchesOn">The switches on in the owner's save that the battle start states wait for.</param>
+/// <param name="Party">The actors of the owner's party, whose presence boosts the character's stats.</param>
 public sealed record ActorBuild(
     long ActorId,
     long BaseLevel,
@@ -46,4 +48,5 @@ public sealed record ActorBuild(
     IReadOnlyList<long> Params,
     IReadOnlyList<long> Rates,
     IReadOnlyList<long> Counters,
-    IReadOnlyList<long> SwitchesOn);
+    IReadOnlyList<long> SwitchesOn,
+    IReadOnlyList<long> Party);
