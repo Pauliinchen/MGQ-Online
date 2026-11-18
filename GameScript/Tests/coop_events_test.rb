@@ -2,7 +2,8 @@
 #  coop_events_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Gave the world's story stand-in the route's own half, which waits for none
+#      Paulinchen  2026-11-18: Expected the skipped pages' line to say the member reads behind
+#                            - Gave the world's story stand-in the route's own half, which waits for none
 #                            - Checked that a list set up as the player's own repair runs as their own, never as a telling
 #      Paulinchen  2026-11-14: Held the message skip through the Mod Framework's Skip Messages hotkey, run with its DLL
 #      Paulinchen  2026-11-13: Read the runs handed to the player from the DLL's log, the replay keeping none
@@ -1385,7 +1386,7 @@ $tells.set("pages.next", "show" => { "page" => "s.5", "face" => "", "index" => 0
 MGQ_MpCoopEvents.take(leader, say.merge("page" => "s.5", "lines" => ["Old page 5"].pack('m0'), "choices" => ""))
 lines = logged_lines { $game_map.update }
 check("a member shows the page the DLL hands out, logged with those it left out the leader moved past meanwhile",
-      [$game_message.texts, lines.grep(/skipped pages s.1, s.2, s.3, s.4 of the leader's story: the leader moved past them while the player was busy/).size], [["Old page 5"], 1])
+      [$game_message.texts, lines.grep(/skipped pages s.1, s.2, s.3, s.4 of the leader's story: the player reads behind the leader, who moved past them/).size], [["Old page 5"], 1])
 $tells.set("pages.next", nil)
 $tells.set("pages.over", "over" => false, "reason" => nil, "wait" => nil)
 $confirm = true

@@ -2,7 +2,8 @@
 #  coop_events.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Held story while the own half of the world's route waits to play
+#      Paulinchen  2026-11-18: Said that a member reads behind the leader where pages the leader moved past are skipped
+#                            - Held story while the own half of the world's route waits to play
 #                            - Ran a list set up as the player's own repair as their own, never told to the party nor taking a telling
 #      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey, which follows the layout and the key the player bound
 #      Paulinchen  2026-11-13: Sent the story writes of the event a telling told before its end, so the revision it ends at holds them
@@ -1707,7 +1708,7 @@ module MGQ_MpCoopEvents
 
     log("skipped pages #{answer['passed'].join(', ')} of the leader's story: #{waits} waits for the player, #{@waiting} still to show after") unless answer["passed"].empty?
     log("dropped #{answer['dropped']} waiting pages of the leader's story: no longer in a party") if answer["dropped"].to_i > 0
-    log("skipped pages #{answer['skipped'].join(', ')} of the leader's story: the leader moved past them while the player was busy") unless answer["skipped"].empty?
+    log("skipped pages #{answer['skipped'].join(', ')} of the leader's story: the player reads behind the leader, who moved past them") unless answer["skipped"].empty?
     show_page(answer["show"]) if answer["show"]
   end
 
