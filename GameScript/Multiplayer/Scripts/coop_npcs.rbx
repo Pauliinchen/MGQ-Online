@@ -2,6 +2,7 @@
 #  coop_npcs.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Built the lines of the events left to the player's own game only when they are written, not every frame
 #      Paulinchen  2026-11-12: Skipped an event's own movement through a hook that builds no arguments or lambda per event and frame
 #      Paulinchen  2026-11-05: Handed the DLL the events of the map as values
 #      Paulinchen  2026-10-30: Left the Map Owner's sends and the follower's checks to the DLL, and read the events to follow when they changed
@@ -250,7 +251,7 @@ module MGQ_MpCoopNpcs
     if playing?
       @playing = true
       event_id = $game_map.interpreter.event_id
-      return log_once([:playing, $game_map.map_id, event_id], "left the events of map #{$game_map.map_id} to the player's own game: it runs event #{event_id}")
+      return log_once([:playing, $game_map.map_id, event_id]) { "left the events of map #{$game_map.map_id} to the player's own game: it runs event #{event_id}" }
     end
     return snap if @playing
 
@@ -275,8 +276,9 @@ module MGQ_MpCoopNpcs
   def self.walk(event, id, state)
     return unless event && event.mgq_mp_npc_free?
     unless event.mgq_mp_page == state[3]
-      return log_once([:page, $game_map.map_id, id, event.mgq_mp_page, state[3]],
-                      "event #{id}#{MGQ_MpCoop.event_name(id)} on map #{$game_map.map_id} stays the player's own: page #{event.mgq_mp_page} here, #{state[3]} at the Map Owner's")
+      return log_once([:page, $game_map.map_id, id, event.mgq_mp_page, state[3]]) do
+        "event #{id}#{MGQ_MpCoop.event_name(id)} on map #{$game_map.map_id} stays the player's own: page #{event.mgq_mp_page} here, #{state[3]} at the Map Owner's"
+      end
     end
     return if event.moving?
 

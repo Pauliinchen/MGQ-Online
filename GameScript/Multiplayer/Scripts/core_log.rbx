@@ -2,6 +2,7 @@
 #  core_log.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Let log_once build its line only when it writes it
 #      Paulinchen  2026-10-10: Made log and log_once return nil
 #      Paulinchen  2026-10-07: Added failure
 #                            - Added short and named
@@ -94,10 +95,12 @@ module MGQ_MpLog
   # Writes a line the first time only, for what would otherwise fail every frame.
   #
   # @param key [Object] What tells the line from the script's other lines.
-  # @param message [String] The line.
+  # @param message [String, nil] The line; nil to build it with the block, which then runs only
+  #   when the line is written, for a caller that asks every frame.
+  # @yieldreturn [String] The line.
   # @return [nil] Always, see log.
-  def log_once(key, message)
-    log(message) if MGQ_MpLog.first_time?(self, key)
+  def log_once(key, message = nil)
+    log(message || yield) if MGQ_MpLog.first_time?(self, key)
     nil
   end
 end
