@@ -2,7 +2,8 @@
 //  GameBridge.cs
 //
 //  Changelog:
-//      Paulinchen  2026-11-18: Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
+//      Paulinchen  2026-11-18: Registered the count of slow frames
+//                            - Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
 //                            - Handed the catch-up the gifts of key items the save was seen holding
 //                            - Handed the catch-up the key items the save was seen holding
@@ -164,6 +165,7 @@ internal static unsafe class GameBridge
             new DirectoryTickets(() => WorldDirectory.Current.ActionNow().State, WorldDirectory.Current.ClearAction));
         ScriptLog.Register(context);
         DllTopics.Register(context);
+        FrameTopics.Register(context, () => System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency, () => GC.CollectionCount(0));
         DirectoryTopics.Register(context, () => WorldDirectory.Current);
         RaidRelayTopics.Register(context, RaidStory.Current, RaidBosses.Current);
         SettingsTopics.Register(context, services.Player);

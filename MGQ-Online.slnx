@@ -38,6 +38,7 @@
     <File Path="GameScript/Multiplayer/Scripts/coop_teleport.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_actors.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_async.rbx" />
+    <File Path="GameScript/Multiplayer/Scripts/core_frames.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_game_access.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_hooks.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_hotkeys.rbx" />
