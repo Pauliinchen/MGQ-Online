@@ -2,6 +2,7 @@
 #  battles_coop_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a guest's characters act as often as their owner's game rolled, up to their most actions
 #      Paulinchen  2026-11-08: Checked the looks the status window's rows take through the Mod Framework's row patch
 #      Paulinchen  2026-11-06: Compared the colors of the names in the status window by their values
 #      Paulinchen  2026-11-05: Answered the squad math with fixed values per case
@@ -288,8 +289,21 @@ apply.call(nil, nil, [["skill", KNOWN_SKILLS, 0, nil]], [["item", FIELD_ITEMS, 0
 check("a skill the character lacks and an item no battle allows are left out", [party[2].actions.map(&:item), party[3].actions.map(&:item)], [[[:skill, 12]], [[:item, 3]]])
 apply.call(nil, nil, [["skill", 199, 0, nil]], nil)
 check("a skill of no skill type is taken", party[2].actions.map(&:item), [[:skill, 199]])
+party[2].max_action_times = 2
 apply.call(nil, nil, [["skill", 5, 0, nil], ["skill", 6, 0, nil]], nil)
-check("a guest's commands go no further than the actions the host gave the character", party[2].actions.map(&:item), [[:skill, 5]])
+check("a guest's two commands give two actions though the host's game rolled one (#94)", party[2].actions.map(&:item), [[:skill, 5], [:skill, 6]])
+check("and the DLL is told the most actions of each character", $live.asked("live.plan").last["most"], [1, 1, 2, 1])
+party[2].max_action_times = nil
+$live.set("live.plan", "places" => [nil, nil, [["skill", 5, 0, nil]], nil])
+$log.clear
+MGQ_MpBattlesSync::Commands.apply(wire_line([[nil, nil, [["skill", 5, 0], ["skill", 6, 0]], nil]]), 2)
+$live.set("live.plan", nil)
+check("commands past the character's most actions are left out, logged",
+      [party[2].actions.map(&:item), $log.grep(/took 1 of 2, its most actions this turn/).size], [[[:skill, 5]], 1])
+party[2].instance_variable_set(:@cant_move, true)
+apply.call(nil, nil, [["skill", 5, 0, nil]], nil)
+party[2].instance_variable_set(:@cant_move, nil)
+check("a character a feature keeps from acting may act no time", $live.asked("live.plan").last["most"][2], 0)
 apply.call(nil, nil, [], nil)
 check("and an empty list, as after a failed escape, takes its actions away", [party[2].actions, party[3].actions.map(&:item)], [[], [[:item, 3]]])
 apply.call(nil, nil, [["skill", 5, 0, nil]], nil)

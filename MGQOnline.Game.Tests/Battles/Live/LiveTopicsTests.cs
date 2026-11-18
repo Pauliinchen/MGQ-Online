@@ -2,6 +2,7 @@
 //  LiveTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Named the most actions of each place in a plan's request
 //      Paulinchen  2026-10-30: Created
 //
 //----------------------------------------------------------------
@@ -85,7 +86,7 @@ public sealed class LiveTopicsTests
         RubyValue plan = Ask(LiveTopics.Plan, new RubyHash
         {
             { "body", "[\t[\t[\tsskill\ti7\ti1\t]\t]\t[\t[\tsskill\ti8\ti2\t]\t]\t]" },
-            { "seat", 2 }, { "several", true }, { "owners", Seats(2, 3) }, { "skills", 200 }, { "items", 50 },
+            { "seat", 2 }, { "several", true }, { "owners", Seats(2, 3) }, { "most", new RubyArray { 1, 1 } }, { "skills", 200 }, { "items", 50 },
         });
 
         Assert.True(plan.AsHash()["places"].AsArray()[1].IsNil);

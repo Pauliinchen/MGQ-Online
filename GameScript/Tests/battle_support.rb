@@ -2,6 +2,8 @@
 #  battle_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Told the most actions a battler may take, one unless a case sets more
+#                            - Told whether a feature keeps a battler from acting
 #      Paulinchen  2026-11-11: Stood in for the gold a co-op turn sends, which none of the battle tests use
 #                            - Told the level the battle began with
 #                            - Told what keeps the player busy, which coop.rbx tells
@@ -179,9 +181,14 @@ class Game_ActionResult; end
 class Game_BaseItem; end
 # Stands in for the base of characters and enemies: the game's start of a battler counts its
 # starts in $battle_starts and gives it the counters, and a state's counts and erase keep
-# the counters the game keeps per state.
+# the counters the game keeps per state. It moves and takes one action at most unless a case sets
+# more, and a case sets @cant_move for the feature that keeps it from acting.
 class Game_Battler
   attr_reader :counters_set
+  attr_writer :max_action_times
+  def max_action_times; @max_action_times || 1; end
+  def movable?; true; end
+  def cant_move?; @cant_move ? true : false; end
   def on_battle_start; @counters_set = true; ($battle_starts ||= []) << self; end
   def set_counter; @counters_set = true; end
   def reset_state_counts(id); (@state_turns ||= {})[id] = 9; (@state_turn_counts ||= {})[id] = 0; (@state_steps ||= {})[id] = 0; end

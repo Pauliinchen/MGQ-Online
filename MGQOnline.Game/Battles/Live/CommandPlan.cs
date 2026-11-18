@@ -2,6 +2,7 @@
 //  CommandPlan.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Took as many of a guest's commands as its owner rolled, up to the character's most actions
 //      Paulinchen  2026-11-11: Read the gold a co-op guest sends with its commands
 //      Paulinchen  2026-10-30: Created
 //
@@ -19,8 +20,9 @@ namespace MGQOnline.Game.Battles.Live;
 /// Turns a guest's commands into the host's plan for the command phase, as battles_sync.rbx's
 /// Commands.apply checked them: which places of the guest's side the guest commands, and of each
 /// command whether it names a skill or item of the game's tables and a target the host's turn
-/// reads, with the skills chained after it. The script makes the game's actions of the plan,
-/// asking the game how many actions each character takes and whether it may use each skill.
+/// reads, with the skills chained after it, as many as the owner's game rolled for the character
+/// up to its most actions. The script makes the game's actions of the plan, asking the game whether
+/// the character may use each skill.
 /// </summary>
 public static class CommandPlan
 {
@@ -54,16 +56,23 @@ public static class CommandPlan
     /// <param name="seat">The guest's seat, <see langword="null"/> for the other player of a duel.</param>
     /// <param name="several">Whether the host takes commands from several guests, who command only their own places.</param>
     /// <param name="owners">The seat of each place's owner, by place, <see langword="null"/> for a place no player owns.</param>
+    /// <param name="most">The most actions the host's game lets each place's character take this turn, by place.</param>
     /// <param name="heirOf">Who commands the characters of a player who left.</param>
     /// <param name="skills">The size of the game's skills table, its entry 0 counted.</param>
     /// <param name="items">The size of the game's items table, its entry 0 counted.</param>
     /// <returns>Per place: <see langword="null"/> where the computer's actions stay, an empty list
-    /// where the guest takes them away, else each command checked, <see langword="null"/> for one the
-    /// host cannot read; <see langword="null"/> for commands that do not read.</returns>
+    /// where the guest takes them away, else each command checked up to the place's most actions,
+    /// <see langword="null"/> for one the host cannot read; <see langword="null"/> for commands that do not read.</returns>
     public static List<List<PlannedCommand?>?>? Plan(ReadOnlySpan<byte> body, int? seat, bool several, IReadOnlyList<int?> owners,
-        Func<int, int?> heirOf, int skills, int items)
+        IReadOnlyList<int> most, Func<int, int?> heirOf, int skills, int items)
     {
         ArgumentNullException.ThrowIfNull(owners);
+        ArgumentNullException.ThrowIfNull(most);
+        if (most.Count != owners.Count)
+        {
+            throw new ArgumentException("The most actions name every place the owners name.", nameof(most));
+        }
+
         ArgumentNullException.ThrowIfNull(heirOf);
         if (WireReader.Parse(body, NoGame) is not { Count: > 0 } values || values[0] is not WireList commands)
         {
@@ -75,7 +84,7 @@ public static class CommandPlan
         {
             bool commanded = !several || (owners[place] is int owner && seat is int guest && (owner == guest || heirOf(owner) == guest));
             plan.Add(commanded && place < commands.Items.Count && commands.Items[place] is WireList list
-                ? list.Items.Select(command => Checked(command, skills, items)).ToList()
+                ? list.Items.Take(Math.Max(most[place], 0)).Select(command => Checked(command, skills, items)).ToList()
                 : null);
         }
 

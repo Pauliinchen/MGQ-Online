@@ -2,6 +2,7 @@
 #  battles_sync.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Gave a guest's characters as many actions as its owner's game rolled, up to their most actions on the host
 #      Paulinchen  2026-11-11: Sent a co-op guest's gold with the commands of a turn that converts damage into gold, and kept it on the host for that turn
 #      Paulinchen  2026-11-08: Gave its UI ids the mgq_online_ prefix
 #      Paulinchen  2026-11-06: Showed the waiting box as a hud of the Mod Framework's UI layer above the battle's windows and asked to leave through UI.confirm
@@ -1077,7 +1078,8 @@ module MGQ_MpBattlesSync
 
     # Gives a guest's characters on the host the guest's commands, see command, as the DLL plans
     # them (MGQOnline.Game's CommandPlan): which places the guest commands, their own or in a team
-    # duel those of a player who left, which they took over, and which commands name a skill or item
+    # duel those of a player who left, which they took over, as many commands as the guest's game
+    # rolled up to the character's most actions on the host, and which commands name a skill or item
     # and a target the host's turn reads. A character the guest named none for keeps what the
     # computer chose. In a co-op battle the guest's swaps come first, so the commands find the
     # characters the guest sees, and the gold the guest sent is kept for the turn (see
@@ -1098,6 +1100,7 @@ module MGQ_MpBattlesSync
       battlers = same ? $game_party.battle_members : $game_troop.members
       plan = MGQ_Multiplayer::Bridge.call(PLAN_TOPIC, "body" => body.to_s, "seat" => seat, "several" => MGQ_MpBattlesSync.several?,
                                                       "owners" => battlers.map { |battler| battler.respond_to?(:mp_seat) && battler.mp_seat.is_a?(Integer) ? battler.mp_seat : nil },
+                                                      "most" => battlers.map { |battler| most_actions(battler) },
                                                       "skills" => $data_skills.size, "items" => $data_items.size)
       places = plan.is_a?(Hash) ? Array(plan["places"]) : []
       gold = MGQ_MpBattlesSync.coop? && plan.is_a?(Hash) ? plan["gold"] : nil
@@ -1115,38 +1118,39 @@ module MGQ_MpBattlesSync
     end
 
     # Gives a character its owner's commands: an empty list takes its actions away, as its owner's
-    # game did; of a list, as many as the host's game gave it actions, the computer's staying when
-    # the character may give none of them.
+    # game did; a list gives as many actions as it holds, the computer's staying when the character
+    # may give none of them.
     #
-    # The host rolls a character's extra actions, so the owner's game never decides how often it acts.
+    # The owner's game rolls a character's chance-based extra actions, so the host never rolls them
+    # again; the DLL cut the list to the character's most actions.
     #
     # @param battler [Game_Battler] The character.
     # @param list [Array<Array>] Its commands as the guest sent them, for the log.
     # @param entries [Array<Array, nil>] Its commands as the DLL read them, see action; nil for one
     #   the host cannot read.
     def self.command(battler, list, entries)
+      cut = list.size > entries.size ? " (took #{entries.size} of #{list.size}, its most actions this turn)" : ""
       if entries.empty?
         MGQ_MpGame.set(battler, :actions, [])
-        return "none, its actions taken away"
+        return "none, its actions taken away#{cut}"
       end
 
-      count = action_count(battler)
-      actions = entries.first(count).map { |entry| entry && chained_action(battler, entry) }.compact
+      actions = entries.map { |entry| entry && chained_action(battler, entry) }.compact
       MGQ_MpGame.set(battler, :actions, actions) unless actions.empty?
-      taken = list.first(count)
+      taken = list.first(entries.size)
       given = actions.empty? ? "none it may give, the computer's actions kept" : taken.map { |command| command_text(command) }.join(", ")
       given += " (#{taken.size - actions.size} left out)" unless actions.empty? || actions.size == taken.size
-      list.size > count ? "#{given} (took #{count} of #{list.size}: the host's game gives it #{count} actions)" : given
+      given + cut
     end
 
-    # Counts the actions the host's game gives a character this turn, making them first for one that
-    # has none yet, such as one a swap just brought into the battle.
+    # Counts the most actions the host's game lets a character take this turn: none while it cannot
+    # move or a feature keeps it from acting, as the game's make_actions gives none then, else one
+    # plus one per chance of an extra action it has.
     #
     # @param battler [Game_Battler] The character.
-    # @return [Integer] How many actions it takes.
-    def self.action_count(battler)
-      battler.make_actions if Array(MGQ_MpGame.get(battler, :actions)).empty?
-      Array(MGQ_MpGame.get(battler, :actions)).size
+    # @return [Integer] Its most actions.
+    def self.most_actions(battler)
+      battler.movable? && !battler.cant_move? ? [battler.max_action_times.to_i, 0].max : 0
     end
 
     # Turns a command the DLL read into an action with the skills chained after it. The chain ends
