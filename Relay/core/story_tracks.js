@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-11-18: Kept every frozen fight without the story values an earlier release's fight held, dropping those the world kept once at its first load with a log line
 //                            - Kept the keys the dropped holds named in the world's summary and told them with every whole track, so the games of the players who hold their real values write them again
+//                            - Took run entries of up to 96 KiB and handed a game a page of them no longer than 160 KiB, so a large event's run reaches every player
 //      Paulinchen  2026-11-13: Named a gift by its event page and the found items it gave or used up, so a second run of it that found a key of its step changed already is known
 //                            - Handed every battle drop and shop purchase of a found item to the other players, as no event's gift is the same as another
 //                            - Handed a run that gave a found item to the other players once per world, event page and step, so a gift two players ran reaches the others once
@@ -81,10 +82,13 @@ export const TRACK_LIMITS = Object.freeze({
   // The telling locks one player holds at once.
   maxLocks: 4,
   maxLevel: 99_999,
-  // The characters of one run entry's JSON, far past the packed start values of any event's pages.
-  maxRunLength: 32_768,
+  // The characters of one run entry's JSON: an event that writes thousands of keys, such as a
+  // story reset, names each in the entry.
+  maxRunLength: 98_304,
   // The run entries one frame hands a game.
   maxRunsPage: 16,
+  // The characters of the run entries one frame hands a game, below the 256 KiB a game reads at once.
+  maxRunsPageLength: 163_840,
 });
 
 /**
@@ -1188,7 +1192,19 @@ export class StoryTracks {
    */
   async sendRuns(player, track, after) {
     const later = (await this.trackRuns(track)).filter((entry) => entry.n > after);
-    const runs = later.slice(0, this.limits.maxRunsPage);
+    const runs = [];
+    let length = 0;
+
+    for (const entry of later.slice(0, this.limits.maxRunsPage)) {
+      length += JSON.stringify(entry).length;
+
+      if (runs.length > 0 && length > this.limits.maxRunsPageLength) {
+        break;
+      }
+
+      runs.push(entry);
+    }
+
     this.reply(player, { t: "runs", track, runs, more: later.length > runs.length });
   }
 

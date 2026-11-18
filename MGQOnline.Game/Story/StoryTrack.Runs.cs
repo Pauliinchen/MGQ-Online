@@ -2,6 +2,7 @@
 //  StoryTrack.Runs.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Sent run entries of up to 96 KiB, as the relay keeps them now
 //      Paulinchen  2026-11-13: Sent the found items a run of an event gave or used up with its entry, which name its gift on the relay
 //                            - Handed each entry of the player's track on as it came, noted taken once the save's log holds it, without waiting for the game to take the one before
 //                            - Sent each run of the player's own as a numbered batch of its own
@@ -33,7 +34,7 @@ public sealed partial class StoryTrack
     /// <summary>
     /// The most characters of a run entry's JSON the relay keeps (story_tracks.js <c>maxRunLength</c>).
     /// </summary>
-    public const int MaxRunLength = 32_768;
+    public const int MaxRunLength = 98_304;
 
     /// <summary>
     /// The start of the name of every stream of a Raid World's tracks.

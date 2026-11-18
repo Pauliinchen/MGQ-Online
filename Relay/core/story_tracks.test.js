@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-11-18: Checked that a frozen fight comes in without held story values and those an earlier release kept drop at the first load
 //                            - Checked that the keys a dropped hold named go to every game with the whole track
+//                            - Checked that a run past 32 KiB reaches a player who catches up, in a page a game reads at once
 //      Paulinchen  2026-11-13: Checked that every battle drop reaches the other players, never taken for a gift handed already
 //                            - Checked that a gift two players ran reaches every other player once, though the second run found a key of its step changed already, after a restart too, and a page or item that gives again reaches them again
 //                            - Kept the last writer of each key in the tracks' store
@@ -549,6 +550,23 @@ test("a track keeps every run entry, so a cursor far behind still gets the first
     return world.heard(BOB);
   })();
   assert.deepEqual([state.last, page.runs[0].n, page.more], [1001, 1, true]);
+});
+
+test("a run past 32 KiB, such as a story reset's, reaches a player who catches up, in a page a game reads at once", async () => {
+  const world = await startedWorld(10, [BOB]);
+  const wire = "A".repeat(60_000);
+
+  for (let index = 1; index <= 3; index++) {
+    await world.say(ALICE, { t: "write", session: "g1", seq: index, track: WORLD_TRACK, writes: [["v50", `n${index}`, "map:7:39:1"]], run: { ...run(`reset${index}`, ["v50"], 10), wire } });
+  }
+
+  await world.tracks.leave(BOB);
+  await world.enter(BOB, 1);
+  await world.say(BOB, { t: "sync", level: { best: 99, cap: null }, cursors: { world: 0 } });
+  const page = world.heard(BOB).find((frame) => frame.t === "runs");
+
+  assert.deepEqual([page.runs.map((entry) => entry.n), page.more], [[1, 2], true]);
+  assert.ok(JSON.stringify(page).length < 256 * 1024);
 });
 
 test("a player who reaches the world's track from their own walks it from their world cursor, the world's runs they never played among them", async () => {
