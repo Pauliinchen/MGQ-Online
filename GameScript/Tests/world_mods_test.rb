@@ -2,6 +2,7 @@
 #  world_mods_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Checked that the world's settings wait for the end of Settings and that one no longer shared is not written then
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-11: Dropped the check of the details text of a world's settings, which the DLL writes for the world screen
 #      Paulinchen  2026-11-08: Named no other mod in a check
@@ -126,8 +127,8 @@ module SceneManager
   # The scene in $scene, or one that takes any preparation.
   def self.scene; $scene || Object.new.tap { |scene| def scene.prepare(*); end }; end
 end
-# The game's Mod Config screen.
-class Scene_Config; end
+# The game's Settings screen.
+class Scene_Config < Scene_Base; end
 # The game's data manager: a load sets $loaded and a new game $new_game.
 module DataManager
   # Saves nothing.
@@ -457,6 +458,8 @@ check("the DLL is handed this game's Mod Config groups once, each option's key, 
        ["MGQ Online Settings", ["mod_mp_backline", "PvP Backline", []]], ["MGQ Online Hotkeys", ["mf_key_mgq_online_chat", "Chat", []]]])
 Scene_Title.new.start
 $world_open = true
+# The game entered its mods with the world.
+Mod_Framework::Mods.define_singleton_method(:entered?) { true }
 check("the row of Shared Mod Settings is in Options > Mods once from the start", NWConst::Config::MOD_CONTENTS.count { |entry| entry[:key] == row_key }, 1)
 check("but outside a world it does not show", row.call, nil)
 mods.enter_world(world.call("creator", shared), "me")
@@ -500,9 +503,31 @@ check("the settings the relay tells go to the DLL with who changed them", asked.
 $settings_steps << [["apply_live", [["mod_level_cap", 1]]]]
 mods.take(MGQ_Multiplayer::Bridge.call("settings.step"))
 check("they apply at once, and the DLL hears which options were set", [$game_system.conf[:mod_level_cap], asked.call("settings.applied")], [1, { "keys" => ["mod_level_cap"] }])
+# The Mod Framework keeps what changed while Settings was open as the player's own for every save,
+# as Settings' terminate runs, a frame update after the scene changed.
+$game_system.conf[:mod_level_cap] = 0
+$settings_calls.clear
+settings = Scene_Config.new
+settings.start
+$settings_steps << [["apply_live", [["mod_level_cap", 1]]]]
+mods.take(MGQ_Multiplayer::Bridge.call("settings.step"))
+$scene = nil
+Scene_Base.new.update
+held = [$game_system.conf[:mod_level_cap], asked.call("settings.applied")]
+settings.terminate
+check("settings told while Settings is open wait until its terminate, then apply and the DLL hears which were set",
+      [held, $game_system.conf[:mod_level_cap], asked.call("settings.applied")], [[0, nil], 1, { "keys" => ["mod_level_cap"] }])
 $settings_steps << [["unlock"]]
 mods.take(MGQ_Multiplayer::Bridge.call("settings.step"))
 check("once the world no longer shares them, the locks are lifted and the values stay", [greyed.call, $game_system.conf[:mod_level_cap]], [[], 1])
+$game_system.conf[:mod_level_cap] = 0
+$settings_calls.clear
+settings.start
+$settings_steps << [["apply_live", [["mod_level_cap", 1]]], ["unlock"]]
+mods.take(MGQ_Multiplayer::Bridge.call("settings.step"))
+settings.terminate
+check("settings the world stopped sharing while Settings was open are not written once it closes",
+      [$game_system.conf[:mod_level_cap], asked.call("settings.applied"), greyed.call], [0, nil, []])
 Scene_Title.new.start
 check("the title screen hides the row and lets every option be changed again", [row.call, greyed.call, asked.call("settings.forget")], [nil, [], nil])
 
@@ -518,11 +543,9 @@ check("loading in their own world applies its settings and hands the DLL their o
       [[["mod_level_cap", 1], ["mod_level_cap_limits", 1], ["mod_party_sheet_theme", { "symbol" => "dark" }]], NWConst::Config::MOD_CONTENTS.size])
 check("and leaves their options unlocked", greyed.call, [])
 $settings_calls.clear
-$scene = Scene_Config.new
-Scene_Base.new.update
+settings.start
 $game_system.conf[:mod_level_cap] = 1
-$scene = nil
-Scene_Base.new.update
+settings.terminate
 check("leaving the options screen hands the DLL the creator's options", asked.call("settings.want").values_at("reason", "options").map { |value| value.is_a?(Array) ? value.first : value },
       ["options", ["mod_level_cap", 1]])
 row.call[:on_change].call(0)

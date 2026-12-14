@@ -2,6 +2,8 @@
 #  world_mods.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Held the world's settings back while Settings is open, so the Mod Framework keeps none of them as the player's own for every save
+#                            - Kept the row of Shared Mod Settings in each save alone
 #      Paulinchen  2026-11-11: Dropped the details text of a world's settings, which the DLL writes for the world screen
 #                            - Stopped having the world script forget the Patch folder's scripts, which it no longer reads
 #      Paulinchen  2026-11-08: Handed the DLL the installed mods as the Mod Framework lists them, for the check of a world's mods
@@ -200,6 +202,17 @@ module MGQ_MpWorldMods
 
   # The keys of the options the world sets, which Options > Mods greys.
   @locked = []
+
+  # The DLL's steps that write the world's settings into the game's options or lift their locks,
+  # which wait while Settings is open (see play); each covers every option the world sets, so the
+  # last one stands for those before it.
+  HELD_STEPS = ["apply", "apply_live", "unlock"]
+
+  # The last step of HELD_STEPS told while Settings is open, which plays once it closes.
+  @held = nil
+
+  # Whether Settings is open, from its start to the end of its terminate.
+  @settings_open = false
 
   # Takes part in the open world's messages: the relay's word on the world's settings and on its
   # mods rule.
@@ -698,9 +711,9 @@ module MGQ_MpWorldMods
   # and the mods of its session it did not enter with yet.
   def self.forget_world
     lock([])
+    @held = nil
     take(MGQ_Multiplayer::Bridge.call(FORGET_WORLD_TOPIC))
     @world = nil
-    @in_options = false
     @entering = nil
   end
 
@@ -828,7 +841,7 @@ module MGQ_MpWorldMods
   # sets it.
   def self.offer_row
     added = Mod_Framework::Options.add(SHARED_OPTION, ROW_NAME, lambda { MGQ_MpWorldMods.row_help }, { 1 => ["On", ROW_ON_HELP], 0 => ["Off", ROW_OFF_HELP] }, 0,
-                                       :if => lambda { MGQ_MpWorldMods.in_world? }, :disabled => lambda { !MGQ_MpWorldMods.own_world? }) { |value| MGQ_MpWorldMods.switch(value) }
+                                       :if => lambda { MGQ_MpWorldMods.in_world? }, :disabled => lambda { !MGQ_MpWorldMods.own_world? }, :rule => true) { |value| MGQ_MpWorldMods.switch(value) }
     log(added ? "added the Shared Mod Settings to Options > Mods" : "no Shared Mod Settings in Options > Mods, see the Mod Framework's log")
   end
 
@@ -884,12 +897,20 @@ module MGQ_MpWorldMods
     reply["steps"].each { |step| play(step) }
   end
 
-  # Plays one step of the DLL.
+  # Plays one step of the DLL; one of HELD_STEPS waits while Settings is open.
   #
+  # @remarks The Mod Framework keeps every option that changed while Settings was open as the
+  #   player's own for every save, so a world's value written then would follow the player into
+  #   their own saves.
   # @param step [Array] Its kind and values: "notify" with the lines, "apply" or "apply_live" with
   #   the settings' values (see settings_of), "unlock", "row" with whether it shares.
   def self.play(step)
     kind, first = step
+    if HELD_STEPS.include?(kind) && @settings_open
+      @held = step
+      return log("the world's settings (#{kind}) wait until Settings closes")
+    end
+
     case kind
     when "notify" then notify(first)
     when "apply" then apply_settings(first) if $game_system
@@ -934,22 +955,30 @@ module MGQ_MpWorldMods
     (lines.size - 1).downto(0) { |index| MGQ_MpNotices.message([NOTICE_KEY, index], lines[index], NOTICE_FRAMES) }
   end
 
-  # Takes the DLL's steps whenever it has some, and sends the creator's changed options once they
-  # leave the options screen. Called every frame of every scene.
+  # Takes the DLL's steps whenever it has some. Called every frame of every scene.
   def self.tick
     take(MGQ_Multiplayer::Bridge.call(STEP_TOPIC)) if MGQ_MpWorld::Changes.take?(MGQ_MpWorld::Changes::SETTINGS)
-    watch_options
     follow_kick
   rescue => e
     log_once(:tick, "tick failed: #{e.class}: #{e.message}")
   end
 
-  # Sends the creator's changed options once they leave the options screen.
-  def self.watch_options
-    in_options = defined?(Scene_Config) && SceneManager.scene.is_a?(Scene_Config) ? true : false
-    left = @in_options && !in_options
-    @in_options = in_options
-    sync_options if left
+  # Notes that Settings opened, so the world's settings wait until it closes.
+  def self.settings_opened
+    @settings_open = true
+  end
+
+  # Plays the world's settings held while Settings was open and sends the creator's changed
+  # options, once Settings closed.
+  #
+  # @remarks It runs after Settings' terminate, where the Mod Framework keeps what changed there,
+  #   since the scene changes a frame update before that.
+  def self.settings_closed
+    @settings_open = false
+    held = @held
+    @held = nil
+    play(held) if held
+    sync_options
   end
 end
 
@@ -962,8 +991,12 @@ begin
   # The title screen opens the world screen to enter a world again after a restart for its mods.
   MGQ_MpHooks.after(Scene_Title, :update, "world_mods") { MGQ_MpWorldMods.on_title_update(self) }
 
-  # Every scene follows the settings on their way, the options screen above all.
+  # Every scene follows the settings on their way.
   MGQ_MpHooks.after(Scene_Base, :update, "world_mods") { MGQ_MpWorldMods.tick }
+
+  # Settings holds the world's settings back while it is open, see play.
+  MGQ_MpHooks.before(Scene_Config, :start, "world_mods") { MGQ_MpWorldMods.settings_opened }
+  MGQ_MpHooks.after(Scene_Config, :terminate, "world_mods") { MGQ_MpWorldMods.settings_closed }
 rescue => e
   MGQ_MpWorldMods.log("title hooks FAILED: #{e.class}: #{e.message}")
 end
