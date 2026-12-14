@@ -2,6 +2,8 @@
 #  core_async.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Left the switch at once between the map and menus to the Mod Framework, which switches so for every player
+#                            - Left the parallax and pictures of the live map kept for the next menu alone, since the Mod Framework keeps the game's cached pictures from being freed under another sprite
 #      Paulinchen  2026-11-11: Let the live map kept for the next menu give up the parallax and pictures it shares with the map, so neither frees them under the other
 #                            - Weighed a live map by the free address space the Mod Framework reads, dropping the largest free block
 #      Paulinchen  2026-11-09: Kept the live map hidden while the player is on the map, for the next menu to show again
@@ -199,33 +201,11 @@ module MGQ_MpAsync
     @ticking && !command.nil? && HELD_CODES.include?(command.code)
   end
 
-  # Reports whether leaving a screen for another switches at once: between the map and menus while
-  # a world is open.
+  # Logs a switch of screens with the memory and the handles the game uses, as a screen ends.
   #
   # @param from [Scene_Base] The screen left.
-  # @param to [Scene_Base, nil] The screen next, nil when the game ends.
-  # @return [Boolean] Whether it switches at once.
-  def self.instant_switch?(from, to)
-    return false unless world_open?
-    return false unless [from, to].all? { |scene| scene.is_a?(Scene_Map) || scene.is_a?(Scene_MenuBase) }
-
-    to.is_a?(Scene_Map) || map_waiting?
-  end
-
-  # Leaves a screen, skipping the freeze of the screen when the next one comes in at once, and logs
-  # the switch with the memory and the handles the game uses.
-  #
-  # The engine's transition from a frozen screen takes about seven frames even when it lasts none,
-  # during which nothing moves.
-  #
-  # @param from [Scene_Base] The screen left.
-  # @yield The screen's own leaving, which freezes the screen.
   def self.leave(from)
-    @skip_freeze = instant_switch?(from, SceneManager.scene)
-    log("switching from #{from.class.name} to #{SceneManager.scene.class.name}#{@skip_freeze ? ' at once, without freezing the screen' : ''}#{memory_usage}")
-    yield
-  ensure
-    @skip_freeze = false
+    log("switching from #{from.class.name} to #{SceneManager.scene.class.name}#{memory_usage}")
   end
 
   # Describes the memory and the handles the game uses, for the log of a switch of screens.
@@ -240,25 +220,6 @@ module MGQ_MpAsync
     log("asking the DLL for the memory the game uses failed: #{e.class}: #{e.message}") unless @memory_usage_failed
     @memory_usage_failed = true
     ""
-  end
-
-  # Reports whether to skip a freeze of the screen, and remembers it was skipped. Called by
-  # Graphics.freeze.
-  #
-  # @return [Boolean] Whether to skip it.
-  def self.skip_freeze?
-    # A freeze that happens belongs to its own transition, which must not be skipped.
-    @unfrozen = @skip_freeze ? true : false
-  end
-
-  # Reports whether to skip a transition, as after a skipped freeze, and forgets the skip. Called
-  # by Graphics.transition.
-  #
-  # @return [Boolean] Whether to skip it.
-  def self.skip_transition?
-    skipped = @unfrozen ? true : false
-    @unfrozen = false
-    skipped
   end
 
   # Gives a menu the live map in place of its picture of the map, for menus whose background is that
@@ -456,19 +417,9 @@ class Spriteset_MpLiveMap < Spriteset_Map
     @mgq_mp_cast = MGQ_MpAsync.map_cast
   end
 
-  # Hides it while the player is on the map, which shows sprites of its own, and lets go of the
-  # parallax and pictures' bitmaps, which come_back takes anew.
-  #
-  # The map's own sprites take the same bitmaps from the game's Cache, and a dispose on either side
-  # would free them under the other.
+  # Hides it while the player is on the map, which shows sprites of its own.
   def hide
     each_viewport { |viewport| viewport.visible = false }
-    parallax = MGQ_MpGame.get(self, :parallax)
-    # The Cache keeps no bitmap of an empty parallax name, so that one is this map's alone.
-    parallax.bitmap.dispose if parallax.bitmap && MGQ_MpGame.get(self, :parallax_name).to_s.empty?
-    parallax.bitmap = nil
-    MGQ_MpGame.set(self, :parallax_name, nil)
-    MGQ_MpGame.get(self, :picture_sprites).compact.each { |sprite| sprite.bitmap = nil }
   end
 
   # Shows it again behind a menu after the map, at the map's state now: with new sprites for the
@@ -524,19 +475,10 @@ begin
     @mgq_mp_live_map = MGQ_MpAsync.update_live_map(@mgq_mp_live_map, @background_sprite) if @mgq_mp_live_map
   end
 
-  # Leaving a screen, without freezing it when the next one comes in at once.
-  MGQ_MpHooks.around(Scene_Base, :terminate, "core_async") { |scene, _args, original| MGQ_MpAsync.leave(scene) { original.call } }
+  # Leaving a screen, logged with the memory the game uses.
+  MGQ_MpHooks.before(Scene_Base, :terminate, "core_async") { MGQ_MpAsync.leave(self) }
 rescue => e
   MGQ_MpAsync.log("scene hook FAILED: #{e.class}: #{e.message}")
-end
-
-begin
-  # Freezing the screen, unless the screen being left switches to the next at once, and the
-  # transition from the frozen screen, unless the freeze was skipped.
-  MGQ_MpHooks.around(Graphics.singleton_class, :freeze, "core_async") { |_graphics, _args, original| MGQ_MpAsync.skip_freeze? ? nil : original.call }
-  MGQ_MpHooks.around(Graphics.singleton_class, :transition, "core_async") { |_graphics, _args, original| MGQ_MpAsync.skip_transition? ? nil : original.call }
-rescue => e
-  MGQ_MpAsync.log("screen hooks FAILED: #{e.class}: #{e.message}")
 end
 
 begin

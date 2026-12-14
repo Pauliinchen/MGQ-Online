@@ -2,6 +2,8 @@
 #  async_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Dropped the checks of the switch at once between the map and menus, which the Mod Framework makes now
+#                            - Dropped the parallax and picture sprites of the map's sprites, which a hidden live map no longer lets go of
 #      Paulinchen  2026-11-11: Gave the map's sprites a parallax and picture sprites, which a hidden live map lets go of
 #                            - Weighed the live map by the Mod Framework's reading of the memory and dropped the largest free block
 #      Paulinchen  2026-11-09: Checked that the next menu shows the live map kept while the player was on the map, until a map is set up
@@ -43,14 +45,11 @@ class Sprite
   def dispose; @disposed = true; end
   def disposed?; @disposed; end
 end
-# Stands in for the screen, keeping its freezes and transitions in $screen.
+# Stands in for the screen's size.
 module Graphics
   def self.width; 640; end
   def self.height; 480; end
-  def self.freeze; $screen << :freeze; end
-  def self.transition(*); $screen << :transition; end
 end
-$screen = []
 # Stands in for the loader's log, printing its lines.
 module MGQ_Multiplayer; module Log; def self.write(m); puts "  log: #{m}"; end; end; end
 # Stands in for the DLL, which describes the memory the game uses as $memory_usage says (topic dll.memory).
@@ -74,11 +73,11 @@ module SceneManager
 end
 $snapshot = Bitmap.new
 
-# Stands in for the scenes' base, counting its basic updates in $basic and fading as it ends and starts.
+# Stands in for the scenes' base, counting its basic updates in $basic.
 class Scene_Base
   def update_basic; $basic += 1; end
-  def terminate; Graphics.freeze; end
-  def post_start; Graphics.transition(10); end
+  def terminate; end
+  def post_start; end
 end
 # Stands in for the map scene.
 class Scene_Map < Scene_Base; end
@@ -113,7 +112,7 @@ end
 # Stands in for the map's sprites, counting their updates.
 class Spriteset_Map
   attr_reader :viewport1, :viewport2, :viewport3, :updates
-  def initialize; create_viewports; create_characters; @parallax = Sprite.new; @parallax_name = ""; @picture_sprites = []; @updates = 0; end
+  def initialize; create_viewports; create_characters; @updates = 0; end
   def create_viewports; @viewport1, @viewport2, @viewport3 = Viewport.new, Viewport.new, Viewport.new; end
   def create_characters; end
   def refresh_characters; create_characters; end
@@ -341,36 +340,8 @@ title_menu.create_background
 check("no live map without a map to go back to", [title_menu.instance_variable_get(:@mgq_mp_live_map), title_menu.background_sprite.visible], [nil, true])
 
 # Switching screens.
-# Switches from one screen to another as SceneManager does, and tells what the screen did meanwhile.
-#
-# @param from [Object] The screen left.
-# @param to [Object] The screen entered.
-# @param stack [Array] SceneManager's stack while entering it.
-# @return [Array<Symbol>] The freezes and transitions of the switch.
-def switch(from, to, stack)
-  SceneManager.instance_variable_set(:@stack, stack)
-  SceneManager.scene = to
-  $screen.clear
-  from.terminate
-  to.post_start
-  $screen.dup
-end
-menu_scene = Scene_Menu.new
-check("the map to a menu switches at once", switch(map_scene, menu_scene, [map_scene]), [])
-check("a menu back to the map too", switch(menu_scene, map_scene, []), [])
-check("a menu to another menu too", switch(menu_scene, Scene_Menu.new, [map_scene]), [])
-check("the map to a battle keeps its fade", switch(map_scene, Scene_Battle.new, [map_scene]), [:freeze, :transition])
-check("a menu to the title keeps its fade", switch(menu_scene, Scene_Title.new, [map_scene]), [:freeze, :transition])
-$open = false
-check("outside a world everything fades as ever", switch(map_scene, menu_scene, [map_scene]), [:freeze, :transition])
 $memory_usage = "private 812 MB, 320 GDI and 150 USER handles"
-check("every switch logs the memory the game uses", logged_lines { switch(menu_scene, Scene_Battle.new, [map_scene]) },
+SceneManager.scene = Scene_Battle.new
+check("every switch logs the memory the game uses", logged_lines { Scene_Menu.new.terminate },
       ["async: switching from Scene_Menu to Scene_Battle; private 812 MB, 320 GDI and 150 USER handles"])
 $memory_usage = nil
-$open = true
-SceneManager.scene = menu_scene
-$screen.clear
-MGQ_MpAsync.leave(map_scene) { Graphics.freeze }
-Graphics.freeze
-Graphics.transition(10)
-check("a real freeze after a skipped one keeps its transition", $screen, [:freeze, :transition])

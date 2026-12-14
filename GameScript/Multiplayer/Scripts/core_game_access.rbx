@@ -2,6 +2,7 @@
 #  core_game_access.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Dropped the map spriteset's parallax, its name and its picture sprites, which the Mod Framework looks after
 #      Paulinchen  2026-11-14: Named the battler of an action result
 #      Paulinchen  2026-11-11: Named the map spriteset's parallax, its name and its picture sprites
 #                            - Named the party's gold
@@ -117,15 +118,11 @@ module MGQ_MpGame
     :command_window => :@command_window,
 
     # Spriteset_Map: its viewports, of the map with its characters, of the weather and pictures, and
-    # the topmost; the characters' sprites; and its parallax, the parallax's name and the pictures'
-    # sprites.
+    # the topmost; and the characters' sprites.
     :viewport1 => :@viewport1,
     :viewport2 => :@viewport2,
     :viewport3 => :@viewport3,
     :character_sprites => :@character_sprites,
-    :parallax => :@parallax,
-    :parallax_name => :@parallax_name,
-    :picture_sprites => :@picture_sprites,
 
     # $game_troop, $game_party and $game_temp.
     :enemies => :@enemies,
