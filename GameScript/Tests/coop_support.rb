@@ -2,6 +2,7 @@
 #  coop_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the status' ready battle, the battle's room, the offers and the join prompt by events
 #      Paulinchen  2026-11-11: Answered the limit of a wait for the roster, a late guest's as the DLL sets it
 #      Paulinchen  2026-11-05: Answered the co-op topics with the values each test sets instead of a copy of the C# rules
 #                            - Handed a co-op message's fields as the test writes them instead of through a copy of the DLL's codec
@@ -41,7 +42,7 @@ class CoopAnswers
   TOPICS = %w(coop.offer coop.host coop.poll coop.frame coop.release coop.steps coop.freeze_party coop.raid_candidates coop.take_off coop.leader_wait
               coop.leader_end coop.yield coop.decline_waiting coop.refuse_lead coop.clear coop.drop coop.ask_off coop.gather coop.roster_wait
               coop.ask coop.ask_wait coop.ask_party_wait coop.ask_party_end coop.ask_end coop.ask_release coop.ask_undo coop.ask_abandon coop.ask_forget
-              coop.party_offers coop.accept_party coop.decline_party coop.join_frame coop.pending coop.place coop.write_widths coop.keep_widths
+              coop.accept_party coop.decline_party coop.join_frame coop.pending coop.place coop.write_widths coop.keep_widths
               coop.read_entries coop.write_entries coop.intake coop.room coop.level coop.write_roster coop.write_party coop.read_roster coop.read_party
               coop.read_troop coop.repair coop.settle).freeze
 
@@ -49,21 +50,28 @@ class CoopAnswers
   STATUS_TOPICS = %w(coop.offer coop.host coop.poll coop.release coop.yield coop.decline_waiting coop.clear coop.drop coop.take_off coop.ask
                      coop.ask_undo coop.ask_abandon coop.ask_forget coop.accept_party coop.decline_party).freeze
 
+  # The topics that take what changed since the last frame and answer nothing.
+  FRAME_TOPICS = %w(coop.frame coop.join_frame coop.room).freeze
+
   # The status of a matchmaking with nothing going on.
-  QUIET = { "holding" => false, "frozen" => false, "busy" => false, "waiting" => nil, "rival" => false, "asking" => false, "requested" => false,
+  QUIET = { "ready" => false, "holding" => false, "frozen" => false, "busy" => false, "waiting" => nil, "rival" => false, "asking" => false, "requested" => false,
             "waits" => nil, "ask" => false, "ask_party" => false, "join_waits" => false }.freeze
 
   # The frames the wait for the roster of a player who joins a running battle lasts, as the DLL sets
   # them unless a test sets other.
   LATE_ROSTER_FRAMES = 4500
 
-  # What a frame of the join prompt answers besides the status unless a test sets it.
-  PROMPT = { "target" => nil, "side" => nil, "freeze" => nil, "busy_reason" => nil, "asked" => false, "not_taken" => nil }.freeze
+  # What the DLL's frame tells by events once it changed, unless a test sets it.
+  FRAME_EVENTS = { "coop.room" => { "rbn" => 0, "rbs" => "open" }, "coop.party_offers" => [],
+                   "coop.join_prompt" => { "target" => nil, "side" => nil, "freeze" => nil } }.freeze
+
+  # What a press of the Join Battle hotkey is answered with, the fields a test sets merged over it.
+  PRESS_ANSWER = { "side" => nil, "freeze" => nil, "busy_reason" => nil }.freeze
 
   # What a topic, or a topic's step, answers unless a test sets it.
   DEFAULTS = { "coop.leader_wait" => "silent", "coop.ask_wait" => "silent", "coop.ask_party_wait" => "done", "coop.ask_off" => false,
-               "coop.raid_candidates" => [], "coop.party_offers" => [], "coop.place" => [], "coop.read_entries" => [], "coop.write_widths" => "",
-               "coop.write_entries" => "", "coop.room" => { "rbn" => 0, "rbs" => "open" }, "coop.level" => { "level" => nil, "log" => "no level" },
+               "coop.raid_candidates" => [], "coop.place" => [], "coop.read_entries" => [], "coop.write_widths" => "",
+               "coop.write_entries" => "", "coop.level" => { "level" => nil, "log" => "no level" },
                "coop.gather frame" => true, "coop.gather end" => { "joined" => [], "outcomes" => [], "frames" => 0 },
                "coop.roster_wait frame" => { "roster" => nil, "late" => false, "frames" => 1 },
                "coop.pending release" => [], "coop.pending expire" => [], "coop.pending joins" => [], "coop.pending take_off" => false,
@@ -77,6 +85,12 @@ class CoopAnswers
     @asked = []
     @fixed = {}
     TOPICS.each { |topic| fake.answer(topic) { |request| answer(topic, request) } }
+    FRAME_EVENTS.each { |topic, quiet| fake.every_frame(topic) { told(topic, quiet) } }
+    fake.answer("coop.join_press") do |request|
+      note("coop.join_press", request)
+      fake.post("coop.join_answer", PRESS_ANSWER.merge(@fixed["coop.join_answer"])) if @fixed["coop.join_answer"]
+      nil
+    end
   end
 
   # Sets what a topic answers, for every step or for one: a value, or a block that makes it of the
@@ -87,6 +101,17 @@ class CoopAnswers
   # @yieldparam request [Object] The request.
   def set(key, value = nil, &block)
     block || !value.nil? ? @fixed[key] = (block || value) : @fixed.delete(key)
+  end
+
+  # Has the DLL's matchmaking tell a battle is ready, which the player's next frame on the map takes.
+  #
+  # @param step [Hash] The step it then has the scripts take, see coop_step.
+  def ready(step)
+    set("coop.poll") do |_request|
+      set("coop.poll", nil)
+      { "actions" => [step] }
+    end
+    status("ready" => true)
   end
 
   # Has the DLL's matchmaking host every battle the game sets up as one battle, or no longer.
@@ -143,13 +168,25 @@ class CoopAnswers
     fixed = @fixed[key]
     fixed = fixed.call(request) if fixed.respond_to?(:call)
     return QUIET.merge("actions" => []).merge(fixed || {}) if STATUS_TOPICS.include?(topic)
-    return QUIET.merge(PROMPT).merge(fixed || {}) if topic == "coop.join_frame"
+    return nil if FRAME_TOPICS.include?(topic)
     return fixed if @fixed.key?(key)
 
     quiet(topic, request, step)
   end
 
   private
+
+  # Tells an event of the frame, the join prompt only while the hotkey is read.
+  #
+  # @param topic [String] The event's topic.
+  # @param quiet [Object] What it tells unless a test sets it.
+  # @return [Object] The payload.
+  def told(topic, quiet)
+    frame = asked("coop.join_frame").last
+    return quiet if topic == "coop.join_prompt" && frame && !frame["reads"]
+
+    quiet.is_a?(Hash) ? quiet.merge(@fixed[topic] || {}) : @fixed[topic] || quiet
+  end
 
   # Answers a topic as a DLL with nothing to say: the lines written and read as fake lines, the rest
   # by DEFAULTS.

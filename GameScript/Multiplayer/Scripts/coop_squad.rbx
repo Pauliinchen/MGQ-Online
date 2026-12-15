@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
+#                            - Told the DLL what the squad is read from only once it changed and took the squad as it tells it
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-12: Lifted the Raid World's team cap while a story replay runs on the team
 #      Paulinchen  2026-11-11: Kept the squad read last while the DLL answers that it is unchanged
@@ -290,19 +292,25 @@ module MGQ_MpCoopSquad
     @view && @view["squads"] ? true : false
   end
 
-  # Reads the player's squad from the DLL once it changed, asked once a frame while a world is open:
-  # their share, how followers show and whether squads split, over the party and the world's squad
-  # rules. Keeps the squad read last while the DLL answers none.
-  #
-  # @param in_world [Boolean] Whether a world is open.
-  def self.read_view(in_world)
-    return @view = nil unless in_world && $game_party
+  # Tells the DLL what it reads the player's squad from once it changed. Called before every frame
+  # in a world.
+  def self.tell_frame
+    return unless $game_party
 
     raid = raid?
-    request = { "max" => $game_party.party_member_max, "own_mode" => own_mode, "raid" => raid, "raid_fight" => raid && raid_fight?,
-                "rules" => raid ? rules_request(rules) : nil }
-    answer = MGQ_Multiplayer::Bridge.call(VIEW_TOPIC, request)
-    @view = answer if answer.is_a?(Hash)
+    facts = [$game_party.party_member_max, own_mode, raid, raid && raid_fight?, raid ? rules : nil]
+    MGQ_Multiplayer::Bridge.tell(VIEW_TOPIC, facts) do
+      max, mode, _raid, fight, squad_rules = facts
+      { "max" => max, "own_mode" => mode, "raid" => raid, "raid_fight" => fight, "rules" => squad_rules && rules_request(squad_rules) }
+    end
+  end
+
+  # Takes the player's squad the DLL read, once it changed: their share, how followers show and
+  # whether squads split, over the party and the world's squad rules.
+  #
+  # @param view [Hash, nil] The squad, nil while no world is open.
+  def self.take_view(view)
+    @view = view
   end
 
   # Orders players as every member's game does: the leader first, then by their ids.
@@ -313,7 +321,7 @@ module MGQ_MpCoopSquad
     (ask(RANK_TOPIC, players.map { |id, leads| [id.to_s, leads ? true : false] }) || []).dup
   end
 
-  # Tells the player's squad, as the DLL read it this frame: in a Raid World as its rules size it
+  # Tells the player's squad, as the DLL read it last: in a Raid World as its rules size it
   # for the fight (see raid_share), else their share in their party.
   #
   # @return [Array<Integer>, nil] The Frontline's and the Backline's share, nil outside a party in
@@ -361,7 +369,7 @@ module MGQ_MpCoopSquad
     index < front + bench ? :bench : :cut
   end
 
-  # Reads how followers show in the party, as the DLL read it this frame: the leader's choice, the
+  # Reads how followers show in the party, as the DLL read it last: the leader's choice, the
   # player's own when they lead or play outside a party.
   #
   # @return [Integer] ACTIVE_FRONTLINE or LEADERS_ONLY.
@@ -423,10 +431,10 @@ module MGQ_MpCoopSquad
 
   # The fields the squad adds to the state the player's game tells the others.
   #
-  # @return [Hash] The followers' mode, the player's choice or the leader's they follow, and the
+  # @return [Array] The followers' mode, the player's choice or the leader's they follow, and the
   #   looks of the followers the player shows.
   def self.state_fields
-    { "follow" => mode, "trail" => trail }
+    [mode, trail]
   end
 
   # Fits the team to a Raid World, reads the squad, and shows the followers anew once the party, the
@@ -437,7 +445,7 @@ module MGQ_MpCoopSquad
   def self.tick(in_world)
     raid = in_world && raid?
     fit_team(raid)
-    read_view(in_world)
+    @view = nil unless in_world
     shown = in_world ? [own_share, mode, raid, raid ? rules : nil] : nil
     return if shown == @shown
 
@@ -851,8 +859,10 @@ end
 # option.
 
 begin
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpCoopSquad.tell_frame if in_world }
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpCoopSquad.tick(in_world) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpCoopSquad.state_fields }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpCoopSquad::VIEW_TOPIC) { |view| MGQ_MpCoopSquad.take_view(view) }
+  MGQ_MpOverworldSync.state_fields("follow", "trail") { MGQ_MpCoopSquad.state_fields }
   MGQ_MpOverworldSync.route(MGQ_MpOverworldSync::SQUAD_FIELD) { |_peer, message| MGQ_MpCoopSquad.pushed(message) }
 rescue => e
   MGQ_MpCoopSquad.log("overworld sync FAILED: #{e.class}: #{e.message}")

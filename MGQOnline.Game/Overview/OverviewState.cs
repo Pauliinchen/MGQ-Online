@@ -2,6 +2,7 @@
 //  OverviewState.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took where the player is apart from telling the state's fields
 //      Paulinchen  2026-10-31: Created
 //
 //----------------------------------------------------------------
@@ -45,9 +46,10 @@ public sealed class OverviewState
     public int? Front { get; private set; }
 
     /// <summary>
-    /// Gets where the player is as last told, empty on a map the game names nowhere.
+    /// Gets or sets where the player is as last told, the map's name as the game shows it, empty on a
+    /// map the game names nowhere.
     /// </summary>
-    public string Place { get; private set; } = string.Empty;
+    public string Place { get; set; } = string.Empty;
 
     /// <summary>
     /// Counts one frame of the bridge's drain, forgetting what was read outside a world so the next
@@ -106,17 +108,11 @@ public sealed class OverviewState
     }
 
     /// <summary>
-    /// Keeps where the player is and tells the fields the overview adds to the state the player's
-    /// game tells the others.
+    /// Tells the fields the overview adds to the state the player's game tells the others.
     /// </summary>
-    /// <param name="place">Where the player is, the map's name as the game shows it.</param>
     /// <param name="raid">Whether the world is a Raid World, which tells the Frontline's level too.</param>
     /// <returns>The fields.</returns>
-    public OverviewFields Fields(string place, bool raid)
-    {
-        Place = place ?? string.Empty;
-        return new OverviewFields(Place, Level ?? 0, Story ?? string.Empty, raid ? Front ?? 0 : null);
-    }
+    public OverviewFields Fields(bool raid) => new(Place, Level ?? 0, Story ?? string.Empty, raid ? Front ?? 0 : null);
 
     /// <summary>
     /// Writes a level read as Ruby's inspect writes it.

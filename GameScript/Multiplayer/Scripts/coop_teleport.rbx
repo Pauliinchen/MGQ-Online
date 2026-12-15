@@ -2,6 +2,8 @@
 #  coop_teleport.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the state's fields as bare values in the names' order
+#                            - Told the DLL the player's place only once it changed and took the view as it tells it
 #      Paulinchen  2026-10-31: Stopped carrying the warp ban of the member's place along
 #      Paulinchen  2026-10-30: Left the requests, their answers, their minute and their texts to the DLL, and read its view
 #      Paulinchen  2026-10-11: Named a waiting request in the line above the player's head
@@ -14,7 +16,7 @@
 # member and a number of the request; the party's leader lets every member come at once, any other
 # member first allows it in the notification box or the World overview. The answer tells where they
 # stand, and coop_gather.rbx brings the player over once free. This script hands the DLL the
-# player's place and actions, and reads the view it answers once a frame.
+# player's place once it changed and their actions, and takes the view it tells once that changed.
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpCoopTeleport
@@ -36,13 +38,13 @@ module MGQ_MpCoopTeleport
   # The topic that forgets the request and the requests answered.
   FORGET_TOPIC = "tp.forget"
 
-  # The topic that takes the player's place and answers the view.
+  # The topic that takes the player's place, and the event of the view.
   VIEW_TOPIC = "tp.view"
 
-  # The view outside a world and while the DLL does not answer: no request, no offers.
+  # The view outside a world and before the DLL told one: no request, no offers.
   NONE = { "tpask" => "", "doing" => nil, "own" => [], "members" => {} }
 
-  # The view as the DLL answered it last.
+  # The view as the DLL told it last.
   @view = NONE
 
   extend MGQ_MpLog
@@ -50,11 +52,11 @@ module MGQ_MpCoopTeleport
   # What starts this script's lines in the log.
   LOG_TAG = "co-op teleport"
 
-  # Takes the view the DLL answered.
+  # Takes the view the DLL tells, once it changed.
   #
-  # @param view [Hash, nil] The view, see NONE for its fields; nil for none.
+  # @param view [Hash] The view, see NONE for its fields.
   def self.take_view(view)
-    @view = view.is_a?(Hash) ? view : NONE
+    @view = view
   end
 
   # Asks the DLL for an action, and takes the view it answers.
@@ -104,10 +106,10 @@ module MGQ_MpCoopTeleport
 
   # The fields the teleports add to the state the player's game tells the others.
   #
-  # @return [Hash] "tpask": the id of the member the player asks to teleport to and the request's
-  #   number, empty for none.
+  # @return [Array<String>] "tpask": the id of the member the player asks to teleport to and the
+  #   request's number, empty for none.
   def self.state_fields
-    { "tpask" => @view["tpask"].to_s }
+    [@view["tpask"].to_s]
   end
 
   # Lets a member teleport to the player: tells them where the player stands.
@@ -133,17 +135,11 @@ module MGQ_MpCoopTeleport
     log("teleporting failed: #{e.class}: #{e.message}")
   end
 
-  # Hands the DLL where the player stands and reads the view once it changed, once a frame while a
-  # world is open. Called every frame in every scene.
-  #
-  # @param in_world [Boolean] Whether a world is open.
-  def self.tick(in_world)
-    return take_view(nil) unless in_world && $game_map && $game_player
+  # Tells the DLL where the player stands once it changed. Called before every frame in a world.
+  def self.tell_frame
+    return unless $game_map && $game_player
 
-    view = MGQ_Multiplayer::Bridge.call(VIEW_TOPIC, MGQ_MpCoopGather.place_fields)
-    take_view(view) if view.is_a?(Hash)
-  rescue => e
-    log_once(:tick, "tick failed: #{e.class}: #{e.message}")
+    MGQ_Multiplayer::Bridge.tell(VIEW_TOPIC, MGQ_MpCoopGather.place_fields)
   end
 
   # The choice that teleports the player to a member: at once to the party's leader, else by asking.
@@ -227,8 +223,9 @@ end
 # and the line above the player's own head, through ui_actions.rbx.
 
 begin
-  MGQ_MpOverworldSync.state_fields { MGQ_MpCoopTeleport.state_fields }
-  MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpCoopTeleport.tick(in_world) }
+  MGQ_MpOverworldSync.state_fields("tpask") { MGQ_MpCoopTeleport.state_fields }
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpCoopTeleport.tell_frame if in_world }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpCoopTeleport::VIEW_TOPIC) { |view| MGQ_MpCoopTeleport.take_view(view) }
   MGQ_Multiplayer::Bridge.on("tp.allowed") { |event| MGQ_MpCoopTeleport.allowed(event) }
   MGQ_Multiplayer::Bridge.on("tp.notice") { |text| MGQ_MpOverworldSync.notice(text.to_s) }
   MGQ_MpActions.offer(MGQ_MpCoopTeleport::Offers)

@@ -2,6 +2,7 @@
 //  CoopRoomTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Ran the map's frame, the join prompt and the party members' offers in the frame step and posted what changed
 //      Paulinchen  2026-11-08: Read the tiles of the side battles' bosses and the frozen fights the scripts tell
 //                            - Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Took the rates, the invite fields and the messages as values, written and read by their kinds
@@ -29,13 +30,14 @@ namespace MGQOnline.Multiplayer.Topics;
 
 /// <summary>
 /// The bridge topics of the co-op battles' matchmaking in the player's game
-/// (<see cref="CoopMatchmaking"/>): the battles the game sets up, each frame on the map, the waits
-/// at a battle's start and the encounter's steps in, the steps only the game can take, the status
-/// and the notification box's messages out. The co-op messages come through the world room's routes
+/// (<see cref="CoopMatchmaking"/>): the battles the game sets up, what changed of the player and of
+/// the join prompt, the waits at a battle's start and the encounter's steps in, the steps only the
+/// game can take, the status and the notification box's messages out. The co-op messages come through the world room's routes
 /// of the field "coop", past the party's gate, and "map_coop", past the map's.
 /// </summary>
 /// <remarks>
-/// A route that changes the status posts it, since the scripts read it every frame without asking.
+/// The frame runs the map's timers and decisions and posts what changed, since the scripts read the
+/// status, the prompt and the offers every frame without asking.
 /// </remarks>
 internal sealed class CoopRoomTopics : ICoopHost
 {
@@ -52,13 +54,14 @@ internal sealed class CoopRoomTopics : ICoopHost
     public const string HostTopic = "coop.host";
 
     /// <summary>
-    /// The topic of a frame on the map: <c>facts</c> in; the status with the actions out.
+    /// The topic that takes the battle the status says is ready: <c>facts</c> in; the status with the
+    /// actions out.
     /// </summary>
     public const string PollTopic = "coop.poll";
 
     /// <summary>
     /// The topic the scripts stage the player's facts with once they changed, which the routes read:
-    /// the facts in.
+    /// the facts in, with <c>on_map</c>, whether the map ran since the last frame.
     /// </summary>
     public const string FrameTopic = "coop.frame";
 
@@ -205,9 +208,9 @@ internal sealed class CoopRoomTopics : ICoopHost
     public const string AskOffTopic = "coop.ask_off";
 
     /// <summary>
-    /// The topic that lists the party members' offers that stand, once a frame.
+    /// The event of the party members' offers that stand, once they changed: [seat, mode, host, bid, at] each.
     /// </summary>
-    public const string PartyOffersTopic = "coop.party_offers";
+    public const string PartyOffersEvent = "coop.party_offers";
 
     /// <summary>
     /// The topic that takes up a party member's offer.
@@ -220,9 +223,27 @@ internal sealed class CoopRoomTopics : ICoopHost
     public const string DeclinePartyTopic = "coop.decline_party";
 
     /// <summary>
-    /// The topic of a frame on the map for the join prompt.
+    /// The topic the scripts stage what the join prompt reads of the map with once it changed, see
+    /// <see cref="FrameOf"/>.
     /// </summary>
     public const string JoinFrameTopic = "coop.join_frame";
+
+    /// <summary>
+    /// The topic the scripts stage the Join Battle hotkey's press with.
+    /// </summary>
+    public const string JoinPressTopic = "coop.join_press";
+
+    /// <summary>
+    /// The event of what the join prompt offers, once it changed: {"target" ([seat, bid]), "side"
+    /// ([troop, rates, name]), "freeze" ([troop, name])}, each nil for none.
+    /// </summary>
+    public const string JoinPromptEvent = "coop.join_prompt";
+
+    /// <summary>
+    /// The event that answers a press the DLL leaves to the scripts: {"side", "freeze"} as the
+    /// prompt offers them and "busy_reason", why the player may not join a battle now, nil for none.
+    /// </summary>
+    public const string JoinAnswerEvent = "coop.join_answer";
 
     /// <summary>
     /// The co-op messages the matchmaking takes itself.
@@ -266,9 +287,19 @@ internal sealed class CoopRoomTopics : ICoopHost
     private readonly JoinChoice _join;
 
     /// <summary>
-    /// The status posted or answered last, the one the scripts hold.
+    /// What the scripts told of the map for the join prompt last.
     /// </summary>
-    private RubyHash? _told;
+    private JoinFrame _joinFrame = JoinFrame.None;
+
+    /// <summary>
+    /// Whether the map ran since the last frame.
+    /// </summary>
+    private bool _onMap;
+
+    /// <summary>
+    /// Whether the Join Battle hotkey went down since the last frame.
+    /// </summary>
+    private bool _pressed;
 
     /// <summary>
     /// Initializes the matchmaking of a room.
@@ -301,15 +332,12 @@ internal sealed class CoopRoomTopics : ICoopHost
         CoopMatchmaking match = topics._match;
         context.Register(OfferTopic, (_, request) => topics.Run(request.AsHash(), fields => match.Offer(OfferOf(fields))));
         context.Register(HostTopic, (_, request) => topics.Run(request.AsHash(), fields => match.Host(OfferOf(fields), TextOf(fields["bid"]))));
-        context.Register(PollTopic, (_, request) => topics.Run(request.AsHash(), _ =>
-        {
-            List<CoopAction> actions = match.Poll(topics._asking.AskedSeats);
-            topics._join.Settle();
-            return actions;
-        }));
+        context.Register(PollTopic, (_, request) => topics.Run(request.AsHash(), _ => match.Poll(topics._asking.AskedSeats)));
         context.Register(FrameTopic, (_, request) =>
         {
-            topics.Tell(request.AsHash());
+            RubyHash facts = request.AsHash();
+            topics.Tell(facts);
+            topics._onMap = IsTrue(facts["on_map"]);
             return null;
         });
         context.Register(ReleaseTopic, (_, request) => topics.Run(request.AsHash(), fields =>
@@ -373,13 +401,7 @@ internal sealed class CoopRoomTopics : ICoopHost
             topics._join.Drop();
             return topics.StatusOf([]);
         });
-        context.EveryFrame(_ =>
-        {
-            if (match.Lapse())
-            {
-                topics.PostChanged();
-            }
-        });
+        context.EveryFrame(_ => topics.Step());
         topics.RegisterAsking(context);
         room.Take("coop", RouteGate.Party, (peer, message) => topics.Route(peer, message, message.Text("coop")));
         room.Take(WorldRoom.MapPrefix + "coop", RouteGate.Map, (peer, message) => topics.RouteMap(peer, message));
@@ -585,7 +607,81 @@ internal sealed class CoopRoomTopics : ICoopHost
     /// the one they gave up on, which the asking and joining sides know themselves.
     /// </summary>
     /// <param name="facts">The facts, see <see cref="FactsOf"/>.</param>
-    private void Tell(RubyHash facts) => _match.Take(FactsOf(facts) with { HotAsk = _asking.Battle, GaveUp = _join.GaveUp });
+    private void Tell(RubyHash facts)
+    {
+        _match.Take(FactsOf(facts));
+        TellAsked();
+    }
+
+    /// <summary>
+    /// Tells the matchmaking the running battle the player asks to join and the one they gave up on.
+    /// </summary>
+    private void TellAsked() => _match.Take(_match.Facts with { HotAsk = _asking.Battle, GaveUp = _join.GaveUp });
+
+    /// <summary>
+    /// Runs a frame: the invite's time in every scene, and once the map ran, its timers, decisions and
+    /// the join prompt; posts what changed.
+    /// </summary>
+    private void Step()
+    {
+        _match.Lapse();
+        if (!_room.InWorld)
+        {
+            _onMap = false;
+            PostPrompt(JoinPrompt.None);
+        }
+        else if (_onMap)
+        {
+            _match.Frame();
+            StepPrompt();
+        }
+
+        _pressed = false;
+        PostChanged();
+        _context.Events.PostChanged(PartyOffersEvent, new RubyArray(_asking.Offers().Select(entry => (RubyValue)new RubyArray
+        {
+            entry.Seat, entry.Offer.Mode, entry.Offer.Host, entry.Offer.BattleId, entry.Offer.At,
+        })));
+    }
+
+    /// <summary>
+    /// Runs the join prompt's frame on the map, and answers a press the battle's host was not asked
+    /// for and nobody was told of.
+    /// </summary>
+    private void StepPrompt()
+    {
+        JoinPrompt prompt = _join.Frame(_joinFrame with { Pressed = _pressed });
+        PostPrompt(prompt);
+        if (_pressed && _joinFrame.Reads && !prompt.Asked && prompt.NotTaken is null)
+        {
+            _context.Events.Post(JoinAnswerEvent, new RubyHash { { "side", SideOf(prompt.Side) }, { "freeze", FreezeOf(prompt.Freeze) }, { "busy_reason", prompt.Busy } });
+        }
+    }
+
+    /// <summary>
+    /// Posts what the join prompt offers once it changed.
+    /// </summary>
+    /// <param name="prompt">The prompt.</param>
+    private void PostPrompt(JoinPrompt prompt) => _context.Events.PostChanged(JoinPromptEvent, new RubyHash
+    {
+        { "target", prompt.Target is { } target ? new RubyArray { target.Host.Seat, target.BattleId } : RubyNil.Value },
+        { "side", SideOf(prompt.Side) },
+        { "freeze", FreezeOf(prompt.Freeze) },
+    });
+
+    /// <summary>
+    /// Writes a side battle the prompt offers for the scripts.
+    /// </summary>
+    /// <param name="side">The side battle, <see langword="null"/> for none.</param>
+    /// <returns>[troop, rates, name], nil for none.</returns>
+    private static RubyValue SideOf(JoinSide? side) => side is null ? RubyNil.Value : new RubyArray { side.Troop, MessageFields.Read("rates", side.Rates), side.Label };
+
+    /// <summary>
+    /// Writes a frozen fight the prompt offers for the scripts.
+    /// </summary>
+    /// <param name="freeze">The fight, <see langword="null"/> for none.</param>
+    /// <returns>[troop, name], nil for none.</returns>
+    private static RubyValue FreezeOf(JoinFreeze? freeze) => freeze is null ? RubyNil.Value : new RubyArray { freeze.Troop, freeze.Name };
 
     /// <summary>
     /// Takes a co-op message of asking a running battle or of joining one by choice, logged as the
@@ -665,14 +761,6 @@ internal sealed class CoopRoomTopics : ICoopHost
             PostChanged();
             return settled;
         });
-        context.Register(PartyOffersTopic, (_, request) =>
-        {
-            Tell(request.AsHash());
-            return new RubyArray(_asking.Offers().Select(entry => (RubyValue)new RubyArray
-            {
-                entry.Seat, entry.Offer.Mode, entry.Offer.Host, entry.Offer.BattleId, entry.Offer.At,
-            }));
-        });
         context.Register(AcceptPartyTopic, (_, request) => Run(request.AsHash(), fields =>
         {
             if (_room.At(fields["seat"].AsInt()) is { } peer)
@@ -693,17 +781,13 @@ internal sealed class CoopRoomTopics : ICoopHost
         }));
         context.Register(JoinFrameTopic, (_, request) =>
         {
-            RubyHash fields = request.AsHash();
-            Tell(fields["facts"].AsHash());
-            JoinPrompt prompt = _join.Frame(FrameOf(fields));
-            RubyHash answer = StatusOf([]);
-            answer.Add("target", prompt.Target is { } target ? new RubyArray { target.Host.Seat, target.BattleId } : RubyNil.Value);
-            answer.Add("side", prompt.Side is { } side ? new RubyArray { side.Troop, MessageFields.Read("rates", side.Rates), side.Label } : RubyNil.Value);
-            answer.Add("freeze", prompt.Freeze is { } freeze ? new RubyArray { freeze.Troop, freeze.Name } : RubyNil.Value);
-            answer.Add("busy_reason", prompt.Busy);
-            answer.Add("asked", prompt.Asked);
-            answer.Add("not_taken", prompt.NotTaken);
-            return answer;
+            _joinFrame = FrameOf(request.AsHash());
+            return null;
+        });
+        context.Register(JoinPressTopic, (_, _) =>
+        {
+            _pressed = true;
+            return null;
         });
     }
 
@@ -770,9 +854,9 @@ internal sealed class CoopRoomTopics : ICoopHost
     }
 
     /// <summary>
-    /// Reads what the scripts tell of a frame on the map for the join prompt.
+    /// Reads what the scripts tell of the map for the join prompt.
     /// </summary>
-    /// <param name="fields">{"reads", "pressed", "changing", "busy", "sides" ([host seat, troop, rates (numbers),
+    /// <param name="fields">{"reads", "busy", "sides" ([host seat, troop, rates (numbers),
     /// the boss's event tiles ([x, y] each), name] each, or nil), "frozen" ([troop, name, x, y] each, or nil)}.</param>
     /// <returns>The frame.</returns>
     private static JoinFrame FrameOf(RubyHash fields)
@@ -788,7 +872,7 @@ internal sealed class CoopRoomTopics : ICoopHost
             List<RubyValue> parts = [.. fight.AsArray()];
             return new JoinFreeze(parts[0].AsInt(), TextOf(parts[1]) ?? string.Empty, parts[2].AsLong(), parts[3].AsLong());
         })];
-        return new JoinFrame(IsTrue(fields["reads"]), IsTrue(fields["pressed"]), IsTrue(fields["changing"]), BusyOf(fields["busy"]), sides, frozen);
+        return new JoinFrame(IsTrue(fields["reads"]), false, BusyOf(fields["busy"]), sides, frozen);
     }
 
     /// <summary>
@@ -803,25 +887,20 @@ internal sealed class CoopRoomTopics : ICoopHost
     /// </summary>
     private void PostChanged()
     {
-        RubyHash status = Status();
-        if (_told is not null && _told.Equals(status))
-        {
-            return;
-        }
-
-        _told = status;
-        _context.Events.Post(StatusEvent, status);
+        TellAsked();
+        _context.Events.PostChanged(StatusEvent, Status());
     }
 
     /// <summary>
-    /// Writes the matchmaking's status with the actions to take, and keeps it as the one the scripts hold.
+    /// Writes the matchmaking's status with the actions to take, and posts it once it changed.
     /// </summary>
     /// <param name="actions">The actions to take.</param>
     /// <returns>The status, see <see cref="Status"/>, with "actions".</returns>
     private RubyHash StatusOf(List<CoopAction> actions)
     {
+        TellAsked();
         RubyHash status = Status();
-        _told = status;
+        _context.Events.PostChanged(StatusEvent, status);
         var answer = new RubyHash { { "actions", new RubyArray(actions.Select(action => (RubyValue)ActionOf(action))) } };
         foreach (KeyValuePair<RubyValue, RubyValue> pair in status)
         {
@@ -834,12 +913,13 @@ internal sealed class CoopRoomTopics : ICoopHost
     /// <summary>
     /// Writes the matchmaking's status, which the scripts read every frame.
     /// </summary>
-    /// <returns>{"holding", "frozen", "busy", "waiting" ({"seat", "bid", "map"} of the invite that
+    /// <returns>{"ready" (a battle for the scripts to take, see <see cref="PollTopic"/>), "holding", "frozen", "busy", "waiting" ({"seat", "bid", "map"} of the invite that
     /// waits, nil for none), "rival", "asking", "requested", "waits", "ask" (the player asks a running
     /// battle), "ask_party" (first the party members), "join_waits" (the player waits for the answer of
     /// a battle they asked to join)}.</returns>
     private RubyHash Status() => new()
     {
+        { "ready", _match.Ready },
         { "holding", _match.Holding },
         { "frozen", _match.Frozen },
         { "busy", _match.Busy },

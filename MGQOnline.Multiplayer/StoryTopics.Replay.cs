@@ -2,6 +2,7 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Told the scripts once a run waits to be taken instead of being asked every frame
 //      Paulinchen  2026-11-18: Gave up at once a run that stops or waits with nothing of the player's own that can change, logged the waits of an older save judged again, and answered the count of runs given up with the run due
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already, so a look whose runs all wait hands out none
 //                            - Noted a key item a run gave as held by the event that gave it and none a run used up, so a silent run of the history still gives a later gift
@@ -162,8 +163,7 @@ internal sealed partial class StoryTopics
     /// <summary>
     /// The topic that takes the one run due now of those the save's log holds waiting to be taken
     /// (see <see cref="RunLog.Next"/>): {"values" (the rows of the player's own things asked for: keys
-    /// and companions, see <see cref="StoryPlain"/>), "asking" (whether a replay waits for the player's
-    /// answer)}. Answers {"needs"=>[[kind, key], ...]}, nil while no run is due, or the run's "entry"
+    /// and companions, see <see cref="StoryPlain"/>)}. Answers {"needs"=>[[kind, key], ...]}, nil while no run is due, or the run's "entry"
     /// with {"do"=>"done"}, {"do"=>"pending", "why"}, {"do"=>"replay", "page" (from 1, nil for a
     /// common event), "sibling", "inputs" (the entry's, less the answers of the choices that are the
     /// receiver's, whom the replay asks them), "recorded" (the entry's every input, those an earlier
@@ -174,6 +174,16 @@ internal sealed partial class StoryTopics
     /// that cannot be decided yet waits in the log and the next is answered.
     /// </summary>
     public const string ReplayNextTopic = "story.replay_next";
+
+    /// <summary>
+    /// The topic that takes whether a replay waits for the player's answer, once it changed.
+    /// </summary>
+    public const string ReplayAskingTopic = "story.replay_asking";
+
+    /// <summary>
+    /// The event of whether a run waits that <see cref="ReplayNextTopic"/> would take, once it changed.
+    /// </summary>
+    public const string ReplayWaitsEvent = "story.replay_waits";
 
     /// <summary>
     /// The topic that takes a replay ending: {"entry", "later" (whether it asks the player while
@@ -299,6 +309,11 @@ internal sealed partial class StoryTopics
     private long? _historyAt;
 
     /// <summary>
+    /// Whether a replay waits for the player's answer, as the scripts told last.
+    /// </summary>
+    private bool _replayAsks;
+
+    /// <summary>
     /// Gets or sets how many runs given up the catch-up repaired, see
     /// <see cref="CatchupEngine.Repairs"/>.
     /// </summary>
@@ -332,6 +347,20 @@ internal sealed partial class StoryTopics
             return null;
         });
         context.Register(ReplayNextTopic, (_, request) => topics.ReplayNext(request.AsHash()));
+        context.Register(ReplayAskingTopic, (_, request) =>
+        {
+            topics._replayAsks = request is RubyBool { Flag: true };
+            return null;
+        });
+        context.EveryFrame(drained =>
+        {
+            if (!topics._replayAsks)
+            {
+                topics._log.Release(RunHold.Question);
+            }
+
+            drained.Events.PostChanged(ReplayWaitsEvent, topics.NextRun() is not null);
+        });
         context.Register(ReplayDoneTopic, (_, request) => topics.ReplayDone(request.AsHash()));
         context.Register(ReplayDueTopic, (_, request) => topics.ReplayDue(request.AsHash()));
         context.Register(ReplayResetTopic, (_, request) =>
@@ -861,23 +890,23 @@ internal sealed partial class StoryTopics
     }
 
     /// <summary>
+    /// Finds the run to take next, a run for key items only once the last such run has passed long enough ago.
+    /// </summary>
+    /// <returns>Its entry, <see langword="null"/> for none.</returns>
+    private ReplayEntry? NextRun() => _log.Next(entry => entry.Only.Count == 0 || _historyAt is not { } last || _context.Frame - last >= HistoryFrames);
+
+    /// <summary>
     /// Answers <see cref="ReplayNextTopic"/>: decides the runs due in their order until one is
     /// decided or asks for values; a run done or waiting leaves the queue, one replayed or gained
     /// stays there until its end (<see cref="ReplayDoneTopic"/>), and one that cannot be decided yet
     /// waits in it while the later runs are decided.
     /// </summary>
-    /// <param name="request">{"values", "asking"}.</param>
+    /// <param name="request">{"values"}.</param>
     /// <returns>The answer with "given_up" (how many runs were given up since the game started), nil while no run is due.</returns>
     private RubyValue ReplayNext(RubyHash request)
     {
         Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
-        if (request["asking"] is not RubyBool { Flag: true })
-        {
-            _log.Release(RunHold.Question);
-        }
-
-        long frame = _context.Frame;
-        while (_log.Next(entry => entry.Only.Count == 0 || _historyAt is not { } last || frame - last >= HistoryFrames) is { } entry)
+        while (NextRun() is { } entry)
         {
             RubyHash answer = Decide(entry, values);
             if (answer.ContainsKey("needs"))
@@ -894,7 +923,7 @@ internal sealed partial class StoryTopics
             if (outcome is "replay" or "gain")
             {
                 _log.Playing(entry);
-                _historyAt = entry.Only.Count > 0 ? frame : _historyAt;
+                _historyAt = entry.Only.Count > 0 ? _context.Frame : _historyAt;
             }
             else
             {

@@ -2,6 +2,7 @@
 #  coop_npcs_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the map before the frame's exchange and followed it after the map's update
 #      Paulinchen  2026-11-12: Checked that a follower skips each event's own movement without allocating
 #      Paulinchen  2026-11-05: Expected the events of the map handed over as values
 #      Paulinchen  2026-10-30: Checked the frame told to the DLL, the events handed to it and those it gives to follow, and left its rules to MGQOnline.Game.Tests
@@ -21,8 +22,8 @@
 
 # Covers coop_npcs.rbx where events meet party members: a member blocks an event that walks on its
 # own, but never a story's forced route or an event while the leader's story plays. In a Raid World
-# everyone on the map shares it. Each frame tells the DLL the map and its Map Owner, hands it the
-# events when it asks and follows the events it gives once they changed (MGQOnline.Game.Tests covers
+# everyone on the map shares it. A frame tells the DLL the map and its Map Owner once they changed,
+# hands it the events when it asks and follows the events it gives once they changed (MGQOnline.Game.Tests covers
 # its rules).
 
 require_relative "party_support"
@@ -32,7 +33,11 @@ module MGQ_Multiplayer; module Log; def self.write(m); ($npc_log ||= []) << m; p
 # Stands in for coop.rbx's routes and event names.
 module MGQ_MpCoop; def self.route(*); end; def self.event_name(_id); ""; end; end
 # Stands in for the world's sync's routes, which keep each field's handler in $routes.
-module MGQ_MpOverworldSync; def self.route(field, _gate = nil, &handler); ($routes ||= {})[field] = handler; end; end
+module MGQ_MpOverworldSync
+  def self.route(field, _gate = nil, &handler); ($routes ||= {})[field] = handler; end
+  # Keeps what the script runs before every frame in $before_frame.
+  def self.on_frame(&block); $before_frame = block; end
+end
 # Stands in for coop_events.rbx, the leader's story playing while $telling is.
 module MGQ_MpCoopEvents; def self.telling?; $telling; end; end
 # Stands in for the map.
@@ -51,6 +56,13 @@ end
 load_script "coop_scope"
 load_script "coop_npcs"
 MGQ_Multiplayer::Bridge.open(answer_party(FakeBridge.new))
+
+# Plays a frame as the game does: who shares the map told, the bridge's exchange, the map's update.
+def npc_frame
+  $before_frame.call(true)
+  MGQ_Multiplayer::Bridge.frame
+  $game_map.update
+end
 
 # A player's ghost on the map.
 Ghost = Struct.new(:x, :y)
@@ -124,11 +136,14 @@ standing = StandingEvent.new(2, 3)
 # Stands in for the map's interpreter, running an event while $running is.
 MapInterpreter = Struct.new(:event_id) { def running?; $running; end }
 $running = false
-$game_map = Struct.new(:map_id, :events, :interpreter).new(5, { 1 => standing }, MapInterpreter.new(12))
+$game_player = Object.new
+$game_map = Game_Map.new
+class Game_Map; attr_accessor :map_id, :events, :interpreter; end
+$game_map.map_id, $game_map.events, $game_map.interpreter = 5, { 1 => standing }, MapInterpreter.new(12)
 check("in a Raid World everyone on the map shares it, but not who is elsewhere or away", MGQ_MpCoopNpcs.peers_here, [connected, stranger])
 check("its Map Owner is whoever entered it first, party or not", MGQ_MpCoopNpcs.owner(MGQ_MpCoopNpcs.peers_here), stranger)
-MGQ_MpCoopNpcs.update
-check("each frame tells the DLL the map and the Map Owner's seat", $npc_calls, [["npcs.update", { "map" => 5, "owner" => 4, "arrivals" => {} }]])
+npc_frame
+check("a frame tells the DLL the map and the Map Owner's seat", $npc_calls, [["npcs.update", { "map" => 5, "owner" => 4, "arrivals" => {} }]])
 check("so the player's game follows them", MGQ_MpCoopNpcs.following?, true)
 check("and every player on the map blocks an event, not only party members", MGQ_MpCoopNpcs.member_at?(6, 6), true)
 
@@ -137,16 +152,16 @@ $npc_frame = { "snapshot" => false, "revision" => 1 }
 $npc_targets = { "revision" => 1, "whole" => true, "targets" => { 1 => [9, 9, 8, 0] } }
 $npc_calls.clear
 $npc_log.clear
-MGQ_MpCoopNpcs.update
-check("a new revision reads the events to follow", [$npc_calls.map(&:first), MGQ_MpCoopNpcs.targets], [["npcs.update", "npcs.targets"], { 1 => [9, 9, 8, 0] }])
+npc_frame
+check("a new revision reads the events to follow", [$npc_calls.map(&:first), MGQ_MpCoopNpcs.targets], [["npcs.targets"], { 1 => [9, 9, 8, 0] }])
 check("and a whole map places every event at once", [standing.x, standing.y, standing.direction, $npc_log.grep(/took all 1 event\(s\) of map 5 from Stranger, placing them/).size], [9, 9, 8, 1])
 $npc_targets = { "revision" => 2, "whole" => false, "targets" => { 1 => [7, 9, 8, 0] } }
 $npc_frame = { "snapshot" => false, "revision" => 2 }
-MGQ_MpCoopNpcs.update
+npc_frame
 check("a part walks the event a step toward its place", [standing.x, standing.y], [8, 9])
 $npc_calls.clear
-MGQ_MpCoopNpcs.update
-check("the same revision is not read again", $npc_calls.map(&:first), ["npcs.update"])
+npc_frame
+check("a frame that changes nothing asks the DLL nothing", $npc_calls, [])
 
 # The player came first, so their game moves the events.
 stranger.state["since"] = "9000"
@@ -155,19 +170,25 @@ $npc_targets = { "revision" => 3, "whole" => false, "targets" => {} }
 $npc_turned = [[1, 0, 1]]
 $npc_calls.clear
 $npc_log.clear
-MGQ_MpCoopNpcs.update
+npc_frame
 check("once the player came first, their game moves the events", MGQ_MpCoopNpcs.following?, false)
 check("and tells the DLL when each player sharing the map came onto it",
       $npc_calls.first, ["npcs.update", { "map" => 5, "owner" => -1, "arrivals" => { 2 => "3000", 4 => "9000" } }])
 check("handing it every event of the map when it asks", $npc_calls[1], ["npcs.snapshot", { "map" => 5, "events" => [[1, 7, 9, 8, 0]] }])
 check("and naming the pages that changed in what went to everyone", $npc_log.grep(/event 1 on map 5 turned to page 1 from 0, told the others/).size, 1)
 
+# The next map: what the DLL told of the last one's events counts no more before it judged this one's.
+$npc_calls.clear
+$game_map.map_id = 6
+$game_map.update
+check("a map the DLL has not judged yet hands over no events", $npc_calls, [])
+$game_map.map_id = 5
+
 # Nobody shares the map any more.
 $npc_frame = { "snapshot" => false, "revision" => 3 }
 $peers = []
 $npc_calls.clear
-MGQ_MpCoopNpcs.update
-MGQ_MpCoopNpcs.update
+2.times { npc_frame }
 check("the DLL hears once that nobody shares the map", $npc_calls, [["npcs.update", { "map" => 5, "owner" => nil, "arrivals" => {} }]])
 $raid = false
 

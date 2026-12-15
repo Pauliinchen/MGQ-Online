@@ -2,6 +2,7 @@
 #  ui_edge_arrows_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the map's view and took the DLL's picks through the frame's exchange
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
 #                            - Checked the arrows shown and what they say, leaving how they look to the in-game suite
@@ -43,12 +44,12 @@ class Ghost < Game_Character; end
 
 load_script "ui_edge_arrows"
 
-# Stands in for the DLL's pick: each request kept in $arrow_requests, the seats in $picked answered.
+# Stands in for the DLL's pick: each request kept in $arrow_requests, the seats in $picked told
+# while nothing hides the arrows.
 $arrow_requests = []
 $picked = []
-$forgotten = 0
-$world_bridge.answer(MGQ_MpEdgeArrows::ARROWS_TOPIC) { |request| $arrow_requests << request; request["reason"] ? [] : $picked }
-$world_bridge.answer(MGQ_MpEdgeArrows::FORGET_TOPIC) { |_request| $forgotten += 1; nil }
+$world_bridge.answer(MGQ_MpEdgeArrows::ARROWS_TOPIC) { |request| $arrow_requests << request; nil }
+$world_bridge.every_frame(MGQ_MpEdgeArrows::ARROWS_TOPIC) { $arrow_requests.last.nil? || $arrow_requests.last["reason"] ? [] : $picked }
 
 # The script under test.
 Arrows = MGQ_MpEdgeArrows
@@ -90,12 +91,16 @@ stranger = arrive(3, "bb-stranger", "Stranger", 3, 40)
 ghostless = arrive(4, "cc-ghostless", "Ghostless", 5, 4, true)
 ghostless.ghost = nil
 member.state["hidden"] = 1
-Arrows.pick(nil)
-check("the DLL hears the screen and each ghost on the map with its place, tiles and color, a transparent one too, a player without a ghost left out",
-      $arrow_requests.last, { "reason" => nil, "screen" => [640, 480], "ghosts" => { 2 => [1296, 160, 37, "member"], 3 => [112, 1312, 36, "plain"] } })
+2.times do
+  Arrows.tell_view(nil)
+  MGQ_Multiplayer::Bridge.frame
+end
+check("the DLL hears the screen and each ghost on the map with its place, tiles and color, a transparent one too, a player without a ghost left out, once while nobody moves",
+      $arrow_requests, [{ "reason" => nil, "screen" => [640, 480], "ghosts" => { 2 => [1296, 160, 37, "member"], 3 => [112, 1312, 36, "plain"] } }])
 member.state.delete("hidden")
 $picked = [3, 2, 4, 9]
-check("and answers the players nearest first, a seat without a ghost or a player left out", Arrows.pick(nil).map { |peer| peer.state["id"] }, ["bb-stranger", "aa-member"])
+MGQ_Multiplayer::Bridge.frame
+check("and tells the players nearest first, a seat without a ghost or a player left out", Arrows.picked.map { |peer| peer.state["id"] }, ["bb-stranger", "aa-member"])
 MGQ_MpOverworldSync::Peers.clear
 
 # What hides every arrow: any mod's screen that holds the game, as Mod_Framework::UI.busy? tells.
@@ -114,49 +119,56 @@ $game_message.busy = false
 
 # The arrows, through the map's hooks.
 spriteset = Spriteset_Map.new
+# Plays a frame of the map and the next one, which shows what the DLL told of the first.
+define_method(:map_frame) do
+  spriteset.update
+  MGQ_Multiplayer::Bridge.frame
+  spriteset.update
+end
 # Lists the players whose arrows show, by id.
 shown = lambda { MGQ_MpShown.keys_of(:edge_arrow).map { |key| key[1] } }
 $picked = []
-spriteset.update
+map_frame
 check("the map's update shows no arrow while the DLL picks nobody", shown.call, [])
 member = arrive(2, "aa-member", "Member", 40, 4, true)
 $picked = [2]
-spriteset.update
+map_frame
 member_peer = MGQ_MpOverworldSync::Peers.at(2)
 check("a member the DLL picks gets an arrow, in the members' color, with their name and tiles",
       [shown.call, Arrows.label_of(member_peer), MGQ_MpPlayerColor.role(member_peer)], [["aa-member"], "Member 37", :mgq_online_member])
 walk(member, 40, 40)
-spriteset.update
+map_frame
 check("a ghost that moves keeps its arrow, the tiles counted anew", [shown.call, Arrows.label_of(member_peer)], [["aa-member"], "Member 73"])
 
 stranger = arrive(3, "bb-stranger", "Long Name Player Seven", 3, 40)
 $picked = [3, 2]
-spriteset.update
+map_frame
 stranger_peer = MGQ_MpOverworldSync::Peers.at(3)
 check("a second player gets a second arrow, in plain text as a player outside the party, a long name cut before the tiles",
       [shown.call.sort, MGQ_MpPlayerColor.role(stranger_peer), Arrows.label_of(stranger_peer)], [["aa-member", "bb-stranger"], :text, "Long Name... 36"])
 
 while_typing do
-  spriteset.update
+  map_frame
   check("the chat box hides every arrow, which keep their players, and the DLL hears why with no ghosts",
         [shown.call.size, Arrows.hidden_reason, $arrow_requests.last.values_at("reason", "ghosts")], [2, covered, [covered, {}]])
 end
-spriteset.update
+map_frame
 check("closing it shows them again", [shown.call.size, Arrows.hidden_reason], [2, nil])
 
 $picked = [3]
-spriteset.update
+map_frame
 check("a player the DLL no longer picks loses their arrow", shown.call, ["bb-stranger"])
 $picked = [3, 2]
-spriteset.update
+map_frame
 check("picked again, they get one again", shown.call.sort, ["aa-member", "bb-stranger"])
 
 # A failing frame is logged once, takes every arrow away and the map goes on.
 MGQ_MpOverworldSync::Peers.at(2).ghost = Object.new
-2.times { spriteset.update }
+map_frame
 check("a frame that fails is logged once and takes the arrows away", [$logs.count { |line| line.start_with?("edge arrows: the arrows failed: NoMethodError") }, shown.call], [1, []])
 MGQ_MpOverworldSync::Peers.at(2).ghost = Ghost.new
 MGQ_MpOverworldSync::Peers.at(2).ghost.moveto(40, 4)
-spriteset.update
+map_frame
 spriteset.dispose
-check("the map's dispose takes the arrows away and has the DLL forget which it logged", [shown.call, $forgotten], [[], 1])
+MGQ_Multiplayer::Bridge.frame
+check("the map's dispose takes the arrows away and has the DLL forget which it logged", [shown.call, $arrow_requests.last], [[], nil])

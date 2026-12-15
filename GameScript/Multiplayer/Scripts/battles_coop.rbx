@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
+#                            - Built the player's facts once a frame and asked the matchmaking on the map only once a battle is ready
 #      Paulinchen  2026-11-11: Put what another player's character steals or gets into its owner's bag
 #                            - Took how long a late guest waits for the roster from the DLL
 #      Paulinchen  2026-11-08: Named the characters in the battle's status window through the Mod Framework's row patch instead of drawing them
@@ -457,7 +459,7 @@ module MGQ_MpBattlesCoop
   # The topic that hosts a battle the player set up after all.
   HOST_TOPIC = "coop.host"
 
-  # The topic of a frame on the map.
+  # The topic that takes the battle the matchmaking has ready for the player, see on_map.
   POLL_TOPIC = "coop.poll"
 
   # The topic that lets the players a held encounter made stand still walk on.
@@ -466,8 +468,12 @@ module MGQ_MpBattlesCoop
   # The topic of the steps the game drew to the next random encounter.
   STEPS_TOPIC = "coop.steps"
 
-  # The topic of the player's facts before a frame, which the co-op messages of the frame read.
+  # The topic of the player's facts once they changed, which the frame and its co-op messages read.
   FRAME_TOPIC = "coop.frame"
+
+  # The names of the player's facts, see fact_values.
+  FACT_FIELDS = %w(map x y role bid seats coop running kind pvp memory battle_scene interpreter trading coming transfer moving active late own_troop
+                   story in_battle typing)
 
   # The topic of a host's word that their battle is off.
   TAKE_OFF_TOPIC = "coop.take_off"
@@ -514,7 +520,7 @@ module MGQ_MpBattlesCoop
   # The event that takes a message of the notification box away.
   DROP_NOTICE_EVENT = "coop.drop_notice"
 
-  # The event of the matchmaking's status, once a co-op message changed it.
+  # The event of the matchmaking's status, once it changed.
   STATUS_EVENT = "coop.status"
 
   # The event of a co-op message the matchmaking leaves to the scripts.
@@ -562,18 +568,26 @@ module MGQ_MpBattlesCoop
   # the player is in a battle, also under a screen its party command called, and whether they type
   # in the chat box.
   #
-  # @return [Hash] The facts, see CoopRoomTopics.FactsOf.
-  def self.facts
+  # @return [Array] The values of FACT_FIELDS.
+  def self.fact_values
     sync = MGQ_MpBattlesSync
     kind = MGQ_MpBattles.kind
     hotjoin = MGQ_MpBattlesHotjoin
-    { "map" => $game_map.map_id, "x" => $game_player.x, "y" => $game_player.y, "role" => sync.role && sync.role.to_s, "bid" => sync.battle_id && sync.battle_id.to_s,
-      "seats" => Array(sync.seats), "coop" => sync.coop? ? true : false, "running" => MGQ_MpBattles.running? ? true : false, "kind" => kind && kind.to_s,
-      "pvp" => defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running? ? true : false, "memory" => $game_temp && $game_temp.in_memory_battle ? true : false,
-      "battle_scene" => SceneManager.scene.is_a?(Scene_Battle), "interpreter" => $game_map.interpreter.running? ? true : false, "trading" => trading?,
-      "coming" => defined?(MGQ_MpCoopGather) && MGQ_MpCoopGather.coming? ? true : false, "transfer" => $game_player.transfer? ? true : false,
-      "moving" => $game_player.moving? ? true : false, "active" => active?, "late" => hotjoin.late? ? true : false, "own_troop" => hotjoin.own_troop? ? true : false,
-      "story" => story_invite?, "in_battle" => in_battle_scene?, "typing" => defined?(MGQ_MpChat) && MGQ_MpChat.typing? ? true : false }
+    [$game_map.map_id, $game_player.x, $game_player.y, sync.role && sync.role.to_s, sync.battle_id && sync.battle_id.to_s, Array(sync.seats),
+     sync.coop? ? true : false, MGQ_MpBattles.running? ? true : false, kind && kind.to_s,
+     defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running? ? true : false, $game_temp && $game_temp.in_memory_battle ? true : false,
+     SceneManager.scene.is_a?(Scene_Battle), $game_map.interpreter.running? ? true : false, trading?,
+     defined?(MGQ_MpCoopGather) && MGQ_MpCoopGather.coming? ? true : false, $game_player.transfer? ? true : false, $game_player.moving? ? true : false, active?,
+     hotjoin.late? ? true : false, hotjoin.own_troop? ? true : false, story_invite?, in_battle_scene?,
+     defined?(MGQ_MpChat) && MGQ_MpChat.typing? ? true : false]
+  end
+
+  # Names the player's facts for the DLL.
+  #
+  # @param values [Array] The facts, see fact_values.
+  # @return [Hash] The facts, see CoopRoomTopics.FactsOf.
+  def self.facts(values = fact_values)
+    Hash[FACT_FIELDS.zip(values)]
   end
 
   # Reports whether the invite that waits for the player belongs to the battle of the story that
@@ -588,19 +602,16 @@ module MGQ_MpBattlesCoop
     peer && MGQ_MpCoopGather.calling_battle?(peer, waiting["map"].to_i) ? true : false
   end
 
-  # Hands the DLL the player's facts once they changed, so the co-op messages it takes in the frame
-  # read them. Called before every frame's Graphics.update, so the frame's batch carries them before
-  # the drain.
-  def self.before_frame
-    return unless $game_map && $game_player && MGQ_MpOverworldSync.in_world? && MGQ_Multiplayer::Bridge.has?(FRAME_TOPIC)
+  # Tells the DLL the player's facts once they changed, and whether the map ran since the last
+  # frame, on which its frame on the map runs: the waits, what is ready for the player and the join
+  # prompt. Called before every frame in a world.
+  def self.tell_frame
+    return unless $game_map && $game_player
 
-    told = facts
-    return if told == @staged
-
-    @staged = told
-    MGQ_Multiplayer::Bridge.stage(FRAME_TOPIC, told)
-  rescue => e
-    log_once(:before_frame, "handing the DLL the player's co-op facts failed: #{e.class}: #{e.message}")
+    on_map = @on_map ? true : false
+    @on_map = false
+    values = fact_values
+    MGQ_Multiplayer::Bridge.tell(FRAME_TOPIC, [on_map, values]) { facts(values).merge("on_map" => on_map) }
   end
 
   # Tells what the game knows of a battle it set up for the matchmaking: the troop, escape and
@@ -658,13 +669,15 @@ module MGQ_MpBattlesCoop
   # Keeps the matchmaking's status, which the player's hold and state, the invite that waits and the
   # waits for the leader and a rival read.
   #
-  # @param answer [Hash, nil] The answer or the coop.status event: "holding", "frozen", "busy",
+  # @param answer [Hash, nil] The answer or the coop.status event: "ready" (a battle for on_map to
+  #   take), "holding", "frozen", "busy",
   #   "waiting" (the invite that waits: "seat", "bid" and "map"), "rival", "asking", "requested",
   #   "waits", "ask" (the player asks a running battle), "ask_party" (first the party members) and
   #   "join_waits" (the player waits for the answer of a battle they asked to join).
   def self.take_status(answer)
     return unless answer.is_a?(Hash)
 
+    @ready = answer["ready"] ? true : false
     @holding = answer["holding"] ? true : false
     @frozen = answer["frozen"] ? true : false
     @busy = answer["busy"] ? true : false
@@ -713,7 +726,7 @@ module MGQ_MpBattlesCoop
 
   # Forgets the matchmaking's status, as a reset or a closed bridge leaves none.
   def self.forget_status
-    @holding = @frozen = @busy = @rival_kept = @asking_leader = @requested = @asking_hot = @asking_party = @join_waits = false
+    @ready = @holding = @frozen = @busy = @rival_kept = @asking_leader = @requested = @asking_hot = @asking_party = @join_waits = false
     @waiting = @waits = nil
   end
 
@@ -804,12 +817,12 @@ module MGQ_MpBattlesCoop
   end
 
   # The fields the co-op battle adds to the state the player's game tells the others: in a Raid
-  # World "busy", 1 while the player trades or is about to teleport, whose scene says "map" all the
+  # World "busy", true while the player trades or is about to teleport, whose scene says "map" all the
   # same, as the matchmaking last told.
   #
-  # @return [Hash] The fields, none in a Classic world.
+  # @return [Array<Boolean>, nil] The fields, nil in a Classic world.
   def self.state_fields
-    raid? ? { "busy" => @busy ? true : false } : {}
+    raid? ? [@busy ? true : false] : nil
   end
 
   # Reports whether the player takes part in a trade, through trade.rbx.
@@ -1163,12 +1176,16 @@ module MGQ_MpBattlesCoop
     @waits
   end
 
-  # Tells the matchmaking of the frame on the map (topic coop.poll), which starts a held encounter or
-  # lets the player walk on, leads a member's battle once the player is free on the map or refuses
-  # it, and joins an invite once the player is free on the map or turns it down. Called by the map
-  # every frame, so the battle starts as an encounter would.
-  def self.on_map
-    act(MGQ_Multiplayer::Bridge.call(POLL_TOPIC, "facts" => facts), nil, nil, nil, nil)
+  # Notes that the map ran (see tell_frame) and takes the battle the matchmaking has ready (topic
+  # coop.poll): a held encounter to start, a member's battle to lead or an invite to join. Called by
+  # the map every frame, so the battle starts as an encounter would.
+  #
+  # @param changing [Boolean] Whether the map's scene changes, which starts no battle.
+  def self.on_map(changing)
+    return if changing
+
+    @on_map = true
+    act(MGQ_Multiplayer::Bridge.call(POLL_TOPIC, "facts" => facts), nil, nil, nil, nil) if @ready
   rescue => e
     log("the map's co-op frame failed: #{e.class}: #{e.message}")
   end
@@ -2696,7 +2713,8 @@ end
 # hand over by the events coop.status and coop.message.
 
 begin
-  MGQ_MpOverworldSync.state_fields { MGQ_MpBattlesCoop.state_fields }
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpBattlesCoop.tell_frame if in_world }
+  MGQ_MpOverworldSync.state_fields("busy") { MGQ_MpBattlesCoop.state_fields }
   MGQ_MpBattles.mode(:coop, MGQ_MpBattlesCoop::Mode)
   MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesCoop::NOTICE_EVENT) { |notice| MGQ_MpBattlesCoop.notice(notice) }
   MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesCoop::DROP_NOTICE_EVENT) { |notice| MGQ_MpBattlesCoop.drop_notice(notice) }
@@ -2713,10 +2731,7 @@ begin
   MGQ_MpHooks.before(SceneManager.singleton_class, :run, "battles_coop") { MGQ_MpBattlesCoop.install }
 
   # After the map's update, joins a co-op battle the player was invited to.
-  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop", :world => true) { MGQ_MpBattlesCoop.on_map unless scene_changing? }
-
-  # Before every frame, the DLL learns the player's facts the frame's co-op messages read.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_coop", :world => true) { MGQ_MpBattlesCoop.before_frame }
+  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop", :world => true) { MGQ_MpBattlesCoop.on_map(scene_changing?) }
 rescue => e
   MGQ_MpBattlesCoop.log("hooks FAILED: #{e.class}: #{e.message}")
 end

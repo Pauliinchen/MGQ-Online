@@ -2,6 +2,7 @@
 //  BugReportRequest.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Told whether a report is ready to open on the map
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-01: Took the wheel's screenshot once the action wheel is gone
 //      Paulinchen  2026-10-31: Created
@@ -309,6 +310,11 @@ internal sealed partial class BugReportRequest
     /// Gets a value indicating whether a report waits to open.
     /// </summary>
     public bool Waiting => pending is not null;
+
+    /// <summary>
+    /// Gets a value indicating whether a report waits whose form opens once the player is free on the map.
+    /// </summary>
+    public bool Ready => pending is { Ready: true };
 
     /// <summary>
     /// Tells why the wheel's choice is refused.

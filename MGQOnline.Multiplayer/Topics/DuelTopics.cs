@@ -2,6 +2,7 @@
 //  DuelTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Took the player's team and gave a team duel's sides as the battle line's values
 //      Paulinchen  2026-10-30: Created
@@ -128,11 +129,6 @@ internal sealed class DuelTopics : IDuelHost
     /// The handshake.
     /// </summary>
     private readonly DuelHandshake _duel;
-
-    /// <summary>
-    /// The view posted last, the one the scripts hold once they took every event.
-    /// </summary>
-    private RubyHash? _posted;
 
     /// <summary>
     /// Initializes the duels of a room.
@@ -315,7 +311,7 @@ internal sealed class DuelTopics : IDuelHost
     {
         action();
         RubyHash view = HashOf(_duel.View());
-        PostChanged(view);
+        _context.Events.PostChanged(ViewTopic, view);
         return view;
     }
 
@@ -326,21 +322,6 @@ internal sealed class DuelTopics : IDuelHost
     private void Step(long frame)
     {
         _duel.Tick(frame);
-        PostChanged(HashOf(_duel.View()));
-    }
-
-    /// <summary>
-    /// Posts the view when it differs from the one posted last.
-    /// </summary>
-    /// <param name="view">The view now.</param>
-    private void PostChanged(RubyHash view)
-    {
-        if (_posted is not null && _posted.Equals(view))
-        {
-            return;
-        }
-
-        _posted = view;
-        _context.Events.Post(ViewTopic, view);
+        _context.Events.PostChanged(ViewTopic, HashOf(_duel.View()));
     }
 }

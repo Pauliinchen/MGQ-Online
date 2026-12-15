@@ -2,6 +2,7 @@
 //  TradeTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Took the player's offer and handed every offer as values, writing and reading the offers and the items' tokens
 //      Paulinchen  2026-10-30: Created
@@ -126,11 +127,6 @@ internal sealed class TradeTopics : ITradeScripts
     /// The open world.
     /// </summary>
     private readonly WorldRoom _room;
-
-    /// <summary>
-    /// The view posted last.
-    /// </summary>
-    private RubyValue? _posted;
 
     /// <summary>
     /// Initializes the topics of a context.
@@ -300,17 +296,7 @@ internal sealed class TradeTopics : ITradeScripts
     /// <summary>
     /// Posts the view when it changed since it was posted.
     /// </summary>
-    private void FlushView()
-    {
-        RubyValue view = ViewOf();
-        if (_posted is not null && _posted.Equals(view))
-        {
-            return;
-        }
-
-        _posted = view;
-        _context.Events.Post(ViewTopic, view);
-    }
+    private void FlushView() => _context.Events.PostChanged(ViewTopic, ViewOf());
 
     /// <summary>
     /// Describes the trade as the scripts read it many times a frame.

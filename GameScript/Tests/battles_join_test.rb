@@ -2,6 +2,7 @@
 #  battles_join_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Followed the press, the prompt, the offers and the battle's room through the frame's exchange
 #      Paulinchen  2026-12-14: Bound the Quests hotkey through the Mod Framework, which reads a key again only once one is bound
 #      Paulinchen  2026-11-11: Dropped the check of the late guest's wait limit, which only restated the request
 #                            - Expected what keeps the player from a duel or a trade too before the player's own request
@@ -219,16 +220,18 @@ def map_frame
   map = Scene_Map.new
   $scene_now = map
   map.update_scene
-  # The DLL's messages for the box reach the scripts as events of the next frame.
+  # What the scripts told the DLL and the events it answers with cross in the next frame's exchange.
+  MGQ_MpOverworldSync.before_frame
   MGQ_Multiplayer::Bridge.frame
   map
 end
 
-# Runs a frame of the map with the Join Battle hotkey pressed.
-#
-# @return [Scene_Map] The map.
+# Runs a frame of the map with the Join Battle hotkey pressed and the next one, which does what the
+# DLL answered.
 def press
   $down = [0x4A]
+  map_frame
+  $down = []
   map_frame
 ensure
   $down = []
@@ -239,7 +242,7 @@ end
 # @param part [Symbol] :target (the battle's host and id), :side or :freeze.
 # @return [Array, nil] What it offers.
 def offered(part = :target)
-  MGQ_MpBattlesJoin.on_map(false)
+  map_frame
   found = MGQ_MpBattlesJoin.instance_variable_get(:"@#{part}")
   part == :target && found ? [MGQ_MpOverworldSync::Peers.at(found[0]), found[1]] : found
 end
@@ -249,6 +252,16 @@ end
 # @return [Hash] The request.
 def join_frame
   $coop.asked("coop.join_frame").last
+end
+
+# Runs the exchange of a frame off the map and reads the last facts of the player's battle the
+# scripts told the DLL.
+#
+# @return [Hash] The facts.
+def room_facts
+  MGQ_MpOverworldSync.before_frame
+  MGQ_Multiplayer::Bridge.frame
+  $coop.asked("coop.room").last
 end
 
 # Has a co-op topic's step answer a value once, then nil, as a DLL with nothing more to say.
@@ -272,42 +285,44 @@ $scene_now = Scene_Map.new
 reset
 
 # The state a host tells, as the DLL tells it from the facts of the player's battle.
+check("a battle the DLL told nothing of yet takes nobody in", join.state_fields, [0, "closed"])
 $scene_now = scene
 $game_troop.setup(31)
 hotjoin.fight_alone("own1")
 $coop.set("coop.room", "rbn" => 1, "rbs" => "open")
 check("one who fights alone tells the players and whether the battle takes players in as the DLL tells them, from the battle's facts",
-      [join.state_fields, $coop.asked("coop.room").last.values_at("bid", "host", "role", "players", "live", "ending", "pvp", "boss")],
-      [{ "rbn" => 1, "rbs" => "open" }, ["own1", 0, nil, 1, false, false, false, false]])
+      [room_facts.values_at("bid", "host", "role", "players", "live", "ending", "pvp", "boss"), join.state_fields],
+      [["own1", 0, nil, 1, false, false, false, false], [1, "open"]])
+told = $coop.asked("coop.room").size
+room_facts
+check("told once while nothing of the battle changes", $coop.asked("coop.room").size, told)
 sync.join_world(:guest, "g1", [4], "P4")
-join.state_fields
-check("a guest tells the DLL the battle and its host", $coop.asked("coop.room").last.values_at("bid", "host", "role", "players"), ["g1", 4, "guest", 1])
+check("a guest tells the DLL the battle and its host", room_facts.values_at("bid", "host", "role", "players"), ["g1", 4, "guest", 1])
 reset
 $scene_now = scene
 sync.join_world(:host, "g2", [7], "the players")
 sync.battle_started
 hotjoin.fight_alone("g2")
-join.state_fields
-check("a host still gathering its players tells the DLL whom it waits for", $coop.asked("coop.room").last.values_at("role", "seats", "players"), ["host", [7], 2])
+check("a host still gathering its players tells the DLL whom it waits for", room_facts.values_at("role", "seats", "players"), ["host", [7], 2])
 reset
 $scene_now = scene
 hotjoin.fight_alone("own2")
 $ending = true
 MGQ_MpBattles.instance_variable_set(:@kind, :pvp)
-join.state_fields
-check("a battle that ends tells so, as does a PvP battle", $coop.asked("coop.room").last.values_at("ending", "pvp"), [true, true])
-$coop.set("coop.room") { |_request| nil }
-check("a battle the DLL tells nothing of takes nobody in", join.state_fields, { "rbn" => 0, "rbs" => "closed" })
+check("a battle that ends tells so, as does a PvP battle", room_facts.values_at("ending", "pvp"), [true, true])
 reset
 
 # When the prompt shows.
 host = player(5, { "scene" => "battle", "rb" => "b1", "rbh" => "5", "rbn" => "1", "rbs" => "open", "x" => "2", "y" => "1" })
 MGQ_MpOverworldSync::Peers.all.replace([host])
-$coop.set("coop.join_frame", "target" => [5, "b1"])
+$coop.set("coop.join_prompt", "target" => [5, "b1"])
 map_frame
 check("a player near a battle the DLL finds sees the prompt", [offered, join.prompt_text], [[host, "b1"], "Press J to join battle"])
-check("each frame on the map tells the DLL the player's facts, that the hotkey is read and not pressed, and nothing keeps the player busy",
-      join_frame.values_at("reads", "pressed", "changing", "busy", "sides", "frozen") + [join_frame["facts"]["map"]], [true, false, false, [nil, nil], nil, [], 5])
+check("a frame on the map tells the DLL the player's facts and that it ran, that the hotkey is read, and nothing keeps the player busy",
+      [$coop.asked("coop.frame").last.values_at("map", "on_map"), join_frame.values_at("reads", "busy", "sides", "frozen")], [[5, true], [true, [nil, nil], nil, []]])
+frames = [$coop.asked("coop.frame").size, $coop.asked("coop.join_frame").size]
+3.times { map_frame }
+check("once, while nothing changes on the following frames", [$coop.asked("coop.frame").size, $coop.asked("coop.join_frame").size], frames)
 busy = []
 $game_map.interpreter.busy = true
 offered
@@ -334,25 +349,24 @@ check("the prompt shows again once the hotkey is free", join.prompt_text, "Press
 
 # The hotkey asks the host through the DLL.
 press
-check("a press of the hotkey goes to the DLL with the frame", join_frame["pressed"], true)
+check("a press of the hotkey goes to the DLL once", $coop.asked("coop.join_press").size, 1)
 $coop.status("join_waits" => true)
 check("the player stands still while the DLL says they wait for the host's answer", [join.asking?, MGQ_MpHooks.player_held?], [true, true])
 $coop.status
 check("and walks on once it says no more", MGQ_MpHooks.player_held?, false)
 join.click
 map_frame
-check("a click on the prompt presses the hotkey at the next frame", join_frame["pressed"], true)
+check("a click on the prompt presses the hotkey at the next frame", $coop.asked("coop.join_press").size, 2)
 $log.clear
-$coop.set("coop.join_frame", "busy_reason" => "the battle is ending")
+$coop.set("coop.join_answer", "busy_reason" => "the battle is ending")
 press
-$coop.set("coop.join_frame", nil)
+$coop.set("coop.join_answer", {})
 press
 check("a press the DLL takes nothing for logs why", $log.grep(/ignored: /).map { |line| line[/ignored: .*/] },
       ["ignored: the battle is ending", "ignored: nobody near the player fights a battle that takes players in"])
 $log.clear
-$coop.set("coop.join_frame", "target" => [5, "b1"], "asked" => true)
+$coop.set("coop.join_answer", nil)
 press
-$coop.set("coop.join_frame", nil)
 while_typing { press }
 check("a press the DLL asked the host for, or one while the player types, logs nothing", $log.grep(/ignored: /), [])
 reset
@@ -435,9 +449,8 @@ host = player(5, { "scene" => "battle", "rb" => "b1", "rbh" => "5", "rbn" => "1"
 MGQ_MpOverworldSync::Peers.all.replace([host])
 $setup.clear
 invite = { "coop" => "invite", "bid" => "b1", "troop" => "29", "escape" => false, "lose" => true, "seats" => [0], "map" => "5", "hot" => true, "boss" => true }
-$coop.set("coop.poll", "actions" => [coop_step("accept", "seat" => 5, "fields" => invite)])
+$coop.ready(coop_step("accept", "seat" => 5, "fields" => invite))
 map_frame
-$coop.set("coop.poll", nil)
 check("the invite of the host the player asked starts the battle as a late guest",
       [$called, $setup.last, sync.role, sync.battle_id, hotjoin.late?, hotjoin.own_troop?], [Scene_Battle, [29, false, true], :guest, "b1", true, false])
 check("which stays a boss battle should the player take it over", hotjoin.boss_battle?, true)
@@ -452,16 +465,15 @@ $scene_now = Scene_Map.new
 fellow = player(8, { "scene" => "battle", "rb" => "hb9", "rbh" => "5" })
 outsider = player(5, { "scene" => "battle", "rb" => "hb9", "rbh" => "5", "rbn" => "2", "rbs" => "open", "x" => "1" })
 MGQ_MpOverworldSync::Peers.all.replace([fellow, outsider])
-MGQ_Multiplayer::Bridge.frame
 $coop.set("coop.party_offers", [[8, "join", 5, "hb9", 1000]])
+MGQ_Multiplayer::Bridge.frame
 check("a member's offer to join a battle along reads so", hotjoin.party_offer_text(fellow, hotjoin.party_offers[fellow.seat]), "Join battle with P8?")
-hotjoin.party_offers
-check("the offers the DLL keeps are read once a frame", $coop.asked("coop.party_offers").size, 1)
 hotjoin.accept_party(fellow)
 check("taken up, the DLL hears whom the player comes along with and what keeps the player busy",
       $coop.asked("coop.accept_party").last.values_at("seat", "busy"), [8, [nil, nil]])
 $coop.set("coop.party_offers", [[8, "start", 5, "hb9", 1000]])
-check("and the offers are read anew, such as a member's offer to start a battle instead",
+MGQ_Multiplayer::Bridge.frame
+check("and the offers follow what it tells, such as a member's offer to start a battle instead",
       hotjoin.party_offer_text(fellow, hotjoin.party_offers[fellow.seat]), "Start battle with P8?")
 hotjoin.decline_party(fellow)
 check("declined, the DLL hears whose offer", $coop.asked("coop.decline_party").last["seat"], 8)
@@ -486,9 +498,10 @@ end
 $scene_now = Scene_Map.new
 boss_host = player(5, { "scene" => "battle", "rb" => "b3", "rbh" => "5", "rbn" => "4", "rbs" => "full", "rpb" => [71, [100, 100, 0]], "x" => "2", "y" => "1" })
 MGQ_MpOverworldSync::Peers.all.replace([boss_host, player(6, { "rpb" => [71, [100, 100, 0]], "map" => "6" })])
-$coop.set("coop.join_frame", "side" => [71, [100, 100, 0], "Queen Harpy"])
+$coop.set("coop.join_prompt", "side" => [71, [100, 100, 0], "Queen Harpy"])
+$coop.set("coop.join_answer", "side" => [71, [100, 100, 0], "Queen Harpy"])
 map_frame
-check("each frame tells the DLL the side battles the raid boss battles on the player's map offer, by their hosts' states",
+check("a frame tells the DLL the side battles the raid boss battles on the player's map offer, by their hosts' states",
       join_frame["sides"], [[5, 71, [100, 100, 0], [], "Queen Harpy"]])
 check("the side battle the DLL picks is offered in the prompt", [offered, join.prompt_text], [nil, "Press J to fight Queen Harpy alongside"])
 # The raid bar, whose boss of troop 71 stands on (3, 1).
@@ -517,7 +530,7 @@ $coop.set("coop.offer", "actions" => [coop_step("fight_alone")])
 BattleManager.setup(71, false, true)
 $coop.set("coop.offer", nil)
 $scene_now = scene
-side_bid = hotjoin.state_fields["rb"]
+side_bid = hotjoin.state_fields[0]
 check("a side battle against a raid boss goes to the DLL as one, which leaves it the player's own",
       [$coop.asked("coop.offer").last["side"], sync.role, side_bid.empty?], [true, nil, false])
 $coop.message(bystander, { "coop" => "pick", "bid" => side_bid, "map" => "5" })
@@ -543,14 +556,27 @@ end
 $freeze_joined = []
 $scene_now = Scene_Map.new
 MGQ_MpOverworldSync::Peers.all.replace([])
-$coop.set("coop.join_frame", "freeze" => [868, "Sonya Mazda"])
+$coop.set("coop.join_prompt", "freeze" => [868, "Sonya Mazda"])
+$coop.set("coop.join_answer", "freeze" => [868, "Sonya Mazda"])
 map_frame
 check("the DLL hears of the map's frozen fights with their bosses' tiles, and the prompt offers to fight the one it picks",
       [join_frame["frozen"], join.prompt_text], [[[868, "Sonya Mazda", 2, 0]], "Press J to fight Sonya Mazda"])
 press
 check("the hotkey resumes it", $freeze_joined, [868])
-join.drop
-check("a reset forgets the frozen fight offered", join.instance_variable_get(:@freeze), nil)
+$freeze_joined.clear
+$down = [0x4A]
+map_frame
+$down = []
+$game_map.interpreter.busy = true
+map_frame
+$game_map.interpreter.busy = false
+check("an answer that meets an event started since starts nothing", $freeze_joined, [])
+$down = [0x4A]
+map_frame
+$down = []
+$frames += 1
+map_frame
+check("nor does one the map did not read at its frame", $freeze_joined, [])
 reset
 
 check("no hook of joining by choice failed", $log.grep(/join battle.*FAILED/), [])

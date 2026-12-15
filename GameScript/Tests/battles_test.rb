@@ -2,6 +2,7 @@
 #  battles_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-05: Sent through the world room's port, as coop.rbx does
 #      Paulinchen  2026-10-06: Checked that a reset forgets the rules and leaves the next save's switches alone
 #      Paulinchen  2026-10-04: Followed the scripts to their new names, without mp_
@@ -44,6 +45,7 @@ end
 module MGQ_MpOverworldSync
   def self.route(*); end
   def self.on_tick(*); end
+  def self.on_frame(*); end
   def self.state_fields(*); end
   def self.busy_scene(*); end
   def self.on_observe(*); end

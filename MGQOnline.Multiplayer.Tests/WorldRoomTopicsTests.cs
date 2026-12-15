@@ -2,6 +2,7 @@
 //  WorldRoomTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took the squad and what the NPCs ask for as events
 //      Paulinchen  2026-11-11: Checked that the squad and the NPCs' frame answer only once the scripts have something to read
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-01: Sent the chat line from the chat box, as the chat script does
@@ -97,31 +98,43 @@ public sealed class WorldRoomTopicsTests
     }
 
     /// <summary>
-    /// Asserts that the squad answers only once it changed and again in a world opened anew, and that
-    /// the NPCs' frame answers only when the Map Owner's events are needed or the revision changed.
+    /// Asserts that the squad is told only once it changed, none as the world closes and again in a
+    /// world opened anew, though the scripts tell the same of the player.
     /// </summary>
     [Fact]
-    public void SquadAndNpcs_AnswerOnlyOnceTheScriptsHaveSomethingToRead()
+    public void Squad_IsToldOnceItChanges()
     {
-        TellMe(true, "5");
-        Drain(1);
-        Assert.False(Call(SquadViewTopics.ViewTopic, SquadRequest(0)).IsNil);
-        Assert.True(Call(SquadViewTopics.ViewTopic, SquadRequest(0)).IsNil);
-        Assert.Equal(1, Call(SquadViewTopics.ViewTopic, SquadRequest(1)).AsHash()["mode"].AsInt());
-        TellMe(false, null);
-        Drain(2);
-        TellMe(true, "5");
-        Drain(3);
-        Assert.False(Call(SquadViewTopics.ViewTopic, SquadRequest(1)).IsNil);
+        RubyValue? Squad(long frame) => Drain(frame).LastOrDefault(entry => entry.Item1 == SquadViewTopics.ViewTopic).Item2;
 
-        var nobody = new RubyHash { { "map", 5 }, { "owner", RubyNil.Value }, { "arrivals", RubyNil.Value } };
-        Assert.Equal(0, Call(NpcTopics.UpdateTopic, nobody).AsHash()["revision"].AsInt());
-        Assert.True(Call(NpcTopics.UpdateTopic, nobody).IsNil);
-        var owner = new RubyHash { { "map", 5 }, { "owner", -1 }, { "arrivals", new RubyHash { { 2, "100" } } } };
-        Assert.Equal(RubyBool.True, Call(NpcTopics.UpdateTopic, owner).AsHash()["snapshot"]);
-        Assert.Equal(RubyBool.True, Call(NpcTopics.UpdateTopic, owner).AsHash()["snapshot"]);
+        TellMe(true, "5");
+        Call(SquadViewTopics.ViewTopic, SquadRequest(0));
+        Assert.Equal(0, Squad(1)!.AsHash()["mode"].AsInt());
+        Assert.Null(Squad(2));
+        Call(SquadViewTopics.ViewTopic, SquadRequest(1));
+        Assert.Equal(1, Squad(3)!.AsHash()["mode"].AsInt());
+        TellMe(false, null);
+        Assert.True(Squad(4)!.IsNil);
+        TellMe(true, "5");
+        Assert.Equal(1, Squad(5)!.AsHash()["mode"].AsInt());
+    }
+
+    /// <summary>
+    /// Asserts that the Map Owner's events are asked for until the scripts hand them over, and not in
+    /// a world that closed.
+    /// </summary>
+    [Fact]
+    public void Npcs_AskTheMapOwnerUntilTheEventsCame()
+    {
+        RubyValue? Due(long frame) => Drain(frame).LastOrDefault(entry => entry.Item1 == NpcTopics.DueEvent).Item2;
+
+        TellMe(true, "5");
+        Call(NpcTopics.UpdateTopic, new RubyHash { { "map", 5 }, { "owner", -1 }, { "arrivals", new RubyHash { { 2, "100" } } } });
+        Assert.True(Due(1)!.AsHash()["snapshot"].AsBool());
+        Assert.Null(Due(2));
         Call(NpcTopics.SnapshotTopic, new RubyHash { { "map", 5 }, { "events", new RubyArray() } });
-        Assert.True(Call(NpcTopics.UpdateTopic, owner).IsNil);
+        Assert.False(Due(3)!.AsHash()["snapshot"].AsBool());
+        TellMe(false, null);
+        Assert.All(Enumerable.Range(4, 20), frame => Assert.Null(Due(frame)));
     }
 
     /// <summary>

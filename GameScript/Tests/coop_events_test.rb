@@ -2,6 +2,7 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
 #      Paulinchen  2026-12-09: Held a common event's list as the game does and read the common events again after adding one, as the Mod Framework finds a list's common event
 #                            - Checked that finding the common event of a running list leaves the other common events packed
@@ -462,6 +463,7 @@ end
 module MGQ_MpOverworldSync
   def self.route(*); end
   def self.on_tick(*); end
+  def self.on_frame(*); end
   def self.state_fields(*); end
   def self.busy_scene(*); end
   def self.on_observe(*); end
@@ -1010,7 +1012,7 @@ check("a story scene has the DLL hold it and calls the members", [$tells.asked("
 interpreter.busy = true
 $tells.set("gather.holding", "wait" => true, "call_again" => false, "notice" => nil, "released" => nil)
 check("and waits while the DLL holds it, asked with the member away, telling no story meanwhile",
-      [MGQ_MpCoopGather.holding?(interpreter), $tells.asked("gather.holding").last, MGQ_MpCoopGather.own_doing, MGQ_MpCoopEvents.state_fields["telling"]],
+      [MGQ_MpCoopGather.holding?(interpreter), $tells.asked("gather.holding").last, MGQ_MpCoopGather.own_doing, MGQ_MpCoopEvents.state_fields[0]],
       [true, { "leading" => true, "gathered" => false, "missing" => ["Friend"] }, ["Gathering: Friend", 30.0], false])
 check("the leader only waits for the party then, so the chat may open", MGQ_MpCoopGather.waiting?, true)
 $sent.clear
@@ -1021,12 +1023,12 @@ check("other interpreters never wait", MGQ_MpCoopGather.holding?(Game_Interprete
 friend.state.merge!("map" => "3", "x" => "7", "y" => "4")
 $tells.set("gather.holding", "wait" => false, "call_again" => false, "notice" => "The party is here.", "released" => "the party is here after 3 s: the story starts")
 check("once the DLL lets it go, with everyone near, the scene plays",
-      [MGQ_MpCoopGather.holding?(interpreter), $tells.asked("gather.holding").last["gathered"], $notices.last, MGQ_MpCoopEvents.state_fields["telling"]],
+      [MGQ_MpCoopGather.holding?(interpreter), $tells.asked("gather.holding").last["gathered"], $notices.last, MGQ_MpCoopEvents.state_fields[0]],
       [false, true, "The party is here.", true])
 calls.call({})
 check("but no longer once the scene plays", MGQ_MpCoopGather.waiting?, false)
 interpreter.busy = false
-check("and the members are free once it ends", MGQ_MpCoopEvents.state_fields["telling"], false)
+check("and the members are free once it ends", MGQ_MpCoopEvents.state_fields[0], false)
 $sent.clear
 holds = $tells.asked("gather.hold").size
 interpreter.setup([c(101, "", 0, 0, 2), c(121, 60, 60, 0)], 1)
@@ -1539,7 +1541,7 @@ interpreter = $game_map.interpreter
 interpreter.setup(story_page.list, 52)
 interpreter.busy = true
 check("the player tells it, alone too, and says so in their state",
-      [MGQ_MpCoopGather.holding_story?, MGQ_MpCoopEvents.state_fields], [false, { "telling" => true }])
+      [MGQ_MpCoopGather.holding_story?, MGQ_MpCoopEvents.state_fields], [false, [true]])
 tell_pages.call
 $game_message.add("Told line")
 MGQ_MpCoopEvents.show(interpreter)
@@ -1792,7 +1794,7 @@ $own_commons = [114]
 interpreter.setup(transfer_process.list)
 interpreter.busy = true
 check("the game's transfer process runs between its events in the player's own game, telling nothing, which the telling machine hears",
-      [MGQ_MpCoopEvents.state_fields["telling"], MGQ_MpCoopGather.taken_along, $tells.asked("telling.start").last.values_at("telling", "by_itself")], [false, [], [false, true]])
+      [MGQ_MpCoopEvents.state_fields[0], MGQ_MpCoopGather.taken_along, $tells.asked("telling.start").last.values_at("telling", "by_itself")], [false, [], [false, true]])
 $own_commons = []
 MGQ_MpCoopEvents.finished(interpreter)
 interpreter.busy = false
@@ -1804,7 +1806,7 @@ interpreter.setup(story_page.list, 53)
 interpreter.busy = true
 check("a story event the DLL finds going on with the telling that moved the player keeps whom it took along, and the player tells it, without a hold",
       [MGQ_MpCoopEvents.state_fields, MGQ_MpCoopGather.taken_along, MGQ_MpCoop::Scope.viewers, $log.grep(/goes on with the telling that moved the player from map 430/).size,
-       MGQ_MpCoopEvents.lock_holding?(interpreter)], [{ "telling" => true }, [stranger], [stranger], 1, false])
+       MGQ_MpCoopEvents.lock_holding?(interpreter)], [[true], [stranger], [stranger], 1, false])
 MGQ_MpCoopEvents.finished(interpreter)
 interpreter.busy = false
 $game_map.update

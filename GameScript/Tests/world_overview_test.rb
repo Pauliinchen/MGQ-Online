@@ -285,9 +285,9 @@ $overviews.set("overview.tell")
 check("the DLL's ask has the script hand it the level and the story read, and what the DLL says changed is logged",
       [$overviews.asked("overview.tell").last, told.grep(/told the others/)],
       [{ "lv" => 55, "flv" => nil, "story" => overview.story_request, "battle" => false }, ["overview: told the others: level nil -> 55, story nil -> \"3:destroyer\""]])
-$overviews.set("overview.fields") { |place| { "place" => place, "lv" => 55, "progress" => "3:destroyer" } }
-MGQ_MpOverworldSync.tick
-check("the state tells the fields the DLL answers for the place handed", [MGQ_MpOverworldSync::Me.current.values_at("place", "lv", "progress"), $overviews.asked("overview.fields").last],
+rules_bridge.every_frame("overview.fields") { { "place" => $overviews.asked("overview.fields").last, "lv" => 55, "progress" => "3:destroyer" } }
+world_frame
+check("the state tells the fields the DLL tells for the place handed", [own_state.values_at("place", "lv", "progress"), $overviews.asked("overview.fields").last],
       [["Ilias Village", 55, "3:destroyer"], "Ilias Village"])
 
 # The lists of players as the DLL builds them (OverviewRowsTests): the player in Ilias Village,
@@ -503,7 +503,7 @@ check("the log names the gate's answer", [overview.open?, closing.grep(/overview
 friend_peer = MGQ_MpOverworldSync::Peers.at(2)
 member_peer = MGQ_MpOverworldSync::Peers.at(3)
 $teleport_view = teleport_view(2 => teleport_offer("Teleport to Friend"))
-MGQ_MpCoopTeleport.tick(true)
+world_frame
 check("a member may teleport to their leader", MGQ_MpActions.peer_options(friend_peer).map(&:text), ["Teleport to Friend", "Duel"])
 $teleport_view = nil
 check("and may not invite", [MGQ_MpCoop::Offers.peer_option(member_peer).run, MGQ_MpCoop::Offers.peer_option(member_peer).refusal], [nil, "Only the party's leader invites."])

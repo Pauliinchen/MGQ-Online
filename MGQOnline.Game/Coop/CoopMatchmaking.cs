@@ -2,6 +2,7 @@
 //  CoopMatchmaking.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Split a frame on the map, which counts and refuses, from the battle it hands the scripts once one is ready
 //      Paulinchen  2026-11-08: Counted the steps to another player through Sessions
 //      Paulinchen  2026-11-05: Asked Sessions who is free, busy or fights a battle
 //                            - Invited a busy party member too in a Classic world, who keeps the invite until free, and kept a battle nobody joined open for a member who missed it
@@ -159,6 +160,12 @@ public sealed partial class CoopMatchmaking
     /// last frame on the map found.
     /// </summary>
     public bool Frozen { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the last frame on the map found a battle for the scripts to
+    /// start, see <see cref="Poll"/>.
+    /// </summary>
+    public bool Ready { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether a Raid World's player tells "busy": trading or about to
@@ -334,41 +341,66 @@ public sealed partial class CoopMatchmaking
     }
 
     /// <summary>
-    /// Runs one frame of the map, as <c>on_map</c> did while an encounter is held: starts the held
-    /// encounter once every busy member came back to the map or <see cref="HoldFrames"/> passed, or
-    /// drops it for an event that started meanwhile; and lets the player walk on once they stood
-    /// still for <see cref="FreezeMilliseconds"/>.
+    /// Runs one frame of the map: counts a held encounter's wait down, lets the player walk on once
+    /// they stood still for <see cref="FreezeMilliseconds"/>, turns down the invite or request that
+    /// cannot be served, and finds whether a battle is ready for the scripts (<see cref="Ready"/>).
     /// </summary>
-    /// <param name="asked">The seats a request to join a running battle brings along.</param>
-    /// <returns>What the scripts do: "start_held" with the held encounter, none otherwise.</returns>
-    public List<CoopAction> Poll(IReadOnlyCollection<int> asked)
+    public void Frame()
     {
-        ArgumentNullException.ThrowIfNull(asked);
-        if (hold is not null)
+        if (hold is { } held)
         {
-            return TickHold(asked);
+            held.Frames--;
+            Ready = HoldOver(held);
+            return;
         }
 
         Frozen = StillFrozen();
+        Ready = Serve(() => (request is not null && RequestServes()) || (invite is not null && InviteServes()), false);
+    }
+
+    /// <summary>
+    /// Hands the scripts the battle a frame on the map found ready, by the facts as they are now:
+    /// the held encounter once every busy member came back to the map or <see cref="HoldFrames"/>
+    /// passed, dropped for an event that started meanwhile, a member's battle to lead, or the invite
+    /// to join.
+    /// </summary>
+    /// <remarks>
+    /// Only the scripts can start a battle, and an event or a menu may have started since the frame
+    /// that found it ready.
+    /// </remarks>
+    /// <param name="asked">The seats a request to join a running battle brings along.</param>
+    /// <returns>What the scripts do: "start_held" with the held encounter, "lead" or "accept"; none when nothing is ready any more.</returns>
+    public List<CoopAction> Poll(IReadOnlyCollection<int> asked)
+    {
+        ArgumentNullException.ThrowIfNull(asked);
+        Ready = false;
+        if (hold is { } held)
+        {
+            return HoldOver(held) ? EndHold(held, asked) : [];
+        }
+
+        return Serve(() => request is not null && RequestServes() ? [LeadRequest()] : invite is not null && InviteServes() ? [AcceptInvite()] : [], new List<CoopAction>());
+    }
+
+    /// <summary>
+    /// Runs a step of the invite or request that waits, forgetting both when it fails.
+    /// </summary>
+    /// <typeparam name="T">What the step finds.</typeparam>
+    /// <param name="step">The step.</param>
+    /// <param name="failed">What a failed step finds.</param>
+    /// <returns>What it found.</returns>
+    private T Serve<T>(Func<T> step, T failed)
+    {
         try
         {
-            if (request is not null)
-            {
-                List<CoopAction> lead = ServeRequest();
-                if (lead.Count > 0)
-                {
-                    return lead;
-                }
-            }
-
-            return invite is null ? [] : ServeInvite();
+            return step();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             invite = null;
             request = null;
             Log($"joining a co-op battle failed: {exception.GetType().Name}: {exception.Message}");
-            return [];
+            return failed;
         }
     }
 
@@ -511,6 +543,7 @@ public sealed partial class CoopMatchmaking
         asking = null;
         invite = null;
         request = null;
+        Ready = false;
         Thaw("a reset forgets it");
     }
 
@@ -850,20 +883,28 @@ public sealed partial class CoopMatchmaking
     }
 
     /// <summary>
-    /// Counts a frame of the held encounter, see <see cref="Poll"/>.
+    /// Lists the busy members a held encounter still waits for.
     /// </summary>
+    /// <param name="held">The encounter.</param>
+    /// <returns>The members.</returns>
+    private List<Peer> StillBusy(HeldEncounter held) => [.. BusyMembers().Where(peer => held.Seats.Contains(peer.Seat))];
+
+    /// <summary>
+    /// Reports whether a held encounter waits no longer, see <see cref="Poll"/>.
+    /// </summary>
+    /// <param name="held">The encounter.</param>
+    /// <returns>Whether it does.</returns>
+    private bool HoldOver(HeldEncounter held) => held.Frames <= 0 || StillBusy(held).Count == 0;
+
+    /// <summary>
+    /// Starts a held encounter, or drops it for an event, see <see cref="Poll"/>.
+    /// </summary>
+    /// <param name="held">The encounter.</param>
     /// <param name="asked">The seats a request to join a running battle brings along.</param>
     /// <returns>What the scripts do.</returns>
-    private List<CoopAction> TickHold(IReadOnlyCollection<int> asked)
+    private List<CoopAction> EndHold(HeldEncounter held, IReadOnlyCollection<int> asked)
     {
-        HeldEncounter held = hold!;
-        held.Frames--;
-        List<Peer> waiting = [.. BusyMembers().Where(peer => held.Seats.Contains(peer.Seat))];
-        if (waiting.Count > 0 && held.Frames > 0)
-        {
-            return [];
-        }
-
+        List<Peer> waiting = StillBusy(held);
         DropHold();
         CoopOffer offer = held.Offer;
         if (facts.Interpreter)

@@ -2,6 +2,7 @@
 #  raid_tiers_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-18: Checked that a tier raises a boss's max HP no further than a pool tracks
 #      Paulinchen  2026-11-05: Answered the raid bosses' rules with fixed values per case on a bridge and dropped the checks of the refusals, which the DLL keeps
 #                            - Kept the single player switch and pushed the raid bosses as true or false, as the DLL hands them
@@ -56,8 +57,9 @@ module MGQ_MpOverworldSync
   def self.route(field, &block); $routes[field] = block; end
   # Takes no frame blocks.
   def self.on_tick(&_block); end
+  def self.on_frame(*); end
   # Takes no state fields.
-  def self.state_fields(&_block); end
+  def self.state_fields(*_names, &_block); end
   # Answers whether the player is in a world: $in_world.
   def self.in_world?; $in_world; end
   # Notes a notice's text in $notices.

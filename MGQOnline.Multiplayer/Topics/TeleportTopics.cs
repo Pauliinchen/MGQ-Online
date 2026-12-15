@@ -2,6 +2,7 @@
 //  TeleportTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took the player's place once it changed and posted the view in the frame step
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-10-31: Stopped carrying the warp ban of the member's place along
 //      Paulinchen  2026-10-30: Created
@@ -51,11 +52,11 @@ internal sealed class TeleportTopics : ITeleportHost
     public const string ForgetTopic = "tp.forget";
 
     /// <summary>
-    /// Takes where the player stands and answers the view, once a frame: {"map", "x", "y", "d"}
-    /// in; {"tpask" (the state's field), "doing" ({"text", "ends"}, the frame
-    /// it lapses at; nil), "own" (the own row's choices) and "members" ({seat => {"text", "refusal",
-    /// "request", "allow", "call", "notice", "action"}}, the texts of a request nil while none
-    /// reaches the player)} out, nil while it is the view answered last.
+    /// The topic that takes where the player stands, once it changed: {"map", "x", "y", "d"}; and the
+    /// event of the view, once it changed: {"tpask" (the state's field), "doing" ({"text", "ends"},
+    /// the frame it lapses at; nil), "own" (the own row's choices) and "members" ({seat => {"text",
+    /// "refusal", "request", "allow", "call", "notice", "action"}}, the texts of a request nil while
+    /// none reaches the player)}.
     /// </summary>
     public const string ViewTopic = "tp.view";
 
@@ -83,11 +84,6 @@ internal sealed class TeleportTopics : ITeleportHost
     /// The room the party plays in.
     /// </summary>
     private readonly WorldRoom room;
-
-    /// <summary>
-    /// The view answered last in the open world, <see langword="null"/> while no world is open.
-    /// </summary>
-    private RubyHash? answered;
 
     /// <summary>
     /// Initializes the topics of a context.
@@ -121,7 +117,11 @@ internal sealed class TeleportTopics : ITeleportHost
         context.Register(DeclineTopic, (_, request) => topics.Act(() => requests.Decline(topics.PeerAt(request))));
         context.Register(StopTopic, (_, request) => topics.Act(() => requests.StopAsking(request.AsText())));
         context.Register(ForgetTopic, (_, request) => topics.Act(() => requests.Forget(request.AsText())));
-        context.Register(ViewTopic, (_, request) => topics.ViewOnceChanged(PlaceOf(request.AsHash())));
+        context.Register(ViewTopic, (_, request) =>
+        {
+            requests.Place = PlaceOf(request.AsHash());
+            return null;
+        });
         context.EveryFrame(host => topics.Step(host.Frame));
         return topics;
     }
@@ -148,8 +148,8 @@ internal sealed class TeleportTopics : ITeleportHost
         new(fields["map"].AsLong(), fields["x"].AsLong(), fields["y"].AsLong(), fields["d"].AsLong());
 
     /// <summary>
-    /// Runs the frame: the leader lets waiting members come, and the request runs out or goes with
-    /// the world.
+    /// Runs the frame: the leader lets waiting members come, the request runs out or goes with the
+    /// world, and the view goes out once it changed.
     /// </summary>
     /// <param name="frame">The drain's frame.</param>
     private void Step(long frame)
@@ -158,30 +158,9 @@ internal sealed class TeleportTopics : ITeleportHost
         {
             Requests.AllowWaiting();
         }
-        else
-        {
-            answered = null;
-        }
 
         Requests.Tick(room.InWorld, frame);
-    }
-
-    /// <summary>
-    /// Takes where the player stands and answers the view once it changed, see <see cref="ViewTopic"/>.
-    /// </summary>
-    /// <param name="place">Where the player stands.</param>
-    /// <returns>The view, <see langword="null"/> while it is the view answered last.</returns>
-    private RubyHash? ViewOnceChanged(TeleportPlace place)
-    {
-        Requests.Place = place;
-        RubyHash view = View();
-        if (view.Equals(answered))
-        {
-            return null;
-        }
-
-        answered = view;
-        return view;
+        context.Events.PostChanged(ViewTopic, View());
     }
 
     /// <summary>
@@ -194,14 +173,16 @@ internal sealed class TeleportTopics : ITeleportHost
         room.At(request.AsInt()) ?? throw new BridgeRequestException($"Nobody told a state from seat {request.AsInt()}.");
 
     /// <summary>
-    /// Runs an action and answers the view afterwards.
+    /// Runs an action, answers the view afterwards and posts it once it changed.
     /// </summary>
     /// <param name="action">The action.</param>
     /// <returns>The view, see <see cref="ViewTopic"/>.</returns>
     private RubyHash Act(System.Action action)
     {
         action();
-        return answered = View();
+        RubyHash view = View();
+        context.Events.PostChanged(ViewTopic, view);
+        return view;
     }
 
     /// <summary>

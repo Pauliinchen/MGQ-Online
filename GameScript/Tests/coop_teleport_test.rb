@@ -2,6 +2,7 @@
 #  coop_teleport_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the place and took the view through the frame's exchange
 #      Paulinchen  2026-11-05: Answered the teleports' view with fixed offers per case instead of from the party's stand-in
 #                            - Answered the calls of a story with fixed values and checked the call handed over and the teleport taken
 #                            - Read the scripts' clock from $frame_count
@@ -73,8 +74,10 @@ module MGQ_MpOverworldSync
   end
   # The player, whose id is "me".
   module Me; def self.id; "me"; end; end
+  # Keeps what the scripts run before every frame and after it.
+  def self.on_frame(&block); ($before_frame ||= []) << block; end
   def self.on_tick(&block); ($ticks ||= []) << block; end
-  def self.state_fields(&block); $state_fields = block; end
+  def self.state_fields(*_names, &block); $state_fields = block; end
   def self.notice(text); $notices << text; end
   def self.who(peer); peer == :me ? "the player" : peer.state["name"].to_s; end
   def self.in_world?; true; end
@@ -102,7 +105,12 @@ load_script "coop_teleport"
 fake = answer_party(open_rules_bridge)
 
 teleport = MGQ_MpCoopTeleport
-tick = lambda { |in_world| $ticks.each { |each| each.call(in_world) } }
+# Plays a frame: the place told, the bridge's exchange, the scripts' ticks.
+tick = lambda do |in_world|
+  $before_frame.each { |each| each.call(in_world) }
+  MGQ_Multiplayer::Bridge.frame
+  Array($ticks).each { |each| each.call(in_world) }
+end
 $frame_count = 1000
 $sent = []
 $notices = []
@@ -115,11 +123,12 @@ $peers = [leader, friend]
 $leader = leader
 
 tick.call(false)
-check("outside a world the script asks the DLL nothing and offers nothing", [$teleport_calls, $offers.peer_option(friend), $state_fields.call], [[], nil, { "tpask" => "" }])
+check("outside a world the script asks the DLL nothing and offers nothing", [$teleport_calls, $offers.peer_option(friend), $state_fields.call], [[], nil, [""]])
 
 $teleport_view = teleport_view(2 => teleport_offer("Teleport to Leader"), 3 => teleport_offer("Ask to teleport to Friend"))
 tick.call(true)
-check("each frame in a world hands the DLL where the player stands", $teleport_calls.last, ["tp.view", { "map" => 3, "x" => 0, "y" => 0, "d" => 2 }])
+tick.call(true)
+check("in a world the DLL hears where the player stands, once while they stand still", $teleport_calls, [["tp.view", { "map" => 3, "x" => 0, "y" => 0, "d" => 2 }]])
 check("and offers each member the teleport the view names", [$offers.peer_option(leader).text, $offers.peer_option(friend).text], ["Teleport to Leader", "Ask to teleport to Friend"])
 check("each closing the World overview", $offers.peer_option(friend).leaves, true)
 check("the wheel's teleport to the leader is the same", teleport.option(leader).text, "Teleport to Leader")
@@ -134,7 +143,7 @@ $teleport_view = {
                         "call" => "Asks to teleport to you", "notice" => "Friend asks to teleport to you", "action" => "Allow" } },
 }
 tick.call(true)
-check("the state tells the request the DLL keeps", $state_fields.call, { "tpask" => "f:n1" })
+check("the state tells the request the DLL keeps", $state_fields.call, ["f:n1"])
 check("the line above the head counts it down by the bridge's frames", $doings.map { |doing| doing.call }.compact, [["Asking Friend to teleport", 30.0]])
 check("the wheel's teleport is closed with the DLL's reason", [teleport.option(friend).run, teleport.option(friend).refusal], [nil, "Your request to Friend stands."])
 check("the World overview shows the friend's request", [$offers.call_of(friend), $offers.peer_option(friend).text], [["Asks to teleport to you", :invite], "Allow teleport"])
@@ -147,7 +156,7 @@ notice.decline.call
 check("declining hands the DLL the seat", $teleport_calls.last, ["tp.decline", 3])
 fake.answer("tp.allow") { |_request| raise FakeBridge::BadRequest, "No player sits at seat 3." }
 notice.take.call
-check("an action the DLL fails keeps the view it answered last", [$state_fields.call, $offers.notice_of(friend)&.text], [{ "tpask" => "f:n1" }, "Friend asks to teleport to you"])
+check("an action the DLL fails keeps the view it answered last", [$state_fields.call, $offers.notice_of(friend)&.text], [["f:n1"], "Friend asks to teleport to you"])
 answer_teleports(fake)
 $offers.own_options.first.run.call
 check("the own row's choice takes the request back", $teleport_calls.last, ["tp.stop", "the player stopped asking"])

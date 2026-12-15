@@ -2,6 +2,7 @@
 //  TopicCaller.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Ran frames and took their events
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-10-23: Let other tests drop their bridge lines too
 //                            - Created
@@ -10,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MGQOnline.Bridge;
 using MGQOnline.Bridge.Ruby;
 
@@ -30,6 +32,11 @@ internal sealed class TopicCaller
     /// The context the topics are registered on.
     /// </summary>
     private readonly BridgeContext _context = new(1, new NoLog());
+
+    /// <summary>
+    /// The frame of the last drain.
+    /// </summary>
+    private long _frame;
 
     /// <summary>
     /// Creates a caller with topics.
@@ -53,6 +60,17 @@ internal sealed class TopicCaller
         }
 
         return envelope["ok"].AsBool() ? envelope["value"] : throw new InvalidOperationException($"{topic} answered {envelope["error"]}: {envelope["text"]}");
+    }
+
+    /// <summary>
+    /// Runs the next frame and takes its events.
+    /// </summary>
+    /// <returns>Each event's topic and payload, in order.</returns>
+    public List<(string Topic, RubyValue Payload)> Drain()
+    {
+        byte[] buffer = new byte[ReplySize];
+        int length = _context.Drain(++_frame, buffer);
+        return length == 0 ? [] : [.. RubyMarshal.Read(buffer.AsSpan(0, length)).AsArray().Select(entry => (entry.AsArray()[0].AsText(), entry.AsArray()[1]))];
     }
 
     /// <summary>

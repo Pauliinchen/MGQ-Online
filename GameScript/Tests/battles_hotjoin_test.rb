@@ -2,6 +2,7 @@
 #  battles_hotjoin_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-11: Dropped the check of the late guest's wait limit, which only restated the request, and read the box's seconds from the DLL's answer
 #      Paulinchen  2026-11-05: Answered the squad math with fixed values per case
 #                            - Read the messages sent as the scripts hand them and handed those of other games as the DLL reads them
@@ -263,14 +264,14 @@ $game_map.map_id = 5
 $scene_now = Scene_Map.new
 
 # The state of a battle.
-check("on the map a Raid World's player tells no battle", hotjoin.state_fields, { "rb" => "", "rbh" => "" })
+check("on the map a Raid World's player tells no battle", hotjoin.state_fields, ["", ""])
 $scene_now = scene
 hotjoin.fight_alone("own1")
-check("one who fights alone tells their own", hotjoin.state_fields, { "rb" => "own1", "rbh" => "0" })
+check("one who fights alone tells their own", hotjoin.state_fields, ["own1", "0"])
 sync.join_world(:guest, "g1", [4], "P4")
-check("a guest tells the battle and its host", hotjoin.state_fields, { "rb" => "g1", "rbh" => "4" })
+check("a guest tells the battle and its host", hotjoin.state_fields, ["g1", "4"])
 $raid = false
-check("so does a Classic world's player, so a party member who missed the battle finds it", hotjoin.state_fields, { "rb" => "g1", "rbh" => "4" })
+check("so does a Classic world's player, so a party member who missed the battle finds it", hotjoin.state_fields, ["g1", "4"])
 $raid = true
 reset
 
@@ -585,14 +586,14 @@ $coop.message(asker, request.merge("bid" => "own8"))
 $sent.clear
 SceneManager.instance_variable_set(:@stack, [Scene_Map.new, scene])
 scene.terminate
-check("a battle that calls the Library or Config ends nothing", [map_sent("off"), hotjoin.state_fields["rb"], sync.role], [[], "own8", :host])
+check("a battle that calls the Library or Config ends nothing", [map_sent("off"), hotjoin.state_fields[0], sync.role], [[], "own8", :host])
 SceneManager.instance_variable_set(:@stack, [Scene_Map.new])
 $coop.set("coop.pending count", 2)
 $coop.set("coop.pending call_off", [8, 9])
 coop.ended
 check("the end of the battle calls joining off for those the DLL lists, saying it is over",
       map_sent("off").map { |seat, f| [seat, f["bid"], f["why"]] }, [[8, "own8", "over"], [9, "own8", "over"]])
-check("and forgets the player's own battle", [hotjoin.state_fields, sync.role], [{ "rb" => "", "rbh" => "" }, nil])
+check("and forgets the player's own battle", [hotjoin.state_fields, sync.role], [["", ""], nil])
 reset
 
 # A battle whose party command called the Library or Config, which waits on the scene stack.
@@ -605,7 +606,7 @@ hotjoin.fight_alone("own21")
 SceneManager.instance_variable_set(:@stack, [Scene_Map.new, scene])
 $scene_now = Scene_Library.new
 check("a battle under the Library or Config still tells itself, as a battle",
-      [hotjoin.state_fields, hotjoin.busy_scene], [{ "rb" => "own21", "rbh" => "0" }, "battle"])
+      [hotjoin.state_fields, hotjoin.busy_scene], [["own21", "0"], "battle"])
 MGQ_MpOverworldSync::Peers.all.replace([asker])
 $coop.message(asker, request.merge("bid" => "own21", "seats" => []))
 check("and takes an encounter in, telling the DLL its battle", [$coop.asked("coop.intake").last["facts"]["bid"], map_sent("hot_ok").map(&:first)], ["own21", [8]])
@@ -622,7 +623,7 @@ $coop.set("coop.pending take_off", true)
 $coop.message(asker, { "coop" => "off", "bid" => "own9" })
 check("a player taken in whose encounter starts on its own after all is forgotten as the DLL settles it, the matchmaking never asked",
       [$coop.asked("coop.pending").select { |r| r["op"] == "take_off" }, sync.expected, $coop.asked("coop.take_off")], [[{ "op" => "take_off", "seat" => 8 }], [], []])
-check("and with nobody left to join the battle stays the player's own", [sync.role, sync.live?, hotjoin.state_fields["rb"]], [nil, false, "own9"])
+check("and with nobody left to join the battle stays the player's own", [sync.role, sync.live?, hotjoin.state_fields[0]], [nil, false, "own9"])
 reset
 
 # A late guest who stops waiting without the roster tells the host.
@@ -639,7 +640,7 @@ check("telling the host", battle_sent("decline").map(&:first), [5])
 check("with its encounter's own escape and lose back", [MGQ_MpGame.get(BattleManager, :can_escape), MGQ_MpGame.get(BattleManager, :can_lose)], [true, false])
 $battle_started = false
 coop.take_over(scene)
-check("which starts from its start as the player's own", [$battle_started, sync.role, hotjoin.state_fields["rb"].empty?], [true, nil, false])
+check("which starts from its start as the player's own", [$battle_started, sync.role, hotjoin.state_fields[0].empty?], [true, nil, false])
 reset
 
 # The host forgets the players taken in the DLL finds gone.
@@ -773,9 +774,8 @@ rates.each { |id| $game_variables[id] = 75 }
 $scene_now = Scene_Map.new
 MGQ_MpOverworldSync::Peers.all.replace([host])
 invite = { "coop" => "invite", "bid" => "rt1", "troop" => "31", "escape" => true, "lose" => false, "seats" => [0], "map" => "5", "rates" => [100, 100, 100, 90, 100, 100] }
-$coop.set("coop.poll", "actions" => [coop_step("accept", "seat" => 5, "fields" => invite)])
-coop.on_map
-$coop.set("coop.poll", nil)
+$coop.ready(coop_step("accept", "seat" => 5, "fields" => invite))
+coop.on_map(false)
 check("a guest fights with its host's enemy rates, such as a special boss's NORMAL on the guest's EASY", [sync.role, own_rates.call], [:guest, [100, 100, 100, 90, 100, 100]])
 SceneManager.instance_variable_set(:@stack, [Scene_Map.new])
 BattleManager.battle_end(0)

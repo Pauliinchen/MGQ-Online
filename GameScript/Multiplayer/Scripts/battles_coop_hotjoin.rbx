@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
+#                            - Took the party members' offers as the DLL tells them once they changed
 #      Paulinchen  2026-11-11: Synced a battle that turns live to the battle's level and sent that level to every player who joins it late
 #                            - Dropped the copy of how long the host keeps the players it took in waiting, which the DLL keeps
 #      Paulinchen  2026-11-05: Wrote the invite's flags as true or false and its enemy rates as numbers, and read them so
@@ -133,8 +135,8 @@ module MGQ_MpBattlesHotjoin
   # The topic that forgets a request once the battle it waits in ended.
   ASK_FORGET_TOPIC = "coop.ask_forget"
 
-  # The topic that lists the party members' offers that stand.
-  PARTY_OFFERS_TOPIC = "coop.party_offers"
+  # The event of the party members' offers that stand, once they changed.
+  PARTY_OFFERS_EVENT = "coop.party_offers"
 
   # The topic that takes up a party member's offer.
   ACCEPT_PARTY_TOPIC = "coop.accept_party"
@@ -146,9 +148,17 @@ module MGQ_MpBattlesHotjoin
   # list the DLL keeps on the live battle's session.
   PENDING_TOPIC = "coop.pending"
 
-  # The standing offers of party members to come along to a running battle, by their seat, as the
-  # DLL told them in the frame party_offers read them.
+  # The names of what the DLL reads of the player's battle, see intake_values.
+  INTAKE_FIELDS = %w(bid host own_seat role seats live active solo ending boss pvp players map)
+
+  # The standing offers of party members to come along to a running battle, as the DLL told them
+  # last: :mode, :host, :bid and :at of each by the member's seat.
   @party_offers = {}
+
+  class << self
+    # @return [Hash] The party members' offers, see @party_offers.
+    attr_reader :party_offers
+  end
 
   # The party members who said no to starting a battle with the player.
   @stays_out = []
@@ -169,13 +179,13 @@ module MGQ_MpBattlesHotjoin
   # the battle the player fights, and "rbh", the seat of its host, both empty outside a battle, so
   # the others find it to join it, in a Classic world a party member who missed it.
   #
-  # @return [Hash] The fields.
+  # @return [Array<String>] The fields.
   def self.state_fields
     front = defined?(MGQ_MpBattlesServed) && MGQ_MpBattlesServed.front_fields(%w(rb rbh))
     return front if front
 
     bid, host = running_battle
-    { "rb" => bid.to_s, "rbh" => host.to_s }
+    [bid.to_s, host.to_s]
   end
 
   # Tells the battle the player fights: a co-op battle as its host or a guest, or a battle of their
@@ -248,17 +258,24 @@ module MGQ_MpBattlesHotjoin
   end
 
   # Tells the facts of the battle the player fights that decide whom it takes in, as the rules in C#
-  # read them (topic coop.intake).
+  # read them (topics coop.intake and coop.room).
   #
-  # @return [Hash] The facts.
-  def self.intake_facts
+  # @return [Array] The values of INTAKE_FIELDS.
+  def self.intake_values
     sync = MGQ_MpBattlesSync
     bid, host = running_battle
     pvp = MGQ_MpBattles.kind == :pvp || (defined?(MGQ_MpBattlesPvp) && MGQ_MpBattlesPvp::Battle.running?)
-    { "bid" => bid && bid.to_s, "host" => host, "own_seat" => MGQ_MpOverworldSync::Me.seat, "role" => sync.role && sync.role.to_s,
-      "seats" => Array(sync.seats), "live" => sync.live? ? true : false, "active" => MGQ_MpBattlesCoop.active?,
-      "solo" => sync.solo? ? true : false, "ending" => BattleManager.respond_to?(:battle_end?) && BattleManager.battle_end? ? true : false,
-      "boss" => boss_battle?, "pvp" => pvp ? true : false, "players" => players_count, "map" => $game_map.map_id }
+    [bid && bid.to_s, host, MGQ_MpOverworldSync::Me.seat, sync.role && sync.role.to_s, Array(sync.seats), sync.live? ? true : false,
+     MGQ_MpBattlesCoop.active?, sync.solo? ? true : false, BattleManager.respond_to?(:battle_end?) && BattleManager.battle_end? ? true : false,
+     boss_battle?, pvp ? true : false, players_count, $game_map.map_id]
+  end
+
+  # Names the facts of the player's battle for the DLL.
+  #
+  # @param values [Array] The facts, see intake_values.
+  # @return [Hash] The facts.
+  def self.intake_facts(values = intake_values)
+    Hash[INTAKE_FIELDS.zip(values)]
   end
 
   # The joining side.
@@ -410,20 +427,15 @@ module MGQ_MpBattlesHotjoin
     "#{offer[:mode] == :join ? 'Join' : 'Start'} battle with #{peer.state['name']}?"
   end
 
-  # Reads the party members' offers that stand once a bridge frame, which the DLL keeps and drops
-  # once they lapsed (topic coop.party_offers), so every member's line in the box reads the same list.
+  # Takes the party members' offers that stand, which the DLL keeps and drops once they lapsed.
   #
-  # @return [Hash] Each offer by its member's seat: :mode, :host, :bid and :at.
-  def self.party_offers
-    frame = MGQ_Multiplayer::Bridge.frame_number
-    return @party_offers if @offers_frame == frame
-
-    @offers_frame = frame
+  # @param offers [Array<Array>] Each member's seat, the mode, the host, the battle and the offer's
+  #   time in milliseconds.
+  def self.take_party_offers(offers)
     @party_offers = {}
-    Array(MGQ_Multiplayer::Bridge.call(PARTY_OFFERS_TOPIC, MGQ_MpBattlesCoop.facts)).each do |seat, mode, host, bid, at|
+    offers.each do |seat, mode, host, bid, at|
       @party_offers[seat] = { :mode => mode.to_s.to_sym, :host => host, :bid => bid.to_s, :at => Time.at(at.to_i / 1000.0) }
     end
-    @party_offers
   end
 
   # Takes up a party member's offer: joins the running battle by choice, or tells the member the
@@ -431,7 +443,6 @@ module MGQ_MpBattlesHotjoin
   #
   # @param peer [MGQ_MpOverworldSync::Peers::Peer] The member.
   def self.accept_party(peer)
-    @offers_frame = nil
     join = MGQ_MpBattlesJoin
     MGQ_MpBattlesCoop.take_status(MGQ_Multiplayer::Bridge.call(ACCEPT_PARTY_TOPIC, "facts" => MGQ_MpBattlesCoop.facts, "seat" => peer.seat, "busy" => join.busy_reasons))
   rescue => e
@@ -443,7 +454,6 @@ module MGQ_MpBattlesHotjoin
   #
   # @param peer [MGQ_MpOverworldSync::Peers::Peer] The member.
   def self.decline_party(peer)
-    @offers_frame = nil
     MGQ_MpBattlesCoop.take_status(MGQ_Multiplayer::Bridge.call(DECLINE_PARTY_TOPIC, "facts" => MGQ_MpBattlesCoop.facts, "seat" => peer.seat))
   rescue => e
     log("declining a party member's offer failed: #{e.class}: #{e.message}")
@@ -1174,7 +1184,6 @@ module MGQ_MpBattlesHotjoin
     log("forgot #{count} encounters taken in after a reset") if count > 0
     pending("call_off")
     @party_offers = {}
-    @offers_frame = nil
     forget
   end
 
@@ -1208,11 +1217,13 @@ module MGQ_MpBattlesHotjoin
   end
 end
 
-# What this script tells in the player's state, through overworld_sync.rbx.
+# What this script tells in the player's state, through overworld_sync.rbx, and the DLL's event of
+# the party members' offers.
 
 begin
-  MGQ_MpOverworldSync.state_fields { MGQ_MpBattlesHotjoin.state_fields }
+  MGQ_MpOverworldSync.state_fields("rb", "rbh") { MGQ_MpBattlesHotjoin.state_fields }
   MGQ_MpOverworldSync.busy_scene { MGQ_MpBattlesHotjoin.busy_scene }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesHotjoin::PARTY_OFFERS_EVENT) { |offers| MGQ_MpBattlesHotjoin.take_party_offers(offers) }
 rescue => e
   MGQ_MpBattlesHotjoin.log("state FAILED: #{e.class}: #{e.message}")
 end

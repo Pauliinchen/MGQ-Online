@@ -2,6 +2,7 @@
 #  catchup_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-14: Carried out the roster's growth in each frame, as the map's update does
 #                            - Carried out the story's changes that wait first in each frame, as their script loads first
 #      Paulinchen  2026-11-06: Dropped the stand-in of the base form, which no screen builds
@@ -70,6 +71,7 @@ module MGQ_MpOverworldSync
   def self.route(field, &block); ($routes ||= {})[field] = block; end
   # Records a tick in $ticks.
   def self.on_tick(&block); ($ticks ||= []) << block; end
+  def self.on_frame(*); end
   # Takes state fields and sends none.
   def self.state_fields(*); end
 end

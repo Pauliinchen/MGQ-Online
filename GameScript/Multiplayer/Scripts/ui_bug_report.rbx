@@ -2,6 +2,7 @@
 #  ui_bug_report.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the DLL the scene in front and the hotkey as they change instead of every frame
 #      Paulinchen  2026-11-13: Added how the runs handed to the player stand to the public facts
 #      Paulinchen  2026-11-07: Asked the Mod Framework alone whether a scene is a mod's menu scene, dropping the way of older versions
 #      Paulinchen  2026-11-06: Named each member's base level, as the game keeps every kind of level in one Hash
@@ -109,13 +110,25 @@ module MGQ_MpBugReport
   TRANSLATED_VARIABLE = "Overall Events Progress"
   UNTRANSLATED_VARIABLE = "総合イベント進行度"
 
-  # The DLL's topic of a frame, see ReportTopics.TickTopic: whether to take the screenshot now.
-  TICK_TOPIC = "report.tick"
+  # The DLL's topic of the scene in front, once it changed, see scene_of.
+  SCENE_TOPIC = "report.scene"
+
+  # What the DLL reads of the scene in front, see scene_values.
+  SCENE_FIELDS = %w(name place in_world map_ready shown typing)
+
+  # The DLL's topic of the hotkey pressed.
+  HOTKEY_TOPIC = "report.hotkey"
+
+  # The DLL's event that has the game take the screenshot the hotkey asked for now.
+  SNAP_EVENT = "report.snap"
+
+  # The DLL's event of whether a report waits whose form opens on the map, once it changed.
+  READY_EVENT = "report.ready"
 
   # The DLL's topic of the screenshot taken: whether the form opens now.
   SNAPPED_TOPIC = "report.snapped"
 
-  # The DLL's topic of the map's update: whether the form opens now.
+  # The DLL's topic of the map's update while a report is ready: whether the form opens now.
   MAP_TOPIC = "report.on_map"
 
   # The DLL's topic that tells why the wheel's choice is refused, nil while it may be taken.
@@ -157,6 +170,9 @@ module MGQ_MpBugReport
   # The form, from its opening to its closing, nil while none is open.
   @form = nil
 
+  # Whether a report waits whose form opens on the map, as the DLL told last.
+  @ready = false
+
   extend MGQ_MpLog
 
   # What starts this script's lines in the log.
@@ -167,8 +183,8 @@ module MGQ_MpBugReport
     attr_reader :form
   end
 
-  # Hands the DLL the frame with the hotkey, and takes the screenshot when the DLL says so. Called
-  # by overworld_sync.rbx every frame in every scene.
+  # Tells the DLL the scene in front once it changed, and a press of the hotkey, which it answers on
+  # the next frame. Called by overworld_sync.rbx every frame in every scene.
   #
   # @param _in_world [Boolean] Whether a world is open.
   def self.tick(_in_world)
@@ -177,17 +193,24 @@ module MGQ_MpBugReport
     return unless MGQ_Multiplayer::Bridge.open?
 
     scene = SceneManager.scene
-    frame = { "scene" => scene_of(scene), "hotkey" => hotkey }
-    frame.update(asked_in(scene)) if hotkey
-    snap if MGQ_Multiplayer::Bridge.call(TICK_TOPIC, frame) == true
+    values = scene_values(scene)
+    MGQ_Multiplayer::Bridge.tell(SCENE_TOPIC, values) { scene_of(scene, values) }
+    MGQ_Multiplayer::Bridge.stage(HOTKEY_TOPIC, asked_in(scene).merge("scene" => scene_of(scene, values))) if hotkey
   rescue => e
     log_once(:tick, "tick failed: #{e.class}: #{e.message}")
+  end
+
+  # Takes whether a report waits whose form opens on the map, once it changed.
+  #
+  # @param ready [Boolean] Whether one does.
+  def self.take_ready(ready)
+    @ready = ready
   end
 
   # Opens the form of the report that waits, once the DLL finds the player free on the map. Called
   # by the map every frame.
   def self.on_map
-    return unless MGQ_Multiplayer::Bridge.open?
+    return unless @ready && MGQ_Multiplayer::Bridge.open?
 
     open_form if MGQ_Multiplayer::Bridge.call(MAP_TOPIC, scene_of(SceneManager.scene)) == true
   rescue => e
@@ -237,13 +260,22 @@ module MGQ_MpBugReport
     pairs.map { |label, value| [label.to_s, value.to_s] }
   end
 
+  # Reads what the DLL reads of the scene in front, see ReportTopics.
+  #
+  # @param scene [Scene_Base, nil] The scene in front.
+  # @return [Array] The values of SCENE_FIELDS.
+  def self.scene_values(scene)
+    [scene.class.name.to_s, place_of(scene), MGQ_MpOverworldSync.in_world? ? true : false, map_ready?, MGQ_MpNotices.shown? ? true : false,
+     UI.typing? ? true : false]
+  end
+
   # Tells the DLL what the scene in front is, see ReportTopics.
   #
   # @param scene [Scene_Base, nil] The scene in front.
+  # @param values [Array] What is read of it, see scene_values.
   # @return [Hash] The scene.
-  def self.scene_of(scene)
-    { "name" => scene.class.name.to_s, "place" => place_of(scene), "in_world" => MGQ_MpOverworldSync.in_world? ? true : false,
-      "map_ready" => map_ready?, "shown" => MGQ_MpNotices.shown? ? true : false, "typing" => UI.typing? ? true : false }
+  def self.scene_of(scene, values = scene_values(scene))
+    Hash[SCENE_FIELDS.zip(values)]
   end
 
   # Tells what kind of scene the report is asked for or waits in.
@@ -253,9 +285,9 @@ module MGQ_MpBugReport
   #   "waiting_menu", "menu" or "other".
   def self.place_of(scene)
     return "form" if @form
-    return "title" if scene.nil? || scene.class.name.to_s =~ REFUSED_SCENES
     return "map" if scene.is_a?(Scene_Map)
     return "battle" if scene.is_a?(Scene_Battle)
+    return "title" if scene.nil? || scene.class.name.to_s =~ REFUSED_SCENES
     return "waiting_menu" if UI.menu_screen?(scene)
 
     scene.is_a?(Scene_MenuBase) ? "menu" : "other"
@@ -582,6 +614,8 @@ end
 begin
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpBugReport.tick(in_world) }
   MGQ_MpActions.wheel_choice(MGQ_MpBugReport::WHEEL_ORDER) { MGQ_MpBugReport.wheel_option }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBugReport::SNAP_EVENT) { |_now| MGQ_MpBugReport.snap }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBugReport::READY_EVENT) { |ready| MGQ_MpBugReport.take_ready(ready) }
   MGQ_Multiplayer::Bridge.on(MGQ_MpBugReport::SOUND_EVENT) { |name| MGQ_MpBugReport.play(name) }
   MGQ_Multiplayer::Bridge.on(MGQ_MpBugReport::NOTICE_EVENT) { |notice| MGQ_MpBugReport.notice(notice) }
   MGQ_Multiplayer::Bridge.on(MGQ_MpBugReport::CHAT_LINE_EVENT) { |text| MGQ_MpBugReport.chat_line(text) }

@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Checked that the hooks of an open world leave the game once the DLL heard that the world closed
+#                            - Read the player's state by its values
 #      Paulinchen  2026-11-11: Checked that a state field changed in place and a Float each reach the DLL once
 #      Paulinchen  2026-11-09: Checked that an outline drawn in an earlier look is freed once no follower shows it
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
@@ -148,21 +149,23 @@ world_frame
 check("a step is handed over once", $staged_world.map { |_, frame| frame["state"]["x"] }, [4])
 $staged_world.clear
 
-# A script's field changed in place, as a trade invite names one more player, and a Float, which
-# the bridge carries as text, are each handed over once.
+# A script's field that changed, a field left out and a Float, which the bridge carries as text, are
+# each handed over once.
 named = []
 rate = 1.0
-MGQ_MpOverworldSync.state_fields { { "trading_to" => named, "rate" => rate } }
+MGQ_MpOverworldSync.state_fields("trading_to", "rate", "left_out") { [named, rate, nil] }
 world_frame
-named << "friend"
+named = ["friend"]
 world_frame
 world_frame
 rate = 1.5
 world_frame
 world_frame
-check("a field changed in place and a Float go over once each",
+check("a changed field and a Float go over once each",
       $staged_world.map { |_, frame| frame["state"].values_at("trading_to", "rate") }, [[[], "1.0"], [["friend"], "1.0"], [["friend"], "1.5"]])
+check("a field without a value stays out of the state", own_state.key?("left_out"), false)
 MGQ_MpOverworldSync.instance_variable_get(:@handlers)[:state_fields].pop
+MGQ_MpOverworldSync.state_names.pop
 world_frame
 $staged_world.clear
 
@@ -441,7 +444,7 @@ check("an invite can be stopped", option(LEAVE), ["Stop inviting", true])
 $inbox << entry("message", 2, told(friend.merge("map" => "5", "x" => "21", "y" => "22", "party" => my_party)))
 take_party(my_party, [MGQ_MpOverworldSync::Peers.at(2)], 2)
 $teleport_view = teleport_view(2 => teleport_offer("Teleport to Friend", "You are with Friend already."))
-MGQ_MpOverworldSync.tick
+world_frame
 check("once the DLL counts the friend in, the invite has no frames left", [MGQ_MpCoop::Party.inviting?, MGQ_MpCoop::Party.invite_frames_left], [false, 0])
 check("members", MGQ_MpCoop::Party.members.map { |peer| peer.state["name"] }, ["Friend"])
 MGQ_MpOverworld.update_ghosts
@@ -454,7 +457,7 @@ check("a member is not invited again, the wheel offers the teleport to the leade
 $teleport_view = nil
 
 # A member's ghost has the followers they show, which step where the one before stood.
-check("followers are told only once shown", MGQ_MpOverworldSync::Me.current.values_at("trail", "follow"), [[], 0])
+check("followers are told only once shown", own_state.values_at("trail", "follow"), [[], 0])
 [21, 22, 23, 24].each do |x|
   $inbox << entry("message", 2, told(friend.merge("map" => "5", "x" => x.to_s, "y" => "22", "party" => my_party, "trail" => [["Actor5", 1], ["Actor6", 2]])))
   MGQ_MpOverworldSync.tick
@@ -600,8 +603,8 @@ check("a script's message keeps its body", $taken_battle, [["join", "first line	
 third"]])
 
 # A state may carry a field named like a route: the marker keeps it a state.
-MGQ_MpOverworldSync.state_fields { { "battle" => "clash", "kept" => 1 } }
-state = MGQ_MpOverworldSync::Me.current
+MGQ_MpOverworldSync.state_fields("battle", "kept") { ["clash", 1] }
+state = own_state
 check("a state keeps a field named like a route, and carries the marker", [state["battle"], state["kept"], state["state"]], ["clash", 1, 1])
 $taken_battle = nil
 $inbox << entry("message", 2, told(friend.merge("x" => "12", "battle" => "clash")))
@@ -723,7 +726,7 @@ MGQ_MpCoop::Party.remove(far)
 check("and removes a member through the DLL", $party_calls.last, ["remove", 4])
 take_party("me-p2", [far], 4)
 $teleport_view = teleport_view(4 => teleport_offer("Teleport to #{far.state['name']}"))
-MGQ_MpOverworldSync.tick
+world_frame
 check("a member may not invite, and teleports to the leader with the wheel's party choice instead",
       [MGQ_MpCoop::Party.may_invite?, MGQ_MpCoop::Offers.invite_refusal("full"), MGQ_MpActions.wheel_options[PARTY].text.start_with?("Teleport to ")],
       [false, "Only the party's leader invites.", true])
@@ -829,11 +832,11 @@ $staged_world.clear
 SceneManager.scene = Scene_Title.new
 $game_player.x += 1
 world_frame
-check("on the title screen the DLL is handed no state", [$staged_world.map { |_, frame| frame["state"] }, me.current], [[nil], nil])
+check("on the title screen the DLL is handed no state", [$staged_world.map { |_, frame| frame["state"] }, me.values], [[nil], nil])
 SceneManager.scene = Scene_Base.new
 $new_game_pending = true
 world_frame
-check("nor while a world's new game waits there, as through the world screen's fade-out", me.current, nil)
+check("nor while a world's new game waits there, as through the world screen's fade-out", me.values, nil)
 $new_game_pending = false
 SceneManager.scene = Scene_Map.new
 world_frame

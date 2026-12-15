@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the DLL the player's frame through the bridge's tell
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-11: Took whether the player is free from the reason trades and joins share, which a story hold and a teleport due count in
 #                            - Logged why the player could not accept a challenge
 #      Paulinchen  2026-11-08: Read standing near from the DLL
@@ -53,7 +55,7 @@ module MGQ_MpBattlesDuel
   # request and offer shares.
   CHALLENGE_COLOR = MGQ_MpActions::LINE_COLOR
 
-  # The bridge topic the player's frame goes to the DLL by, see before_frame.
+  # The bridge topic the player's frame goes to the DLL by, see tell_frame.
   FRAME_TOPIC = "duel.frame"
 
   # The bridge topic a duel message the route took goes to the DLL by, see forward.
@@ -111,9 +113,6 @@ module MGQ_MpBattlesDuel
 
   # The duel waiting to start once this player is back on the map, nil when none waits.
   @pending = nil
-
-  # The player's frame as handed to the DLL last.
-  @staged = nil
 
   # The other player's team read last and its members, which the duel that starts with it keeps.
   @read = nil
@@ -233,20 +232,14 @@ module MGQ_MpBattlesDuel
     @view = view if view.is_a?(Hash)
   end
 
-  # Hands the DLL whether the player is free on the map and the game's fingerprint, once they
-  # changed. Called before every frame's Graphics.update, so the frame's batch carries them before
-  # the drain.
-  def self.before_frame
-    return unless MGQ_Multiplayer::Bridge.has?(FRAME_TOPIC)
-
-    in_world = MGQ_MpOverworldSync.in_world?
-    frame = { "free" => in_world && free? ? true : false, "game" => in_world ? MGQ_MpBattlesPvp::Team.game.to_s : "" }
-    return if frame == @staged
-
-    @staged = frame
-    MGQ_Multiplayer::Bridge.stage(FRAME_TOPIC, frame)
-  rescue => e
-    log_once(:before_frame, "handing the DLL the player's frame failed: #{e.class}: #{e.message}")
+  # Tells the DLL whether the player is free on the map and the game's fingerprint. Called before
+  # every frame.
+  #
+  # @param in_world [Boolean] Whether a world is open.
+  def self.tell_frame(in_world)
+    free = in_world && free? ? true : false
+    game = in_world ? MGQ_MpBattlesPvp::Team.game.to_s : ""
+    MGQ_Multiplayer::Bridge.tell(FRAME_TOPIC, [free, game]) { { "free" => free, "game" => game } }
   end
 
   # Forgets the duel waiting to start once no world is open. Called every frame in every scene.
@@ -263,9 +256,10 @@ module MGQ_MpBattlesDuel
   #
   # They are not named "duel", which marks the messages the DLL takes.
   #
-  # @return [Hash] The fields.
+  # @return [Array] Whether the player challenges the others, 0 or 1, the ids of those they name, and
+  #   whether they want Backlines, 0 or 1.
   def self.state_fields
-    { "challenge" => inviting? ? 1 : 0, "challenge_to" => targets, "challenge_backline" => MGQ_MpBattlesPvp::Backline.wanted? ? 1 : 0 }
+    [inviting? ? 1 : 0, targets, MGQ_MpBattlesPvp::Backline.wanted? ? 1 : 0]
   end
 
   # Words another player's challenge, with the Backline when their duels have it, which a team
@@ -502,7 +496,8 @@ begin
   MGQ_MpOverworldSync.route("duel") { |peer, message| MGQ_MpBattlesDuel.forward(peer, message) }
   MGQ_MpCoop.route("duel_call") { |peer, message| MGQ_MpBattlesDuel.forward(peer, message) }
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpBattlesDuel.tick(in_world) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpBattlesDuel.state_fields }
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpBattlesDuel.tell_frame(in_world) }
+  MGQ_MpOverworldSync.state_fields("challenge", "challenge_to", "challenge_backline") { MGQ_MpBattlesDuel.state_fields }
   MGQ_MpOverworldSync.label_line { |peer| MGQ_MpBattlesDuel.label_line(peer) }
 rescue => e
   MGQ_MpBattlesDuel.log("overworld sync FAILED: #{e.class}: #{e.message}")
@@ -535,9 +530,6 @@ end
 # Game hooks, through core_hooks.rbx.
 
 begin
-  # Before every frame, hands the DLL whether the player is free, which the frame's batch carries
-  # before the drain.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_duel", :world => true) { MGQ_MpBattlesDuel.before_frame }
   MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_duel", :world => true) { MGQ_MpBattlesDuel.on_map unless scene_changing? }
 rescue => e
   MGQ_MpBattlesDuel.log("hooks FAILED: #{e.class}: #{e.message}")

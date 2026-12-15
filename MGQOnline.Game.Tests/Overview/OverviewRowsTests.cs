@@ -2,6 +2,7 @@
 //  OverviewRowsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Set the player's place before reading the overview's fields
 //      Paulinchen  2026-11-06: Built its world instead of reading a recorded one
 //      Paulinchen  2026-10-31: Created
 //
@@ -48,7 +49,7 @@ public sealed class OverviewRowsTests
         party.Tell(5, ("id", "p0000005"), ("name", "Alma"), ("map", "3"), ("lv", "12"), ("progress", "1"), ("place", "Ilias Village"));
         var state = new OverviewState();
         state.Take(new OverviewReading(30, 28, "2:alice", false));
-        state.Fields("Ilias Village", true);
+        state.Place = "Ilias Village";
         return (party, state);
     }
 }

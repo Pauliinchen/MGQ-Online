@@ -2,6 +2,7 @@
 //  OverviewTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took where the player is once it changed and posted the state's fields in the frame step
 //      Paulinchen  2026-11-09: Handed the head's values with their captions apart from its lines
 //                            - Handed the labels of every entry of a page, those of folded groups too
 //      Paulinchen  2026-11-08: Walked the quests over the game's events and took their messages as the scripts look them up
@@ -53,8 +54,9 @@ internal static class OverviewTopics
     public const string Tell = "overview.tell";
 
     /// <summary>
-    /// Keeps where the player is and writes the fields the overview adds to the player's state: the
-    /// place in; <c>place</c>, <c>lv</c>, <c>progress</c> and in a Raid World <c>flv</c> out.
+    /// The topic that takes where the player is, once it changed; and the event of the fields the
+    /// overview adds to the player's state, once they changed: <c>place</c>, <c>lv</c>,
+    /// <c>progress</c> and in a Raid World <c>flv</c>.
     /// </summary>
     public const string Fields = "overview.fields";
 
@@ -139,9 +141,15 @@ internal static class OverviewTopics
             {
                 drained.Events.Post(ReadEvent, true);
             }
+
+            drained.Events.PostChanged(Fields, FieldsOf(state.Fields(room.Raid)));
         });
         context.Register(Tell, (_, request) => TellOf(state, request.AsHash()));
-        context.Register(Fields, (_, request) => FieldsOf(state.Fields(request.AsText(), room.Raid)));
+        context.Register(Fields, (_, request) =>
+        {
+            state.Place = request.AsText();
+            return null;
+        });
         var feed = new OverviewFeed();
         context.Register(Rows, (asked, request) => RowsOf(feed, asked.Frame, request.AsHash(), name => OverviewRows.All(room, state, name)));
         var folds = new OverviewFolds();

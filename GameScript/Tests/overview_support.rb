@@ -2,6 +2,7 @@
 #  overview_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Left the overview's fields to the DLL's event
 #      Paulinchen  2026-11-08: Answered the quest walk
 #      Paulinchen  2026-11-05: Answered the World overview's models with the values each test sets instead of a copy of the C# rules
 #      Paulinchen  2026-11-01: Created
@@ -85,7 +86,6 @@ class OverviewAnswers
     end
 
     case topic
-    when "overview.fields" then { "place" => request }
     when "overview.rows" then request["serial"] == @serial ? nil : @lists.merge("serial" => @serial)
     when "overview.world", "overview.quests", "overview.unlocks" then EMPTY_PAGE
     end

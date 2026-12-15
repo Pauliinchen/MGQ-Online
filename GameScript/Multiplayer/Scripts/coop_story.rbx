@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote the leader's kept values and the route's side switches through the story's one writer past the game's setters
 #      Paulinchen  2026-11-13: Numbered the leader's changes of the story, and asked for the whole story again after a missed change or a reconnect
 #      Paulinchen  2026-11-05: Kept the story's writes by [kind, key] with their values, and handed the DLL a member's writes and runs as they are
@@ -498,15 +499,15 @@ module MGQ_MpCoopStory
   # The fields the party's story adds to the state the player's game tells the others: how far
   # the player's own story is, and the leader whose story they follow.
   #
-  # @return [Hash] "sm": the values of markers_of; "ssync": the leader's id, empty
-  #   for none.
+  # @return [Array, nil] "sm": the values of markers_of; "ssync": the leader's id, empty
+  #   for none; nil before a story is loaded.
   def self.state_fields
-    return {} unless $game_variables
+    return nil unless $game_variables
 
-    { "sm" => own_markers, "ssync" => follows_leader? ? @sync_with.to_s : "" }
+    [own_markers, follows_leader? ? @sync_with.to_s : ""]
   rescue => e
     log_once(:state_fields, "telling the story's progress failed: #{e.class}: #{e.message}")
-    {}
+    nil
   end
 
   # As leader, tells the player which members start or stop following their story, and why, as the
@@ -1676,7 +1677,7 @@ end
 
 begin
   MGQ_MpCoop.route("story") { |peer, message| MGQ_MpCoopStory.take(peer, message) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpCoopStory.state_fields }
+  MGQ_MpOverworldSync.state_fields("sm", "ssync") { MGQ_MpCoopStory.state_fields }
 rescue => e
   MGQ_MpCoopStory.log("co-op FAILED: #{e.class}: #{e.message}")
 end

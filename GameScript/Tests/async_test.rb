@@ -2,6 +2,7 @@
 #  async_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-12-14: Dropped the checks of the switch at once between the map and menus, which the Mod Framework makes now
 #                            - Dropped the parallax and picture sprites of the map's sprites, which a hidden live map no longer lets go of
 #      Paulinchen  2026-11-11: Gave the map's sprites a parallax and picture sprites, which a hidden live map lets go of
@@ -173,6 +174,7 @@ end
 module MGQ_MpOverworldSync
   def self.route(*); end
   def self.on_tick(*); end
+  def self.on_frame(*); end
   def self.state_fields(*); end
   def self.busy_scene(*); end
   def self.on_observe(*); end

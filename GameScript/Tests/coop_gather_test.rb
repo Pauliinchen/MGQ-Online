@@ -2,6 +2,7 @@
 #  coop_gather_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-05: Checked that forgetting a call logs no false entry for a story it did not hold
 #                            - Answered the calls, the hold and the offers with fixed values and checked what goes to the DLL and what the player gets of its answers
 #                            - Told whether a telling moves the world's story on as true or false
@@ -94,6 +95,7 @@ module MGQ_MpOverworldSync
   # The other players in the world, each a Peer of a seat and the state they told.
   module Peers; Peer = Struct.new(:seat, :state); end
   def self.on_tick(&block); $tick = block; end
+  def self.on_frame(*); end
   def self.notice(text); ($notices ||= []) << text; end
 end
 # Stands in for the party, led by $leader, whose one member is $member.

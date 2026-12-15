@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote an outcome's switches and variables and a route's start through the story's one writer past the game's setters
 #                            - Told whether the world's route waits to be confirmed or its own half to play, so the route fix plays it once
 #                            - Told whether any route's own half waits, which holds every other story event until it played
@@ -413,9 +414,9 @@ module MGQ_MpCoopChoices
   # The fields the choices add to the state the player's game tells the others: the members the
   # player, as leader, offers to bring their story up to theirs.
   #
-  # @return [Hash] "ssoffer": each member's id to the offer's number.
+  # @return [Array<Hash>] "ssoffer": each member's id to the offer's number.
   def self.state_fields
-    { "ssoffer" => Hash[@offers.map { |id, offer| [id, offer[:nonce]] }] }
+    [Hash[@offers.map { |id, offer| [id, offer[:nonce]] }]]
   end
 
   # As leader, offers a member to bring their story up to the player's.
@@ -1297,7 +1298,7 @@ end
 
 begin
   MGQ_MpCoop.route("choices") { |peer, message| MGQ_MpCoopChoices.take(peer, message) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpCoopChoices.state_fields }
+  MGQ_MpOverworldSync.state_fields("ssoffer") { MGQ_MpCoopChoices.state_fields }
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpCoopChoices.forget("the world closed") unless in_world }
   MGQ_MpActions.offer(MGQ_MpCoopChoices::Offers)
 rescue => e

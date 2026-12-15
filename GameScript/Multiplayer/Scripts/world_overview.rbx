@@ -2,6 +2,8 @@
 #  world_overview.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the state's fields as bare values in the names' order
+#                            - Told the DLL where the player is only once it changed and took the state's fields as it tells them
 #      Paulinchen  2026-11-11: Dropped the shortening of places, which no box calls any more
 #      Paulinchen  2026-11-09: Let another mod's tab set the key help through its id and the tab showing
 #      Paulinchen  2026-11-08: Removed the Looks struct, the pages showing characters as avatars
@@ -114,8 +116,12 @@ module MGQ_MpWorldOverview
   # The topic that keeps what the game read of the player's levels and story, and says what changed.
   TELL_TOPIC = "overview.tell"
 
-  # The topic that keeps where the player is and answers the fields of the state the player tells.
+  # The topic that takes where the player is, and the event of the fields of the state the player tells.
   FIELDS_TOPIC = "overview.fields"
+
+  # The fields of the state: where the player is, their formation's highest level, their place in
+  # the story, and in a Raid World their Frontline's highest level.
+  FIELDS = %w(place lv progress flv)
 
   # The topic that hands out the lists of players: the Players page, the party, a Raid World's party
   # and the players on the map, each row [seat, name, place, level, story, ping, scene, member,
@@ -481,17 +487,24 @@ module MGQ_MpWorldOverview
     log("telling the others failed: #{e.class}: #{e.message}")
   end
 
-  # The fields the overview adds to the state the player's game tells the others, as the DLL keeps
-  # them, where the player is handed over each time.
+  # The fields the overview adds to the state the player's game tells the others, as the DLL told
+  # them last.
   #
-  # @return [Hash] Where the player is, their formation's highest level and their place in the story,
-  #   and in a Raid World their Frontline's highest level; the place alone while the DLL does not answer.
+  # @return [Array] The values of FIELDS; the place alone before the DLL told any.
   def self.state_fields
-    here = place
-    MGQ_Multiplayer::Bridge.call(FIELDS_TOPIC, here) || { "place" => here }
-  rescue => e
-    log_once(:fields, "telling where the player is failed: #{e.class}: #{e.message}")
-    { "place" => here }
+    @fields || [place]
+  end
+
+  # Tells the DLL where the player is once it changed. Called before every frame in a world.
+  def self.tell_place
+    MGQ_Multiplayer::Bridge.tell(FIELDS_TOPIC, place) if $game_map
+  end
+
+  # Takes the fields the DLL tells, once they changed.
+  #
+  # @param fields [Hash] The values by the names of FIELDS.
+  def self.take_fields(fields)
+    @fields = fields.values_at(*FIELDS)
   end
 
   # Names where the player is: the map's name as the game shows it, empty on a map the game names
@@ -860,7 +873,9 @@ end
 # What the overview takes part in of the world's messages, through overworld_sync.rbx.
 
 begin
-  MGQ_MpOverworldSync.state_fields { MGQ_MpWorldOverview.state_fields }
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpWorldOverview.tell_place if in_world }
+  MGQ_MpOverworldSync.state_fields(*MGQ_MpWorldOverview::FIELDS) { MGQ_MpWorldOverview.state_fields }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpWorldOverview::FIELDS_TOPIC) { |fields| MGQ_MpWorldOverview.take_fields(fields) }
   MGQ_Multiplayer::Bridge.on(MGQ_MpWorldOverview::READ_EVENT) { |_read| MGQ_MpWorldOverview.tell }
 rescue => e
   MGQ_MpWorldOverview.log("overworld sync FAILED: #{e.class}: #{e.message}")

@@ -2,6 +2,7 @@
 //  OverviewStateTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Set the player's place before reading the overview's fields
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-10-31: Created
 //
@@ -30,6 +31,7 @@ public sealed class OverviewStateTests
 
         state.Take(new OverviewReading(5, 5, "3:chaos", true));
 
-        Assert.Equal(new OverviewFields("Sabasa", 30, "3:chaos", 25), state.Fields("Sabasa", true));
+        state.Place = "Sabasa";
+        Assert.Equal(new OverviewFields("Sabasa", 30, "3:chaos", 25), state.Fields(true));
     }
 }

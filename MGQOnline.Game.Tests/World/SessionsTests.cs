@@ -2,6 +2,7 @@
 //  SessionsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Read the join prompt's frame without a scene change
 //      Paulinchen  2026-11-08: Checked that the Join Battle hotkey offers the nearest frozen fight within its reach
 //      Paulinchen  2026-11-05: Checked that a battle under the Library or Config is asked and offered, a player merely in the background not, and a Classic world's encounter asks none
 //                            - Checked the battle a host's state tells, open, full and ending, on the join prompt
@@ -249,14 +250,14 @@ public sealed class SessionsTests
     /// <param name="pressed">Whether the hotkey went down.</param>
     /// <param name="sides">The side battles the scripts name.</param>
     /// <returns>The frame.</returns>
-    private static JoinFrame Frame(bool pressed, IReadOnlyList<JoinSide>? sides) => new(true, pressed, false, new JoinBusy(null, null), sides, []);
+    private static JoinFrame Frame(bool pressed, IReadOnlyList<JoinSide>? sides) => new(true, pressed, new JoinBusy(null, null), sides, []);
 
     /// <summary>
     /// Makes a frame on the map in which the join prompt reads the hotkey, with frozen fights on the map.
     /// </summary>
     /// <param name="frozen">The frozen fights the scripts name.</param>
     /// <returns>The frame.</returns>
-    private static JoinFrame Frozen(params JoinFreeze[] frozen) => new(true, false, false, new JoinBusy(null, null), null, frozen);
+    private static JoinFrame Frozen(params JoinFreeze[] frozen) => new(true, false, new JoinBusy(null, null), null, frozen);
 
     /// <summary>
     /// Makes a random encounter against troop 50 that asks a running battle.

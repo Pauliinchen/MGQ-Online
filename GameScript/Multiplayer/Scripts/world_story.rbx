@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote the relay's switches through the story's one writer past the game's setters
 #                            - Laid the relay's story and sent the player's writes without a frozen fight's holds
 #                            - Played the route's own half before any other story event once the save's side differs from the world's route
@@ -395,12 +396,12 @@ module MGQ_MpWorldStory
 
   # The fields the world's story adds to the state the player's game tells the others.
   #
-  # @return [Hash] "trk", the player's track, while the relay placed them.
+  # @return [Array, nil] "trk", the player's track, nil before the relay placed them.
   def self.state_fields
     track = active? ? self.track : nil
-    track ? { "trk" => track } : {}
+    track ? [track] : nil
   rescue
-    {}
+    nil
   end
 
   # Takes the requests of the player the relay did not keep as written: a route variable another
@@ -1477,7 +1478,7 @@ end
 
 begin
   MGQ_MpOverworldSync.route(MGQ_MpOverworldSync::STORY_FIELD) { |_peer, message| MGQ_MpWorldStory.pushed(message) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpWorldStory.state_fields }
+  MGQ_MpOverworldSync.state_fields("trk") { MGQ_MpWorldStory.state_fields }
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpWorldStory.close unless in_world }
   MGQ_Multiplayer::Bridge.on(MGQ_MpWorldStory::STATUS_EVENT) { |status| MGQ_MpWorldStory.status = status }
   MGQ_Multiplayer::Bridge.on(MGQ_MpWorldStory::REFUSED_EVENT) { |refusals| MGQ_MpWorldStory.refused(refusals) }

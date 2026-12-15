@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-15: Asked the Mod Framework which common event starts by itself now, in place of a search through all of them every frame
 #                            - Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Said that a member reads behind the leader where pages the leader moved past are skipped
 #                            - Held story while the own half of the world's route waits to play
@@ -1138,9 +1139,9 @@ module MGQ_MpCoopEvents
 
   # The fields the party's events add to the state the player's game tells the others.
   #
-  # @return [Hash] "telling": true while the player's story scene plays for the party.
+  # @return [Array<Boolean>] "telling": true while the player's story scene plays for the party.
   def self.state_fields
-    { "telling" => story_playing? ? true : false }
+    [story_playing? ? true : false]
   end
 
   # Reports whether the player shares the chests they open: with their party in a Classic world.
@@ -1903,7 +1904,7 @@ begin
   MGQ_MpCoop.route("replay") { |peer, message| MGQ_MpCoopEvents.take_entry(peer, message) }
   MGQ_MpCoop.route("pevent") { |peer, message| MGQ_MpCoopEvents.take(peer, message) }
   MGQ_MpCoop.route_map("pevent") { |peer, message| MGQ_MpCoopEvents.take(peer, message) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpCoopEvents.state_fields }
+  MGQ_MpOverworldSync.state_fields("telling") { MGQ_MpCoopEvents.state_fields }
 rescue => e
   MGQ_MpCoopEvents.log("co-op FAILED: #{e.class}: #{e.message}")
 end

@@ -2,6 +2,7 @@
 #  trade.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-11: Emptied the sockets of a copy given away, so its gems no longer come back into the bag
 #                            - Took why the player is busy from the reason duels and joins share, which a teleport due counts in
 #      Paulinchen  2026-11-09: Counted room only for the copies the game caps, so an offer of plain items no longer crashes
@@ -327,9 +328,9 @@ module MGQ_MpTrade
   # The fields the trade adds to the state the player's game tells the others. They are not named
   # "trade", which marks the messages of a trade.
   #
-  # @return [Hash] The fields.
+  # @return [Array] Whether the player offers to trade, and the ids of those they name.
   def self.state_fields
-    { "trading" => inviting? ? true : false, "trading_to" => targets }
+    [inviting? ? true : false, targets]
   end
 
   # Tells what the line above a ghost's name says: their trade offer, when it reaches the player.
@@ -1234,7 +1235,7 @@ end
 
 begin
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpTrade.tick(in_world) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpTrade.state_fields }
+  MGQ_MpOverworldSync.state_fields("trading", "trading_to") { MGQ_MpTrade.state_fields }
   MGQ_MpOverworldSync.label_line { |peer| MGQ_MpTrade.label_line(peer) }
 rescue => e
   MGQ_MpTrade.log("overworld sync FAILED: #{e.class}: #{e.message}")

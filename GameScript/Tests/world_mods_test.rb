@@ -2,6 +2,7 @@
 #  world_mods_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-12-14: Checked that the world's settings wait for the end of Settings and that one no longer shared is not written then
 #                            - Named Settings > Mods in the check names
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
@@ -190,7 +191,8 @@ module MGQ_MpOverworldSync
   # Keeps the handler of a player leaving.
   def self.on_leave(&block); @leave = block; end
   # Keeps a block of state fields.
-  def self.state_fields(&block); @fields << block; end
+  def self.state_fields(*_names, &block); @fields << block; end
+  def self.on_frame(*); end
   # Records a send in $told, failing while $tell_fails.
   def self.tell(seat, fields, body = ""); $told << [seat, fields, body] unless $tell_fails; !$tell_fails; end
   # Names a player for the log.

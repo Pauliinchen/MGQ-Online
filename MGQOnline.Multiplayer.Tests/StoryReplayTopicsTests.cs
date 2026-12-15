@@ -2,6 +2,7 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took whether a run waits as an event
 //      Paulinchen  2026-11-18: Covered a run that stopped with nothing of the player's own that can change being given up at once, and such a wait of an older save judged again
 //      Paulinchen  2026-11-14: Covered the catch-up's look being told that a page of the history waiting in the log was derived already
 //                            - Covered a key item the story gives again after the own runs used it up coming by its later gift
@@ -369,7 +370,7 @@ public sealed class StoryReplayTopicsTests
         choice["inputs"] = new RubyArray { new RubyArray { new RubyArray { Page(1, 10, 1), 102, 0 }, 0, "choice", 1 } };
         Call(StoryTopics.ReplayQueueTopic, choice);
         Call(StoryTopics.ReplayQueueTopic, Entry());
-        RubyHash Next(RubyArray values) => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values }, { "asking", false } }).AsHash();
+        RubyHash Next(RubyArray values) => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values } }).AsHash();
 
         RubyHash first = Next([]);
         RubyHash later = Next([Row(Self(1, 7, "A"), false)]);
@@ -383,8 +384,8 @@ public sealed class StoryReplayTopicsTests
 
     /// <summary>
     /// Asserts that a run whose replay asks the player while another replay waits for their answer
-    /// is held until that answer came: it is not picked while the scripts ask, and is picked and
-    /// replayed once they no longer do.
+    /// is held until that answer came: the scripts hear of no run to take while they ask, and of it
+    /// again once they no longer do.
     /// </summary>
     [Fact]
     public void Next_HoldsARunThatAsksWhileAnotherWaitsForTheAnswer()
@@ -404,7 +405,14 @@ public sealed class StoryReplayTopicsTests
         Call(StoryTopics.ReplayScopesTopic, new RubyHash { { "party", true } });
         Call(StoryTopics.ReplayQueueTopic, Asking("a1"));
         Call(StoryTopics.ReplayQueueTopic, Asking("a2"));
-        RubyValue Next(bool asking) => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", asking } });
+        long frame = 0;
+        RubyValue Take() => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() } });
+        bool? Waits(bool asking)
+        {
+            Call(StoryTopics.ReplayAskingTopic, asking);
+            return Drain(++frame, StoryTopics.ReplayWaitsEvent)?.AsBool();
+        }
+
         void Done(RubyValue entry, bool later) => Call(StoryTopics.ReplayDoneTopic, later
             ? new RubyHash { { "entry", entry }, { "later", true } }
             : new RubyHash
@@ -413,12 +421,16 @@ public sealed class StoryReplayTopicsTests
                 { "has", new RubyArray() },
             });
 
-        RubyValue first = Next(false).AsHash()["entry"];
-        RubyValue second = Next(true).AsHash()["entry"];
+        Assert.True(Waits(asking: false));
+        RubyValue first = Take().AsHash()["entry"];
+        Assert.Null(Waits(asking: true));
+        RubyValue second = Take().AsHash()["entry"];
         Done(second, later: true);
-        RubyValue whileAsking = Next(true);
+        Assert.False(Waits(asking: true));
+        RubyValue whileAsking = Take();
         Done(first, later: false);
-        RubyHash answered = Next(false).AsHash();
+        Assert.True(Waits(asking: false));
+        RubyHash answered = Take().AsHash();
 
         Assert.Equal(("a1", "a2"), (first.AsHash()["id"].AsText(), second.AsHash()["id"].AsText()));
         Assert.True(whileAsking.IsNil);
@@ -747,7 +759,7 @@ public sealed class StoryReplayTopicsTests
         Call(StoryTopics.ReplayQueueTopic, Derive(8));
         Drain(10);
         RubyHash first = Next();
-        RubyHash tooSoon = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } }) as RubyHash ?? [];
+        RubyHash tooSoon = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() } }) as RubyHash ?? [];
         Done(talk, false, [], failed: true);
 
         Assert.Equal(("derived:item:665:map:1:15:1", "replay", 1L, new RubyArray { new RubyArray { 665, 1 } }), (talk["id"].AsText(), first["do"].AsText(), first["page"].AsLong(), first["only"]));
@@ -1164,7 +1176,7 @@ public sealed class StoryReplayTopicsTests
     /// Takes the run due now of the save's log, without values.
     /// </summary>
     /// <returns>The answer.</returns>
-    private RubyHash Next() => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } }).AsHash();
+    private RubyHash Next() => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() } }).AsHash();
 
     /// <summary>
     /// Ends a replay, its holdings left out.
@@ -1267,7 +1279,7 @@ public sealed class StoryReplayTopicsTests
     private RubyHash Take(RubyHash entry, RubyArray values)
     {
         Call(StoryTopics.ReplayQueueTopic, entry);
-        RubyHash answer = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values }, { "asking", false } }).AsHash();
+        RubyHash answer = Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values } }).AsHash();
         if (answer.TryGetValue("entry", out RubyValue? taken))
         {
             Assert.Equal(entry["id"], taken.AsHash()["id"]);
@@ -1351,7 +1363,14 @@ public sealed class StoryReplayTopicsTests
     /// Drains a frame.
     /// </summary>
     /// <param name="frame">The frame.</param>
-    private void Drain(long frame) => _context.Drain(frame, new byte[256 * 1024]);
+    /// <param name="topic">The topic of the event to read, <see langword="null"/> for none.</param>
+    /// <returns>The event's payload, <see langword="null"/> when the frame posted none.</returns>
+    private RubyValue? Drain(long frame, string? topic = null)
+    {
+        byte[] buffer = new byte[256 * 1024];
+        int length = _context.Drain(frame, buffer);
+        return length == 0 ? null : RubyMarshal.Read(buffer.AsSpan(0, length)).AsArray().LastOrDefault(entry => entry.AsArray()[0].AsText() == topic)?.AsArray()[1];
+    }
 
     /// <summary>
     /// A log that keeps nothing.

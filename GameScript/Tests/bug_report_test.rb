@@ -2,6 +2,7 @@
 #  bug_report_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the scene and the hotkey as they change and took the screenshot and the form by the DLL's events
 #      Paulinchen  2026-11-15: Expected the help to call the binding a keybind
 #                            - Expected the bug report hotkey named Bug Report
 #      Paulinchen  2026-11-13: Checked that the facts tell how the runs handed to the player stand
@@ -166,6 +167,7 @@ $shown = true
 # Stands in for the overworld sync, keeping each tick in $ticks; the map is free while $map_free.
 module MGQ_MpOverworldSync
   def self.on_tick(&block); $ticks << block; end
+  def self.on_frame(*); end
   def self.map_free?; $map_free; end
   def self.in_world?; $in_world; end
 end
@@ -260,7 +262,7 @@ fake, _ui, _edit = open_fake_ui { ["", 0] }
 fake.answer("ui.tree.layout") { |_changes| {} }
 $answers = {}
 $asked = []
-(%w[tick snapped on_map wheel_refusal wheel wheel_gone take_opening send closed].map { |name| "report.#{name}" } + [report::Screenshot::TOPIC]).each do |topic|
+(%w[scene hotkey snapped on_map wheel_refusal wheel wheel_gone take_opening send closed].map { |name| "report.#{name}" } + [report::Screenshot::TOPIC]).each do |topic|
   fake.answer(topic) { |request| $asked << [topic, request]; $answers.key?(topic) ? $answers[topic] : (topic == report::Screenshot::TOPIC || nil) }
 end
 sync = "2 replays waiting, the oldest for 3 min, 0 given up, 0 repaired"
@@ -277,6 +279,14 @@ def frame
   $ticks.each { |tick| tick.call($in_world) }
   SceneManager.scene.update_scene if SceneManager.scene.is_a?(Scene_Map)
   ui_frame
+end
+
+# Plays the DLL's event that has the game take the screenshot a press asked for.
+#
+# @param fake [FakeBridge] The bridge.
+def snap_now(fake)
+  fake.post("report.snap", true)
+  frame
 end
 
 # Forgets every call and answer and what was played and said, so a check reads only what follows.
@@ -297,13 +307,13 @@ end
 SceneManager.scene = Scene_Map.new
 reset
 frame
-check("each frame tells the DLL the scene, whether the map is ready, the box shows and the player types, without facts",
-      [asked("report.tick").last["scene"], asked("report.tick").last["hotkey"], asked("report.tick").last.key?("facts")],
-      [{ "name" => "Scene_Map", "place" => "map", "in_world" => true, "map_ready" => true, "shown" => true, "typing" => false }, false, false])
+frame
+check("a frame tells the DLL the scene, whether the map is ready, the box shows and the player types, once while nothing changes", $asked,
+      [["report.scene", { "name" => "Scene_Map", "place" => "map", "in_world" => true, "map_ready" => true, "shown" => true, "typing" => false }]])
 places = [Scene_Battle, Scene_Menu, Scene_ModScreen, Scene_Title, Scene_Load].map do |klass|
   SceneManager.scene = klass.new
   frame
-  asked("report.tick").last["scene"]["place"]
+  asked("report.scene").last["place"]
 end
 check("a battle, a menu, a mod's menu scene such as the story's choices, the title and any other scene each have their place", places,
       ["battle", "menu", "waiting_menu", "title", "other"])
@@ -311,34 +321,33 @@ SceneManager.scene = Scene_Map.new
 $map_free = false
 $typing = true
 frame
-check("a busy map is not ready, and typing is told", asked("report.tick").last["scene"].values_at("map_ready", "typing"), [false, true])
+check("a busy map is not ready, and typing is told", asked("report.scene").last.values_at("map_ready", "typing"), [false, true])
 $map_free = true
 $typing = false
 capture = Mod_Framework::UI::Engine::Capture
 held = capture.method(:on?)
 capture.define_singleton_method(:on?) { true }
 frame
-check("nor is a free map while a screen of a mod holds the game", asked("report.tick").last["scene"]["map_ready"], false)
+check("nor is a free map while a screen of a mod holds the game", asked("report.scene").last["map_ready"], false)
 capture.define_singleton_method(:on?, held)
 $hotkey = true
 frame
-by_hotkey = asked("report.tick").last
+by_hotkey = asked("report.hotkey").last
 check("the hotkey goes with where the player is and the report's facts and details",
-      [by_hotkey["hotkey"], by_hotkey["where"], by_hotkey["facts"].last, by_hotkey["details"].first],
-      [true, "Scene_Map, map 154", ["Where", "Scene_Map, map 154"], ["Player", "Player A (0123abcd)"]])
+      [by_hotkey["scene"]["place"], by_hotkey["where"], by_hotkey["facts"].last, by_hotkey["details"].first],
+      ["map", "Scene_Map, map 154", ["Where", "Scene_Map, map 154"], ["Player", "Player A (0123abcd)"]])
 check("nothing is snapped while the DLL does not say so", [$bitmaps, asked("report.snapped")], [[], []])
 
 # The screenshot the DLL asks for, then the form at once in a menu.
 reset
 SceneManager.scene = Scene_Menu.new
-$answers["report.tick"] = true
 $answers["report.snapped"] = true
 $answers["report.take_opening"] = true
-frame
+snap_now(fake)
 check("the screenshot hands C# the screen's bitmap by its address, with its size, and disposes it",
       [asked(report::Screenshot::TOPIC).first, $bitmaps.last.disposed?], [[$bitmaps.last.object_id * 2, 4, 2], true])
 check("then tells the DLL it was kept, in the menu", asked("report.snapped").first,
-      { "kept" => true, "scene" => asked("report.tick").last["scene"] })
+      { "kept" => true, "scene" => asked("report.scene").last })
 check("and the form opens", report.form.nil?, false)
 report.form.close
 check("closing it tells the DLL why", [asked("report.closed"), report.form], [["the script closed it"], nil])
@@ -346,17 +355,21 @@ reset
 
 # A screenshot that fails or the DLL did not keep.
 $snap_fails = true
-$answers["report.tick"] = true
-frame
+snap_now(fake)
 check("a screenshot that fails is told as not kept", asked("report.snapped").last["kept"], false)
 $snap_fails = false
 $answers[report::Screenshot::TOPIC] = false
-frame
+snap_now(fake)
 check("as is one the DLL did not keep, its bitmap disposed", [asked("report.snapped").last["kept"], $bitmaps.last.disposed?], [false, true])
 reset
 
 SceneManager.scene = Scene_Map.new
 $answers["report.on_map"] = true
+frame
+check("the map asks the DLL nothing while no report is ready", asked("report.on_map"), [])
+fake.post("report.ready", true)
+2.times { frame }
+fake.post("report.ready", false)
 frame
 check("no form opens when the DLL hands none over", [report.form, $log.last], [nil, "bug report: no report waits for a form"])
 reset

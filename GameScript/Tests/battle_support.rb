@@ -2,6 +2,7 @@
 #  battle_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Ran what the scripts tell the DLL before a frame
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-18: Told the most actions a battler may take, one unless a case sets more
 #                            - Told whether a feature keeps a battler from acting
@@ -502,6 +503,9 @@ module MGQ_MpOverworldSync
   def self.route(*); end
   def self.on_tick(*); end
   def self.state_fields(*); end
+  # Keeps what the scripts run before every frame, which before_frame runs as in a world.
+  def self.on_frame(&block); (@frames ||= []) << block; end
+  def self.before_frame; Array(@frames).each { |block| block.call(true) }; end
   def self.busy_scene(*); end
   def self.on_observe(*); end
   def self.on_leave(*); end

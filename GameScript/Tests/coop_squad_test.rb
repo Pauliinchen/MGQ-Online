@@ -2,6 +2,7 @@
 #  coop_squad_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told what the squad is read from and took the squad through the frame's exchange
 #      Paulinchen  2026-12-14: Named Settings > Mods in the check names
 #      Paulinchen  2026-11-12: Checked that a story replay sees the game's party size
 #      Paulinchen  2026-11-11: Checked that the squad read last holds while the DLL answers none
@@ -159,20 +160,24 @@ end
 module MGQ_MpOverworldSync
   @fields = []
   @ticks = []
+  @frames = []
   SQUAD_FIELD = "squad_value"
   def self.in_world?; $open; end
   # Keeps each route's block by its field.
   def self.route(field, _gate = nil, &block); (@routes ||= {})[field] = block; end
   def self.routes; @routes; end
   def self.on_tick(&block); @ticks << block; end
-  def self.state_fields(&block); @fields << block; end
+  def self.on_frame(&block); @frames << block; end
+  def self.state_fields(*_names, &block); @fields << block; end
   def self.on_observe(*); end
   def self.on_leave(*); end
   def self.label_line(*); end
-  # Merges the fields every registered block tells.
-  def self.fields; @fields.map(&:call).inject({}) { |all, f| all.merge(f) }; end
-  # Runs every registered tick.
-  def self.tick(in_world); @ticks.each { |t| t.call(in_world) }; end
+  # Plays a frame: what the scripts tell before it, the bridge's exchange and their ticks.
+  def self.tick(in_world)
+    @frames.each { |block| block.call(in_world) }
+    MGQ_Multiplayer::Bridge.frame
+    @ticks.each { |block| block.call(in_world) }
+  end
   def self.notice(text); Status.notice(text); end
   def self.who(peer); peer == :me ? "the player" : "#{peer && peer.state['name']}"; end
   # Stands in for the other players seen, kept in @all.
@@ -246,7 +251,7 @@ $game_player.followers = [1, 2, 3].map { |index| Game_Follower.new(index, "Follo
 check("outside a party no share", squad.own_share, nil)
 check("every follower shows", $game_player.followers.map { |f| f.visible? }, [true, true, true])
 check("nobody is cut", squad.place_of(actors[7]), nil)
-check("no trail is told", squad.state_fields["trail"], [])
+check("no trail is told", squad.state_fields[1], [])
 
 # A party of two, the player leading.
 $squad_view = squad_view([2, 2])
@@ -256,11 +261,12 @@ take_party("me-id-0p1", [friend])
 $game_player.refreshed = 0
 MGQ_MpOverworldSync.tick(true)
 MGQ_MpOverworldSync.tick(true)
-check("two players: two in front and two behind, as the frame's tick read the squad", squad.own_share, [2, 2])
+check("two players: two in front and two behind, as the DLL told the squad it read from what it heard once",
+      [squad.own_share, $squad_view_asks], [[2, 2], [{ "max" => 8, "own_mode" => 0, "raid" => false, "raid_fight" => false, "rules" => nil }]])
 check("places in the squad", actors.first(6).map { |a| squad.place_of(a) }, [:front, :front, :bench, :bench, :cut, :cut])
 check("followers are shown anew once the share changed", $game_player.refreshed, 1)
 check("only the share of the Frontline follows, as the frame's tick took it", $game_player.followers.map { |f| f.visible? }, [true, false, false])
-check("the trail tells the followers shown", squad.state_fields, { "follow" => 0, "trail" => [["Follower1", 1]] })
+check("the trail tells the followers shown", squad.state_fields, [0, [["Follower1", 1]]])
 
 # The leader's choice of followers.
 followers = NWConst::Config::MOD_CONTENTS.find { |e| e[:key] == squad::FOLLOWERS }
@@ -274,7 +280,7 @@ $squad_view = squad_view([2, 2], squad::LEADERS_ONLY)
 MGQ_MpOverworldSync.tick(true)
 check("the leader's choice goes to the DLL", $squad_view_asks.last["own_mode"], squad::LEADERS_ONLY)
 check("leaders only hides every follower", $game_player.followers.map { |f| f.visible? }, [false, false, false])
-check("and is told", squad.state_fields, { "follow" => 1, "trail" => [] })
+check("and is told", squad.state_fields, [1, []])
 $game_system.conf[squad::FOLLOWERS] = squad::ACTIVE_FRONTLINE
 $squad_view = squad_view([2, 2])
 
@@ -284,8 +290,8 @@ friend.state["invite"] = "1"
 take_party("friend-p", [friend], 2)
 $squad_view = squad_view([2, 2], squad::LEADERS_ONLY)
 MGQ_MpOverworldSync.tick(true)
-check("a member takes the leader's choice as the DLL answers it", squad.mode, squad::LEADERS_ONLY)
-check("and tells it on", squad.state_fields["follow"], 1)
+check("a member takes the leader's choice as the DLL tells it", squad.mode, squad::LEADERS_ONLY)
+check("and tells it on", squad.state_fields[0], 1)
 check("a member may not choose", Mod_Framework::Options.enabled?(followers), false)
 other = MGQ_MpOverworldSync::Peers::Peer.new(3, { "id" => "a-other", "name" => "Other", "party" => "friend-p" }, nil, true)
 MGQ_MpOverworldSync::Peers.all << other
@@ -296,15 +302,6 @@ check("of three, a member who does not lead has one and one", squad.own_share, [
 check("and so walks alone", $game_player.followers.map { |f| f.visible? }, [false, false, false])
 check("places of a member of three", actors.first(3).map { |a| squad.place_of(a) }, [:front, :bench, :cut])
 check("Discord hears of the party's size", MGQ_MpCoop.status_fields, { "mp_party" => "friend-p", "mp_party_size" => 3, "mp_party_max" => 4 })
-
-# The DLL answers nothing while the squad is unchanged; the squad read last holds until the world closes.
-rules_bridge.answer("squad.view") { |request| $squad_view_asks << request; nil }
-MGQ_MpOverworldSync.tick(true)
-check("an unchanged squad keeps the share read last", [squad.own_share, squad.squads?], [[1, 1], true])
-squad.read_view(false)
-check("outside a world no share is kept", [squad.own_share, squad.squads?], [nil, false])
-answer_squad_view(rules_bridge)
-MGQ_MpOverworldSync.tick(true)
 
 # The formation screens.
 formation_looks = lambda { squad.formation_rows(Array.new(4) { |index| { :index => index } }).map { |row| [row[:grey], row[:line_above]] } }
@@ -376,7 +373,7 @@ check("the companions a team past its cap leaves out are the DLL's, told the tea
 check("every player has one and two, in a party of four too", [MGQ_MpCoop.in_party?, squad.own_share], [true, [1, 2]])
 check("the fourth place is cut", actors.first(4).map { |a| squad.place_of(a) }, [:front, :bench, :bench, :cut])
 check("nobody follows", $game_player.followers.map { |f| f.visible? }, [false, false, false])
-check("and no trail is told", squad.state_fields["trail"], [])
+check("and no trail is told", squad.state_fields[1], [])
 check("the party edit screen greys the fourth place under a line", edit_looks.call(actors.first(4).map(&:id)), [[0, nil, nil], [16, nil, nil], [16, nil, nil], [16, true, :error]])
 take_party(nil)
 MGQ_MpOverworldSync.tick(true)

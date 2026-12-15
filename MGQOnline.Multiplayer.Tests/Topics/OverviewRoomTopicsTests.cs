@@ -2,6 +2,7 @@
 //  OverviewRoomTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took the state's fields as an event
 //      Paulinchen  2026-11-09: Checked the World page's head values with their captions
 //      Paulinchen  2026-11-08: Walked the quests through their topic and handed the pages each quest's messages
 //                            - Moved to the MGQOnline.Multiplayer namespace
@@ -144,7 +145,7 @@ public sealed class OverviewRoomTopicsTests
     [Fact]
     public void ReadEvent_ComesAtOnceThenEveryReadFrames()
     {
-        List<long> asked = [.. Enumerable.Range(1, 361).Where(frame => Drain(frame).Contains(OverviewTopics.ReadEvent)).Select(frame => (long)frame)];
+        List<long> asked = [.. Enumerable.Range(1, 361).Where(frame => Drain(frame).ContainsKey(OverviewTopics.ReadEvent)).Select(frame => (long)frame)];
 
         Assert.Equal([1L, 181L, 361L], asked);
     }
@@ -161,7 +162,9 @@ public sealed class OverviewRoomTopicsTests
 
         Assert.Equal((RubyValue)"told the others: level nil -> 30, story nil -> \"2:alice\", Frontline level nil -> 25", line);
         Assert.Null(again);
-        Assert.Equal(new RubyHash { { "place", "Ilias Village" }, { "lv", 30 }, { "progress", "2:alice" }, { "flv", 25 } }, Call(OverviewTopics.Fields, "Ilias Village"));
+        Call(OverviewTopics.Fields, "Ilias Village");
+        Assert.Equal(new RubyHash { { "place", "Ilias Village" }, { "lv", 30 }, { "progress", "2:alice" }, { "flv", 25 } }, Drain(1)[OverviewTopics.Fields]);
+        Assert.DoesNotContain(OverviewTopics.Fields, Drain(2).Keys);
     }
 
     /// <summary>
@@ -220,11 +223,11 @@ public sealed class OverviewRoomTopicsTests
     /// Drains a frame.
     /// </summary>
     /// <param name="frame">The frame.</param>
-    /// <returns>The topics of its events, in order.</returns>
-    private List<string> Drain(long frame)
+    /// <returns>The payloads of its events by their topics.</returns>
+    private Dictionary<string, RubyValue> Drain(long frame)
     {
         byte[] buffer = new byte[DrainSize];
         int length = _context.Drain(frame, buffer);
-        return length == 0 ? [] : [.. RubyMarshal.Read(buffer.AsSpan(0, length)).AsArray().Select(entry => entry.AsArray()[0].AsText())];
+        return length == 0 ? [] : RubyMarshal.Read(buffer.AsSpan(0, length)).AsArray().ToDictionary(entry => entry.AsArray()[0].AsText(), entry => entry.AsArray()[1]);
     }
 }

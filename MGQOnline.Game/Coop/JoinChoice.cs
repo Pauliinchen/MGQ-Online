@@ -2,6 +2,7 @@
 //  JoinChoice.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Left out whether the scene changes, since only a frame of a map that stays is run
 //      Paulinchen  2026-11-08: Took the Join Battle hotkey's reach from Sessions and picked the nearest frozen fight from the tiles the scripts tell
 //      Paulinchen  2026-11-05: Asked Sessions whether a battle near takes the player in, offered a side battle only beside a full one and told the player why a battle near takes nobody in
 //                            - Offered a party member's battle in a Classic world too, which a member who missed it joins late
@@ -106,9 +107,8 @@ public sealed class JoinChoice
     public bool Waits => asking is { } ask && match.Facts.Role is null && (!Expired(ask) || InvitedBy(ask));
 
     /// <summary>
-    /// Runs a frame on the map for the prompt, as <c>on_map</c> did: settles the request, finds what
-    /// the prompt offers while the hotkey is read and the scene stays, and asks the battle's host once
-    /// the hotkey went down.
+    /// Runs a frame on the map for the prompt: settles the request, finds what the prompt offers
+    /// while the hotkey is read, and asks the battle's host once the hotkey went down.
     /// </summary>
     /// <param name="frame">What the scripts tell of the frame.</param>
     /// <returns>What the prompt offers.</returns>
@@ -122,16 +122,16 @@ public sealed class JoinChoice
         }
 
         string? busy = BusyReason(frame.Busy);
-        (Peer Host, string BattleId)? target = frame.Changing || busy is not null ? null : Target();
-        JoinSide? side = frame.Changing || target is not null || busy is not null || !world.Raid ? null : SideTarget(frame.Sides);
-        JoinFreeze? freeze = frame.Changing || target is not null || side is not null || busy is not null ? null : FreezeTarget(frame.Frozen);
-        if (frame.Pressed && !frame.Changing && target is { } found)
+        (Peer Host, string BattleId)? target = busy is not null ? null : Target();
+        JoinSide? side = target is not null || busy is not null || !world.Raid ? null : SideTarget(frame.Sides);
+        JoinFreeze? freeze = target is not null || side is not null || busy is not null ? null : FreezeTarget(frame.Frozen);
+        if (frame.Pressed && target is { } found)
         {
             Request(found.Host, found.BattleId, true);
             return new JoinPrompt(null, null, null, busy, true);
         }
 
-        string? notTaken = frame.Pressed && !frame.Changing && busy is null && target is null && side is null && freeze is null ? NotTaken() : null;
+        string? notTaken = frame.Pressed && busy is null && target is null && side is null && freeze is null ? NotTaken() : null;
         return new JoinPrompt(target, side, freeze, busy, false, notTaken);
     }
 
@@ -440,11 +440,16 @@ public sealed record JoinFreeze(int Troop, string Name, long X, long Y);
 /// </summary>
 /// <param name="Reads">Whether the Join Battle hotkey is read.</param>
 /// <param name="Pressed">Whether it went down.</param>
-/// <param name="Changing">Whether the map's scene changes.</param>
 /// <param name="Busy">Why the player may not join a battle by choice now.</param>
 /// <param name="Sides">The side battles of the raid boss battles on the map, <see langword="null"/> without raid boss pools.</param>
 /// <param name="Frozen">The frozen fights of the map whose boss's stand-in shows, none for none.</param>
-public sealed record JoinFrame(bool Reads, bool Pressed, bool Changing, JoinBusy Busy, IReadOnlyList<JoinSide>? Sides, IReadOnlyList<JoinFreeze> Frozen);
+public sealed record JoinFrame(bool Reads, bool Pressed, JoinBusy Busy, IReadOnlyList<JoinSide>? Sides, IReadOnlyList<JoinFreeze> Frozen)
+{
+    /// <summary>
+    /// Gets the frame before the scripts told one: the hotkey unread.
+    /// </summary>
+    public static JoinFrame None { get; } = new(false, false, new JoinBusy(null, null), null, []);
+}
 
 /// <summary>
 /// What the join prompt offers in a frame.

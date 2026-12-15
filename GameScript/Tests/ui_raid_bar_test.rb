@@ -2,6 +2,7 @@
 #  ui_raid_bar_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-10: Checked that the map's frames ask the DLL for a boss's bar only once it is due
 #      Paulinchen  2026-11-08: Expected the tiles of a boss's events in place of the steps to them
 #      Paulinchen  2026-11-06: Read the bars the strip and the bars over the bosses show, leaving how they look to the in-game suite
@@ -97,8 +98,9 @@ module MGQ_MpOverworldSync
   def self.route(field, &block); $routes[field] = block; end
   # Takes no tick.
   def self.on_tick(&_block); end
+  def self.on_frame(*); end
   # Takes no state fields.
-  def self.state_fields(&_block); end
+  def self.state_fields(*_names, &_block); end
 end
 # The open world, a Classic world with raid bosses while $raid_bosses.
 module MGQ_MpWorld; def self.raid_bosses?; $raid_bosses; end; end

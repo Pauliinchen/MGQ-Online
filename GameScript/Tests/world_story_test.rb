@@ -2,6 +2,7 @@
 #  world_story_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-18: Checked that a lay turning the second accessory slot on gives every character the slot
 #                            - Dropped the stand-in of the frozen fights' held values, which no script reads
 #                            - Expected the notice of a route the world took first to name the outcome as the choice's screen does
@@ -118,6 +119,7 @@ module MGQ_MpOverworldSync
 
   # Records a handler run every frame in $ticks.
   def self.on_tick(&block); ($ticks ||= []) << block; end
+  def self.on_frame(*); end
 
   # Takes the state fields a script shares, keeping none.
   def self.state_fields(*); end
@@ -519,7 +521,7 @@ check("while a later end of a telling waits anew", story.awaits_teller?, true)
 tell_status(fake, "await" => nil)
 frames(1)
 $story_staged.clear
-check("the player's state tells their track", story.state_fields, { "trk" => "world" })
+check("the player's state tells their track", story.state_fields, ["world"])
 
 
 # A route the world took first: the relay keeps the world's value of the player's route variable.

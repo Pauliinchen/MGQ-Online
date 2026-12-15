@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Built the player's state only once one of its values changed
+#                            - Let the scripts tell the DLL what changed before every frame through one hook
 #      Paulinchen  2026-11-11: Copied the player's state for the DLL only once it differs from the state handed over last
 #      Paulinchen  2026-11-08: Took the players who stand near the player from the DLL
 #      Paulinchen  2026-11-06: Asked the Mod Framework's UI.in_front? whether the game is in front
@@ -128,15 +130,17 @@ module MGQ_MpOverworldSync
   # The gate each route's messages pass in the DLL, by field: "party", "map" or nil for none.
   @gates = {}
 
-  # The blocks the scripts registered, by kind: :tick, :state_fields, :busy_scene, :observe, :leave,
-  # :presence and :label_line.
+  # The blocks the scripts registered, by kind: :frame, :tick, :state_fields, :busy_scene, :observe,
+  # :leave, :presence and :label_line.
   @handlers = Hash.new { |handlers, kind| handlers[kind] = [] }
 
-  # The player's frame staged last: whether a world is open, the state as the bridge carries it,
-  # whether a Raid World is open and the story's map; nil before the first.
-  #
-  # Its state is a copy, so a field a script changes in place still differs from it.
-  @staged = nil
+  # The names of the fields each block of the kind :state_fields tells, in the blocks' order.
+  @state_names = []
+
+  class << self
+    # @return [Array<Array<String>>] The names of the state's fields, by the block that tells them.
+    attr_reader :state_names
+  end
 
   extend MGQ_MpLog
 
@@ -258,9 +262,22 @@ module MGQ_MpOverworldSync
 
   # Adds a script's fields to the state the player's game tells the others.
   #
-  # @yieldreturn [Hash] The fields.
-  def self.state_fields(&block)
+  # The block runs every frame, so it tells bare values, from which a state is built only once one changed.
+  #
+  # @param names [Array<String>] The fields' names.
+  # @yieldreturn [Array, nil] The fields' values in the names' order, none changed in place
+  #   afterwards, nil for a field to leave out; nil to leave out all of them.
+  def self.state_fields(*names, &block)
+    @state_names << names
     @handlers[:state_fields] << block
+  end
+
+  # Calls a block before every frame's Graphics.update while a world is open and once as it closed,
+  # so what it tells the DLL goes out with the frame.
+  #
+  # @yieldparam in_world [Boolean] Whether a world is open.
+  def self.on_frame(&block)
+    @handlers[:frame] << block
   end
 
   # Lets a script tell that it has the player busy, such as typing in the chat.
@@ -327,37 +344,23 @@ module MGQ_MpOverworldSync
   end
 
   # Hands the DLL what it needs of the player this frame, once it changed: whether a world is open,
-  # the player's state, the world's type and the map the story takes the player to. Called before
-  # every frame's Graphics.update, so the frame's batch carries it to the DLL before its drain.
+  # the player's state, the world's type and the map the story takes the player to, after what the
+  # scripts tell of their own (see on_frame). Called before every frame's Graphics.update, so the
+  # frame's batch carries it to the DLL before its drain.
   def self.before_frame
     return unless MGQ_Multiplayer::Bridge.has?(ME_TOPIC)
 
     tell_routes unless @routes_told
     in_world = in_world?
-    state = in_world ? Me.current : nil
+    ask(:frame, in_world)
+    values = in_world ? Me.values : nil
     raid = raid?
     story_map = in_world ? self.story_map : nil
-    return if staged?(in_world, state, raid, story_map)
-
-    state = Port.plain(state) if state
-    return if staged?(in_world, state, raid, story_map)
-
-    @staged = [in_world, state, raid, story_map]
-    MGQ_Multiplayer::Bridge.stage(ME_TOPIC, "in_world" => in_world, "state" => state, "raid" => raid, "story_map" => story_map)
+    MGQ_Multiplayer::Bridge.tell(ME_TOPIC, [in_world, values, raid, story_map]) do
+      { "in_world" => in_world, "state" => values && Port.plain(Me.state_of(values)), "raid" => raid, "story_map" => story_map }
+    end
   rescue => e
     log_once(:before_frame, "handing the DLL the player's frame failed: #{e.class}: #{e.message}")
-  end
-
-  # Reports whether the player's frame equals the one staged last, see before_frame.
-  #
-  # @param in_world [Boolean] Whether a world is open.
-  # @param state [Hash, nil] The player's state.
-  # @param raid [Boolean] Whether a Raid World is open.
-  # @param story_map [Integer, nil] The map the story takes the player to.
-  # @return [Boolean] Whether it does.
-  def self.staged?(in_world, state, raid, story_map)
-    told = @staged
-    told ? told[0] == in_world && told[2] == raid && told[3] == story_map && told[1] == state : false
   end
 
   # Hands the DLL every route with its gate, in the order the scripts registered them.
@@ -489,27 +492,32 @@ module MGQ_MpOverworldSync
     # The bridge topic that tells when the player entered a map.
     SINCE_TOPIC = "world.since"
 
+    # The fields of the player's looks and place, which values tells before the scripts' fields.
+    FIELDS = %w(sprite index map x y d speed hidden scene)
+
     # Reads what the others need to know about the player.
     #
-    # @return [Hash, nil] The player's state, nil while the player is on no map yet.
-    def self.current
+    # @return [Array<Array, nil>, nil] The values of FIELDS, then those each script tells, see
+    #   MGQ_MpOverworldSync.state_fields; nil while the player is on no map yet.
+    def self.values
       return nil unless $game_player && $game_map && $game_map.map_id > 0
       return nil if MGQ_MpOverworldSync.before_map?
 
       looks = $game_player.vehicle || $game_player
-      state = {
-        STATE_FIELD => 1,
-        "sprite" => looks.character_name.to_s,
-        "index" => looks.character_index,
-        "map" => $game_map.map_id,
-        "x" => $game_player.x,
-        "y" => $game_player.y,
-        "d" => $game_player.direction,
-        "speed" => $game_player.real_move_speed,
-        "hidden" => $game_player.transparent ? 1 : 0,
-        "scene" => scene,
-      }
-      MGQ_MpOverworldSync.ask(:state_fields).compact.each { |fields| state.merge!(fields) }
+      own = [looks.character_name.to_s, looks.character_index, $game_map.map_id, $game_player.x, $game_player.y, $game_player.direction,
+             $game_player.real_move_speed, $game_player.transparent ? 1 : 0, scene]
+      MGQ_MpOverworldSync.ask(:state_fields).unshift(own)
+    end
+
+    # Names the values the others need to know about the player.
+    #
+    # @param values [Array<Array, nil>] The values, see values.
+    # @return [Hash] The player's state.
+    def self.state_of(values)
+      state = { STATE_FIELD => 1 }
+      ([FIELDS] + MGQ_MpOverworldSync.state_names).zip(values) do |names, told|
+        names.zip(told) { |name, value| state[name] = value unless value.nil? } if told
+      end
       state
     end
 

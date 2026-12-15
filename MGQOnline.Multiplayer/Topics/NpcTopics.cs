@@ -2,6 +2,7 @@
 //  NpcTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Ran the NPCs in the frame step over what the scripts told last and posted what it found once it changed
 //      Paulinchen  2026-11-11: Answered a frame only when the events are needed or the revision changed since the frame answered last
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Took the events of a snapshot as [id, x, y, direction, page] each
@@ -19,19 +20,24 @@ using MGQOnline.Game.World;
 namespace MGQOnline.Multiplayer.Topics;
 
 /// <summary>
-/// The bridge topics of the NPCs players share on a map (<see cref="NpcSync"/>): the frame the
-/// scripts hand over with who shares the map and its Map Owner, the Map Owner's events when the
-/// frame asks for them, and the events the player's game follows.
+/// The bridge topics of the NPCs players share on a map (<see cref="NpcSync"/>): who shares the map
+/// and its Map Owner, as the scripts tell it once it changed, the Map Owner's events when the frame
+/// asks for them, and the events the player's game follows.
 /// </summary>
 internal sealed class NpcTopics
 {
     /// <summary>
-    /// Runs a frame: {"map", "owner" (the Map Owner's seat, -1 for the player, nil while nobody
-    /// shares the map), "arrivals" ({seat => when they came onto the map}, the others sharing it)} in;
-    /// {"snapshot" (whether the Map Owner's events are needed now), "revision" (of the events
-    /// followed)} out, nil while the events are not needed and the revision is the one answered last.
+    /// Takes who shares the map, once it changed: {"map", "owner" (the Map Owner's seat, -1 for the
+    /// player, nil while nobody shares the map), "arrivals" ({seat => when they came onto the map},
+    /// the others sharing it)} in.
     /// </summary>
     public const string UpdateTopic = "npcs.update";
+
+    /// <summary>
+    /// The event of what the frame found, once it changed: {"snapshot" (whether the Map Owner's
+    /// events are needed now), "revision" (of the events followed)}.
+    /// </summary>
+    public const string DueEvent = "npcs.due";
 
     /// <summary>
     /// Takes the Map Owner's events: {"map", "events" ("id:x,y,d,page" joined by ";")} in; {"turned"
@@ -51,9 +57,19 @@ internal sealed class NpcTopics
     private readonly NpcSync npcs;
 
     /// <summary>
-    /// The revision a frame answered last, <see langword="null"/> before the first.
+    /// The map the scripts told last, <see langword="null"/> before the first.
     /// </summary>
-    private int? answeredRevision;
+    private long? map;
+
+    /// <summary>
+    /// The Map Owner's seat the scripts told last, -1 for the player, <see langword="null"/> while nobody shares the map.
+    /// </summary>
+    private int? owner;
+
+    /// <summary>
+    /// The others sharing the map with when they came onto it, as the scripts told them last.
+    /// </summary>
+    private List<(int Seat, string Since)> sharing = [];
 
     /// <summary>
     /// Initializes the topics over the NPCs.
@@ -70,21 +86,23 @@ internal sealed class NpcTopics
     public static NpcSync Register(BridgeContext context, WorldRoom room)
     {
         var topics = new NpcTopics(new NpcSync(room));
-        context.Register(UpdateTopic, (_, request) => topics.UpdateOnceDue(request.AsHash()));
+        context.Register(UpdateTopic, (_, request) => topics.Take(request.AsHash()));
         context.Register(SnapshotTopic, (_, request) => SnapshotOf(topics.npcs, request.AsHash()));
         context.Register(TargetsTopic, (_, _) => TargetsOf(topics.npcs));
+        context.EveryFrame(drained => topics.Step(drained, room.InWorld));
         return topics.npcs;
     }
 
     /// <summary>
-    /// Runs a frame and answers it once the scripts have something to do, see <see cref="UpdateTopic"/>.
+    /// Takes who shares the map, see <see cref="UpdateTopic"/>.
     /// </summary>
-    /// <param name="request">The frame.</param>
-    /// <returns>The answer, <see langword="null"/> while the events are not needed and the revision is the one answered last.</returns>
-    private RubyHash? UpdateOnceDue(RubyHash request)
+    /// <param name="request">What the scripts tell.</param>
+    /// <returns><see langword="null"/>, no reply.</returns>
+    private RubyValue? Take(RubyHash request)
     {
-        int? owner = request["owner"].IsNil ? null : request["owner"].AsInt();
-        var sharing = new List<(int Seat, string Since)>();
+        map = request["map"].AsLong();
+        owner = request["owner"].IsNil ? null : request["owner"].AsInt();
+        sharing = [];
         if (!request["arrivals"].IsNil)
         {
             foreach (KeyValuePair<RubyValue, RubyValue> arrival in request["arrivals"].AsHash())
@@ -93,14 +111,23 @@ internal sealed class NpcTopics
             }
         }
 
-        NpcFrame frame = npcs.Update(request["map"].AsLong(), owner, sharing);
-        if (!frame.Snapshot && frame.Revision == answeredRevision)
+        return null;
+    }
+
+    /// <summary>
+    /// Runs a frame of the map told last, which nobody shares outside a world, and posts what it found.
+    /// </summary>
+    /// <param name="context">The context of the frame.</param>
+    /// <param name="inWorld">Whether a world is open.</param>
+    private void Step(BridgeContext context, bool inWorld)
+    {
+        if (map is not { } onMap)
         {
-            return null;
+            return;
         }
 
-        answeredRevision = frame.Revision;
-        return new RubyHash { { "snapshot", frame.Snapshot }, { "revision", frame.Revision } };
+        NpcFrame frame = npcs.Update(onMap, inWorld ? owner : null, sharing);
+        context.Events.PostChanged(DueEvent, new RubyHash { { "snapshot", frame.Snapshot }, { "revision", frame.Revision } });
     }
 
     /// <summary>

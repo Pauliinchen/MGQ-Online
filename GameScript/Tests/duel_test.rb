@@ -2,6 +2,7 @@
 #  duel_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
 #      Paulinchen  2026-11-05: Handed the team and took a team duel's sides as values, which the DLL writes and reads
 #                            - Expected the players a challenge names as a list
@@ -61,7 +62,7 @@ $backline_wanted = true
 $duels.view = MGQ_MpBattlesDuel::NO_VIEW.merge("inviting" => true, "targets" => ["friend"], "invite_ends" => 3600, "doing" => ["Challenging to a duel", 3600])
 duel.invite("friend")
 check("a challenge names its target and the Backline", $duels.requests("duel.challenge").last, { "target" => "friend", "backline" => true })
-check("and the state tells the view's challenge at once", MGQ_MpOverworldSync::Me.current.values_at("challenge", "challenge_to", "challenge_backline"), [1, ["friend"], 1])
+check("and the state tells the view's challenge at once", own_state.values_at("challenge", "challenge_to", "challenge_backline"), [1, ["friend"], 1])
 check("which the line above the player's head names with its seconds", MGQ_MpActions.doing_text(duel.own_doing)[1] =~ /\AChallenging to a duel \(\d+ s\)\z/ ? true : false, true)
 $backline_wanted = false
 $duels.view = MGQ_MpBattlesDuel::NO_VIEW

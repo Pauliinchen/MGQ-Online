@@ -2,6 +2,7 @@
 #  bridge_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the events the DLL's frame posts once they changed
 #      Paulinchen  2026-11-07: Typed into a text box of the Mod Framework while a block runs
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
 #                            - Dropped the reader of the bridge's recorded dumps
@@ -110,6 +111,8 @@ class FakeBridge
     @handlers = {}
     @raw = {}
     @events = []
+    @steps = {}
+    @posted = {}
     @parked = {}
     @calls = []
     @frames = []
@@ -202,6 +205,15 @@ class FakeBridge
     @events << [topic, payload]
   end
 
+  # Works an event's payload out before every drain of MGQ Online's bridge, as a step of the DLL's
+  # frame does, and posts it once it differs from the one posted last.
+  #
+  # @param topic [String] The event's topic.
+  # @yieldreturn [Object] The payload, a plain value.
+  def every_frame(topic, &step)
+    @steps[topic] = step
+  end
+
   # mp_bridge_open.
   #
   # @param version [Integer] The scripts' version.
@@ -262,6 +274,7 @@ class FakeBridge
     @frames << frame
     return take(:drain, buffer, size) if @parked[:drain]
 
+    run_steps unless context == @ui_context
     events, @events = @ui_context ? @events.partition { |topic, _| topic.start_with?("ui.") == (context == @ui_context) } : [@events, []]
     return 0 if events.empty?
 
@@ -269,6 +282,17 @@ class FakeBridge
   end
 
   private
+
+  # Runs the steps of a frame, see every_frame.
+  def run_steps
+    @steps.each do |topic, step|
+      payload = step.call
+      next if @posted.key?(topic) && @posted[topic] == payload
+
+      @posted[topic] = Marshal.load(Marshal.dump(payload))
+      post(topic, payload)
+    end
+  end
 
   # Answers a call as the core's dispatcher does.
   #

@@ -2,6 +2,7 @@
 #  battles_served.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-11: Counted the battle server's wait for the players from when it took the battle, its setup included
 #      Paulinchen  2026-11-05: Handed the starter's mod options as values
 #                            - Passed a request on with its fields as values and read one passed on through the DLL, and handed the enemy rates as numbers
@@ -433,7 +434,7 @@ module MGQ_MpBattlesServed
   def self.tell_front_state
     return unless server? && @setup
 
-    fields = defined?(MGQ_MpBattlesJoin) ? MGQ_MpBattlesJoin.state_fields.select { |key, _| FRONT_FIELDS.include?(key) } : {}
+    fields = defined?(MGQ_MpBattlesJoin) ? Hash[FRONT_FIELDS.zip(MGQ_MpBattlesJoin.state_fields)] : {}
     return if fields == @told_state
 
     @told_state = fields
@@ -445,13 +446,13 @@ module MGQ_MpBattlesServed
   #
   # @param keys [Array<String>] The script's fields: "rb" and "rbh" of MGQ_MpBattlesHotjoin, or
   #   FRONT_FIELDS of MGQ_MpBattlesJoin.
-  # @return [Hash, nil] The fields, nil unless the player is the starter of a served battle.
+  # @return [Array, nil] The fields in the keys' order, nil unless the player is the starter of a served battle.
   def self.front_fields(keys)
     return nil unless starter? && @channel == :open
 
     told = MGQ_Multiplayer::Bridge.call(FRONT_STATE_TOPIC)
     fields = { "rb" => MGQ_MpBattlesSync.battle_id.to_s, "rbh" => MGQ_MpOverworldSync::Me.seat.to_s }.merge(told.is_a?(Hash) ? told : { "rbn" => 0, "rbs" => "closed" })
-    fields.select { |key, _| keys.include?(key) }
+    fields.values_at(*keys)
   end
 
   # Makes a player known to the battle server as the world's room would, by the state the starter

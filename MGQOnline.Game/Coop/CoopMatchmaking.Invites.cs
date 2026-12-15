@@ -2,6 +2,7 @@
 //  CoopMatchmaking.Invites.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Told apart whether an invite or a request is served from handing it to the scripts
 //      Paulinchen  2026-11-05: Turned down an invite the player stayed busy for in any scene, not only on the map
 //      Paulinchen  2026-10-30: Logged a co-op message taken for the other sides too
 //                            - Created
@@ -724,11 +725,11 @@ public sealed partial class CoopMatchmaking
     }
 
     /// <summary>
-    /// Leads a member's battle once the player is free on the member's map, or refuses it when the
-    /// player is elsewhere, busy too long or no longer the leader, as <c>serve_request</c> did.
+    /// Reports whether the player leads the member's battle that waits now, free on the member's map;
+    /// refuses it when they are elsewhere, busy too long or no longer the leader.
     /// </summary>
-    /// <returns>What the scripts do: "lead" with the member's seat and request.</returns>
-    private List<CoopAction> ServeRequest()
+    /// <returns>Whether they do.</returns>
+    private bool RequestServes()
     {
         Kept asked = request!;
         string bid = asked.Fields.Text("bid");
@@ -741,25 +742,29 @@ public sealed partial class CoopMatchmaking
         if (reason is not null)
         {
             RefuseLead(asked.Peer, bid, reason);
-            return [];
+            return false;
         }
 
-        if (!facts.Free)
-        {
-            return [];
-        }
-
-        request = null;
-        return [new CoopAction("lead", Seat: asked.Peer.Seat, Fields: asked.Fields)];
+        return facts.Free;
     }
 
     /// <summary>
-    /// Joins the invite that waits once the player is free on the host's map, or turns it down when
-    /// they are elsewhere, in a battle, busy too long, called over by the story or trading.
+    /// Has the scripts lead the member's battle that waits.
     /// </summary>
-    /// <returns>What the scripts do: "accept" with the host's seat and invite, and whether it is the
-    /// battle of the story that calls the player.</returns>
-    private List<CoopAction> ServeInvite()
+    /// <returns>What the scripts do: "lead" with the member's seat and request.</returns>
+    private CoopAction LeadRequest()
+    {
+        Kept asked = request!;
+        request = null;
+        return new CoopAction("lead", Seat: asked.Peer.Seat, Fields: asked.Fields);
+    }
+
+    /// <summary>
+    /// Reports whether the player joins the invite that waits now, free on the host's map; turns it
+    /// down when they are elsewhere, in a battle, busy too long, called over by the story or trading.
+    /// </summary>
+    /// <returns>Whether they do.</returns>
+    private bool InviteServes()
     {
         Kept waiting = invite!;
         WorldFields message = waiting.Fields;
@@ -772,18 +777,24 @@ public sealed partial class CoopMatchmaking
         if (reason is not null)
         {
             Decline(waiting.Peer, message, reason);
-            return [];
+            return false;
         }
 
-        if (!facts.Free)
-        {
-            return [];
-        }
+        return facts.Free;
+    }
 
+    /// <summary>
+    /// Has the scripts join the invite that waits.
+    /// </summary>
+    /// <returns>What the scripts do: "accept" with the host's seat and invite, and whether it is the
+    /// battle of the story that calls the player.</returns>
+    private CoopAction AcceptInvite()
+    {
+        Kept waiting = invite!;
         invite = null;
         Thaw("the player joins the battle");
         awaited = waiting;
-        return [new CoopAction("accept", Seat: waiting.Peer.Seat, Label: facts.Story ? "story" : null, Fields: message)];
+        return new CoopAction("accept", Seat: waiting.Peer.Seat, Label: facts.Story ? "story" : null, Fields: waiting.Fields);
     }
 
     /// <summary>

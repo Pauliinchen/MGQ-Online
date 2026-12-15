@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
+//      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
 //      Paulinchen  2026-11-14: Told the catch-up whether the save was seen holding a key item by the gift of a step, and took the gift steps its look found in the bag
@@ -424,11 +425,6 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     private readonly object _gate = new();
 
     /// <summary>
-    /// The status posted last, so it goes out only once it changed.
-    /// </summary>
-    private RubyValue? _posted;
-
-    /// <summary>
     /// The take handed out last, which <see cref="LayTopic"/> lays; <see langword="null"/> once laid.
     /// </summary>
     private StoryTake? _taken;
@@ -512,7 +508,6 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         _track = new StoryTrack(this, () => RandomNumberGenerator.GetString(TellingLetters, 12));
         _telling = new TellingMachine(_track);
         RelayOf = id => session.OpenWorld(id) is { } code ? Relays.AddressOf(code.Relay) : null;
-        context.Events.Coalesce(StatusEvent);
     }
 
     /// <summary>
@@ -1162,13 +1157,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             _context.Events.Post(RefusedEvent, StoryPlain.RefusalsOf(refusals));
         }
 
-        RubyHash status = StatusOf();
-        if (_posted is null || !_posted.Equals(status))
-        {
-            _posted = status;
-            _context.Events.Post(StatusEvent, status);
-        }
-
+        _context.Events.PostChanged(StatusEvent, StatusOf());
         Summarize();
     }
 

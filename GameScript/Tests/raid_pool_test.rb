@@ -2,6 +2,7 @@
 #  raid_pool_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-05: Answered the pools and the fight with fixed values per case and checked what the script hands C# and does with its answers
 #                            - Answered the raid bosses' rules with fixed values per case and dropped the checks of the tables, markers and refusals, which the DLL keeps
 #                            - Told the boss battle, the rates and the invite's pool as values
@@ -83,8 +84,9 @@ clock_from { $ticked + (($now - Time.at(1_000_000)) * MGQ_Multiplayer::Bridge::F
 module MGQ_MpOverworldSync
   # Keeps a block to run each frame in $ticks.
   def self.on_tick(&block); $ticks << block; end
+  def self.on_frame(*); end
   # Keeps a block of the player's state fields in $state_fields.
-  def self.state_fields(&block); $state_fields << block; end
+  def self.state_fields(*_names, &block); $state_fields << block; end
 end
 # Stands in for coop.rbx: its scope, in a Raid World while $raid is set, and the ids it makes up.
 module MGQ_MpCoop
@@ -652,14 +654,14 @@ check("with the HP C# hands back as its battle starts", [answers.moments.last, e
 
 # The invite and the player's state name the battle that fights a pool.
 check("the invite of a battle that fights a pool names how many enemies it has", pool.invite_fields, { "pool" => 1 })
-check("the state names the troop and the enemy rates while the player hosts it", pool.state_fields, { "rpb" => [71, [100, 100, 0]] })
+check("the state names the troop and the enemy rates while the player hosts it", pool.state_fields, [[71, [100, 100, 0]]])
 $role = :guest
-check("never while a guest", pool.state_fields, { "rpb" => nil })
+check("never while a guest", pool.state_fields, nil)
 $role = nil
 $scene = nil
-check("nor outside the battle", pool.state_fields, { "rpb" => nil })
+check("nor outside the battle", pool.state_fields, nil)
 $raid = false
-check("and not at all in a Classic world", pool.state_fields, {})
+check("and not at all in a Classic world", pool.state_fields, nil)
 
 # A host's boss battle offers a side battle against the same pool.
 reset

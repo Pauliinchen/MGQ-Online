@@ -2,6 +2,7 @@
 //  CoopRoomTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Left the join prompt's frame to CoopRoutesTests
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Handed the enemy rates as numbers
 //      Paulinchen  2026-10-30: Checked a join frame whose hotkey is unread
@@ -52,10 +53,6 @@ public sealed class CoopRoomTopicsTests
     }
 
     /// <summary>
-    /// Asserts that the steps to the next random encounter of a player outside a party stay as the
-    /// game drew them.
-    /// </summary>
-    /// <summary>
     /// Asserts that a wait for the leader nobody was asked for ends at once, with nothing to host.
     /// </summary>
     [Fact]
@@ -79,23 +76,9 @@ public sealed class CoopRoomTopicsTests
     }
 
     /// <summary>
-    /// Asserts that a map frame whose hotkey is unread offers nothing and asks nobody, the hotkey down or not.
+    /// Asserts that the steps to the next random encounter of a player outside a party stay as the
+    /// game drew them.
     /// </summary>
-    [Fact]
-    public void JoinFrame_WhileTheHotkeyIsUnread_OffersNothing()
-    {
-        var frame = new RubyHash
-        {
-            { "facts", Facts() }, { "reads", false }, { "pressed", true }, { "changing", false }, { "busy", new RubyArray { RubyNil.Value, RubyNil.Value } },
-            { "sides", RubyNil.Value }, { "freeze", RubyNil.Value },
-        };
-
-        RubyHash answer = Call(CoopRoomTopics.JoinFrameTopic, frame).AsHash();
-
-        Assert.Equal((true, true, true), (answer["target"].IsNil, answer["side"].IsNil, answer["freeze"].IsNil));
-        Assert.False(answer["asked"].AsBool());
-    }
-
     [Fact]
     public void Steps_OutsideAParty_StayAsDrawn()
     {

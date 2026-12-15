@@ -2,6 +2,7 @@
 //  ReportTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took the scene once it changed and the hotkey as it was pressed, and ran the report in the frame step
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-01: Took the wheel's screenshot once the action wheel is gone
 //      Paulinchen  2026-10-31: Created
@@ -31,11 +32,25 @@ namespace MGQOnline.Multiplayer.Reports;
 internal sealed class ReportTopics : IReportHost
 {
     /// <summary>
-    /// The topic of a frame, after Graphics.update: {"scene", "hotkey" (pressed this frame), and with
-    /// it "where", "facts", "details"} in; whether the scripts take the screenshot now, then telling
+    /// The topic that takes the scene in front, once it changed.
+    /// </summary>
+    public const string SceneTopic = "report.scene";
+
+    /// <summary>
+    /// The topic of the hotkey pressed: {"scene", "where", "facts", "details"} in.
+    /// </summary>
+    public const string HotkeyTopic = "report.hotkey";
+
+    /// <summary>
+    /// The event that has the scripts take the screenshot the hotkey asked for now, then telling
     /// <see cref="SnappedTopic"/>.
     /// </summary>
-    public const string TickTopic = "report.tick";
+    public const string SnapEvent = "report.snap";
+
+    /// <summary>
+    /// The event of whether a report waits whose form opens on the map, once it changed, see <see cref="MapTopic"/>.
+    /// </summary>
+    public const string ReadyEvent = "report.ready";
 
     /// <summary>
     /// The topic of the screenshot taken: {"kept", "scene"} in; whether the scripts open the form now.
@@ -44,7 +59,8 @@ internal sealed class ReportTopics : IReportHost
     public const string SnappedTopic = "report.snapped";
 
     /// <summary>
-    /// The topic of the map's update: the scene in; whether the scripts open the form now.
+    /// The topic of the map's update while a report is ready: the scene in; whether the scripts open
+    /// the form now.
     /// </summary>
     public const string MapTopic = "report.on_map";
 
@@ -120,6 +136,16 @@ internal sealed class ReportTopics : IReportHost
     private readonly BridgeContext context;
 
     /// <summary>
+    /// The scene in front, as the scripts told it last, <see langword="null"/> before the first.
+    /// </summary>
+    private ReportScene? scene;
+
+    /// <summary>
+    /// What the hotkey asked for since the last frame, <see langword="null"/> while it did not.
+    /// </summary>
+    private RubyHash? pressed;
+
+    /// <summary>
     /// The DLL's reports.
     /// </summary>
     private readonly BugReports reports;
@@ -154,7 +180,17 @@ internal sealed class ReportTopics : IReportHost
     {
         var topics = new ReportTopics(context, reports);
         BugReportRequest request = topics.Request;
-        context.Register(TickTopic, (_, value) => topics.Tick(value.AsHash()));
+        context.Register(SceneTopic, (_, value) =>
+        {
+            topics.scene = SceneOf(value);
+            return null;
+        });
+        context.Register(HotkeyTopic, (_, value) =>
+        {
+            topics.pressed = value.AsHash();
+            return null;
+        });
+        context.EveryFrame(_ => topics.Step());
         context.Register(SnappedTopic, (_, value) =>
         {
             bool open = request.Snapped(value.AsHash()["kept"].AsBool());
@@ -165,8 +201,7 @@ internal sealed class ReportTopics : IReportHost
         context.Register(WheelRefusalTopic, (_, _) => request.WheelRefusal());
         context.Register(WheelTopic, (_, value) =>
         {
-            RubyHash asked = value.AsHash();
-            request.Request(ReportVia.Wheel, SceneOf(asked["scene"]), asked["where"].AsText(), PairsOf(asked["facts"]), PairsOf(asked["details"]));
+            topics.Ask(ReportVia.Wheel, value.AsHash());
             return null;
         });
         context.Register(WheelGoneTopic, (_, _) => request.WheelGone());
@@ -232,21 +267,36 @@ internal sealed class ReportTopics : IReportHost
         [.. value.AsArray().Select(pair => (pair.AsArray()[0].AsText(), pair.AsArray()[1].AsText()))];
 
     /// <summary>
-    /// Runs a frame up to a screenshot that is due: the form a scene took the place of, the hotkey,
-    /// then the frame's rest unless its screenshot comes first.
+    /// Asks for a report.
     /// </summary>
-    /// <param name="frame">See <see cref="TickTopic"/>.</param>
+    /// <param name="via">How it is asked for.</param>
+    /// <param name="asked">{"scene", "where", "facts", "details"}.</param>
     /// <returns>Whether the scripts take the screenshot now.</returns>
-    private bool Tick(RubyHash frame)
+    private bool Ask(ReportVia via, RubyHash asked) =>
+        Request.Request(via, SceneOf(asked["scene"]), asked["where"].AsText(), PairsOf(asked["facts"]), PairsOf(asked["details"]));
+
+    /// <summary>
+    /// Runs a frame: a hotkey pressed asks for a report, else the report runs on over the scene in front.
+    /// </summary>
+    private void Step()
     {
-        ReportScene scene = SceneOf(frame["scene"]);
-        Request.ForgetLostForm(scene);
-        bool snap = frame["hotkey"].AsBool() && Request.Request(ReportVia.Hotkey, scene, frame["where"].AsText(), PairsOf(frame["facts"]), PairsOf(frame["details"]));
-        if (!snap)
+        if (scene is not { } front)
         {
-            Request.Frame(scene);
+            return;
         }
 
-        return snap;
+        RubyHash? asked = pressed;
+        pressed = null;
+        Request.ForgetLostForm(front);
+        if (asked is not null && Ask(ReportVia.Hotkey, asked))
+        {
+            context.Events.Post(SnapEvent, true);
+        }
+        else
+        {
+            Request.Frame(front);
+        }
+
+        context.Events.PostChanged(ReadyEvent, Request.Ready);
     }
 }

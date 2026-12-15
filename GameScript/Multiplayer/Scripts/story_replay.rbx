@@ -2,6 +2,7 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Asked the DLL for a run only while it tells one waits
 #      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Took how many runs the DLL gave up from its answer of the run due too, so the catch-up's next look pays a run given up without its replay
 #                            - Counted no moment quiet while the own half of the world's route waits to play
@@ -116,6 +117,12 @@ module MGQ_MpStoryReplay
   DERIVE_TOPIC = "story.replay_derive"
   QUEUE_TOPIC = "story.replay_queue"
 
+  # The topic that takes whether a replay waits for the player's answer, once it changed.
+  ASKING_TOPIC = "story.replay_asking"
+
+  # The event of whether a run waits that NEXT_TOPIC would hand over, once it changed.
+  WAITS_EVENT = "story.replay_waits"
+
   # The field of $game_system the save keeps the DLL's log in.
   LOG_FIELD = :@mgq_mp_replay_log
 
@@ -130,6 +137,9 @@ module MGQ_MpStoryReplay
 
   # The replay that waits for the player's answer: :replay, :entry, :had and :before; nil for none.
   @asking = nil
+
+  # Whether a run waits to be taken, as the DLL told last.
+  @waits = false
 
   # The frame of the last ask whether a waiting run is due again.
   @due_at = 0
@@ -459,13 +469,31 @@ module MGQ_MpStoryReplay
   # A run that is not kept puts the game back as it was at its start, so none plays on a half-carried
   # look of the catch-up.
   def self.update
-    return unless quiet? && !(defined?(MGQ_MpStoryState) && MGQ_MpStoryState.carrying?)
+    due_again = MGQ_Multiplayer::Bridge.frame_number - @due_at >= DUE_FRAMES
+    return unless (@waits || due_again) && quiet? && !(defined?(MGQ_MpStoryState) && MGQ_MpStoryState.carrying?)
 
-    due if MGQ_Multiplayer::Bridge.frame_number - @due_at >= DUE_FRAMES
-    take(ask_with_values(NEXT_TOPIC, "asking" => @asking ? true : false))
+    due if due_again
+    take(ask_with_values(NEXT_TOPIC, {})) if @waits
   rescue => e
     log_once([:update, e.class], "taking a run failed: #{e.class}: #{e.message}")
   end
+
+  # Takes whether a run waits to be taken, once it changed.
+  #
+  # @param waits [Boolean] Whether one does.
+  def self.take_waits(waits)
+    @waits = waits
+  end
+
+  # Keeps the replay that waits for the player's answer and tells the DLL, which holds the runs that
+  # would ask the player too until then.
+  #
+  # @param state [Hash, nil] The replay, see finish; nil once none waits.
+  def self.asking=(state)
+    @asking = state
+    MGQ_Multiplayer::Bridge.tell(ASKING_TOPIC, state ? true : false)
+  end
+  private_class_method :asking=
 
   # Reports whether this is a quiet moment, the one every step that changes the player's save
   # outside their own play waits for, a run handed to them and the catch-up's look: the player
@@ -646,7 +674,7 @@ module MGQ_MpStoryReplay
   #
   # @param state [Hash] The replay that asks, see finish.
   def self.ask_player(state)
-    @asking = state
+    self.asking = state
     question = state[:replay].question
     entry = state[:entry]
     log("entry #{entry['id']} of #{entry['site']} asks the player: #{question['labels'].join(' / ')}")
@@ -662,7 +690,7 @@ module MGQ_MpStoryReplay
     state = @asking
     return unless state
 
-    @asking = nil
+    self.asking = nil
     state[:replay].answer(value)
     state[:replay].state == :asking ? ask_player(state) : finish(state)
   rescue => e
@@ -834,7 +862,7 @@ module MGQ_MpStoryReplay
   # @param placed [Boolean] Whether a save is open, whose place starts a log it lacks.
   # @param outbox [Hash, nil] The story's writes the save kept, nil for none.
   def self.log_of(saved, placed, outbox = nil)
-    @asking = nil
+    self.asking = nil
     return unless MGQ_Multiplayer::Bridge.open? && (!placed || $game_variables)
 
     place = placed ? MGQ_MpStoryIds.markers.map { |id| $game_variables[id].to_i } : nil
@@ -2562,6 +2590,7 @@ end
 
 begin
   # After the map's update, the runs handed to the player are taken while they stand free.
+  MGQ_Multiplayer::Bridge.on(MGQ_MpStoryReplay::WAITS_EVENT) { |waits| MGQ_MpStoryReplay.take_waits(waits) }
   MGQ_MpHooks.after(Game_Map, :update, "story_replay") { |*_args| MGQ_MpStoryReplay.update }
 rescue => e
   MGQ_MpStoryReplay.log("map hook FAILED: #{e.class}: #{e.message}")

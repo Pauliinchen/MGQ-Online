@@ -2,6 +2,7 @@
 //  RaidStoryStreamTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Asked for the next run with the values alone
 //      Paulinchen  2026-11-13: Asked the save's log for the run due now in place of the walk the scripts called
 //      Paulinchen  2026-11-11: Entered the story without a level, as the scripts now do
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
@@ -43,7 +44,7 @@ public sealed class RaidStoryStreamTests
         Call(context, StoryTopics.EnterTopic, new RubyHash { { "world", "w1" }, { "fresh", false } });
         RubyValue handed = Call(context, StoryTopics.HandEntryTopic, entry.Write());
         context.Drain(1, new byte[64 * 1024]);
-        RubyValue next = Call(context, StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() }, { "asking", false } });
+        RubyValue next = Call(context, StoryTopics.ReplayNextTopic, new RubyHash { { "values", new RubyArray() } });
 
         Assert.True(handed.IsNil);
         Assert.True(next.IsNil);

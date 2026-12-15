@@ -2,6 +2,7 @@
 #  pvp_backline_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-12-14: Named Settings > Mods in the check names
 #      Paulinchen  2026-11-05: Answered the Frontlines with the values each case sets and checked what the script asks
 #                            - Wrote and read the Frontline's message through the codec's stand-in
@@ -51,6 +52,7 @@ module MGQ_MpOverworldSync
   def self.route(*); end
   # Stands in for running a block each frame, ignoring it.
   def self.on_tick(*); end
+  def self.on_frame(*); end
   # Stands in for adding fields to the player's state, ignoring the block.
   def self.state_fields(*); end
   # Stands in for watching the other players, ignoring the block.

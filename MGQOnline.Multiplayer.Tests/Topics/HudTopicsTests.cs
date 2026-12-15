@@ -2,6 +2,7 @@
 //  HudTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Covered the arrows' players as events
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-07: Checked for no arrows with Assert.Empty
 //      Paulinchen  2026-11-01: Asked for the arrows without the strip at the top and the player's sprite
@@ -18,8 +19,8 @@ using MGQOnline.Multiplayer.Topics;
 namespace MGQOnline.Multiplayer.Tests.Topics;
 
 /// <summary>
-/// Covers the topics of the map's and the battle's display over a room nobody else is in: a tier's
-/// bar on the map with its numbers and share written, no arrow without players, and no topic left
+/// Covers the topics of the map's and the battle's display: a tier's
+/// bar on the map with its numbers and share written, the arrows' players, and no topic left
 /// that lays out an arrow, which the Mod Framework's markers do.
 /// </summary>
 public sealed class HudTopicsTests
@@ -54,19 +55,28 @@ public sealed class HudTopicsTests
     }
 
     /// <summary>
-    /// Asserts that no arrow points anywhere while nobody else is in the room.
+    /// Asserts that the arrows' players are told once as a player walks off the screen, and none once
+    /// the map's sprites are gone.
     /// </summary>
     [Fact]
-    public void Arrows_AnswersNoneWithoutPlayers()
+    public void Arrows_TellThePlayersOffTheScreenOnceTheyChange()
     {
-        RubyArray arrows = _caller.Call(HudTopics.ArrowsTopic, new RubyHash
+        var world = new OverviewTestRoom(raid: true);
+        var topics = new TopicCaller(context => HudTopics.Register(context, world.Room, new PoolLedger(() => 0)));
+        world.Tell(4, ("id", "id-far"), ("name", "Far"), ("map", "3"));
+        topics.Drain();
+
+        topics.Call(HudTopics.ArrowsTopic, new RubyHash
         {
             { "reason", RubyNil.Value },
             { "screen", new RubyArray([640L, 480L]) },
-            { "ghosts", new RubyHash() },
-        })!.AsArray();
+            { "ghosts", new RubyHash { { 4, new RubyArray { 900, 240, 12, "white" } } } },
+        });
 
-        Assert.Empty(arrows);
+        Assert.Equal((HudTopics.ArrowsTopic, (RubyValue)new RubyArray([4L])), Assert.Single(topics.Drain()));
+        Assert.Empty(topics.Drain());
+        topics.Call(HudTopics.ArrowsTopic);
+        Assert.Equal((HudTopics.ArrowsTopic, (RubyValue)new RubyArray()), Assert.Single(topics.Drain()));
     }
 
     /// <summary>

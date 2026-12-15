@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Raised an enemy's max HP no further than a pool tracks, logged
 #      Paulinchen  2026-11-11: Wrapped the stats of a battle's tier as the battle takes it, so the battle server's battles raise them too
 #      Paulinchen  2026-11-10: Kept the pools' keys of each troop once the DLL told them, which stay the same while the game runs
@@ -1012,19 +1013,19 @@ module MGQ_MpRaidPool
   # The field this script adds to the state the player's game tells the others: in a Raid World
   # STATE_FIELD, the troop and the enemy rates of the boss battle the player fights as its host, as
   # the starter of one the battle server hosts, or alone while its pools are not all empty, such as
-  # [71, [100, 100, 0]], which a side battle fights, else nil.
+  # [71, [100, 100, 0]], which a side battle fights.
   #
-  # @return [Hash] The field, none in a Classic world.
+  # @return [Array, nil] The field, nil while the player fights none and in a Classic world.
   def self.state_fields
-    return {} unless MGQ_MpCoop::Scope.raid?
+    return nil unless MGQ_MpCoop::Scope.raid?
 
     fight = @fight
     starter = defined?(MGQ_MpBattlesServed) && MGQ_MpBattlesServed.starter?
     open = fight && (reporter? || starter) && SceneManager.scene.is_a?(Scene_Battle) && !defeated?(fight.troop)
-    { STATE_FIELD => open ? [fight.troop, MGQ_MpBattlesCoop.rates] : nil }
+    open ? [[fight.troop, MGQ_MpBattlesCoop.rates]] : nil
   rescue => e
     log_once(:state_fields, "telling the boss battle failed: #{e.class}: #{e.message}")
-    { STATE_FIELD => nil }
+    nil
   end
 
   # Finds the boss battle another player hosts that the player may fight in a side battle: one
@@ -1345,7 +1346,7 @@ end
 
 begin
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpRaidPool.tick(in_world) }
-  MGQ_MpOverworldSync.state_fields { MGQ_MpRaidPool.state_fields }
+  MGQ_MpOverworldSync.state_fields(MGQ_MpRaidPool::STATE_FIELD) { MGQ_MpRaidPool.state_fields }
 rescue => e
   MGQ_MpRaidPool.log("overworld sync FAILED: #{e.class}: #{e.message}")
 end

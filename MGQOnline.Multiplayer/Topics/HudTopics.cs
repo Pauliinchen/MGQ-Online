@@ -2,6 +2,7 @@
 //  HudTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Picked the arrows' players in the frame step and posted them once they changed
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-01: Answered the seats of the arrows alone, the Mod Framework's markers placing them
 //      Paulinchen  2026-10-31: Worked out the raid bars of a battle and of the map from the raid pools
@@ -26,16 +27,12 @@ namespace MGQOnline.Multiplayer.Topics;
 internal sealed class HudTopics
 {
     /// <summary>
-    /// The topic that picks the players the arrows point at for a frame: {"reason" (why none show,
-    /// nil while they may), "screen" ([width, height]), "ghosts" ({seat => [screen x, screen y,
-    /// tiles, color's name]} of the ghosts on the map)} in; [seat, ...] out, nearest first.
+    /// The topic that takes what the arrows read of the map, once it changed: {"reason" (why none
+    /// show, nil while they may), "screen" ([width, height]), "ghosts" ({seat => [screen x, screen y,
+    /// tiles, color's name]} of the ghosts on the map)}, nil as the map's sprites go; and the event of
+    /// the players the arrows point at, once they changed: [seat, ...], nearest first.
     /// </summary>
     public const string ArrowsTopic = "hud.arrows";
-
-    /// <summary>
-    /// The topic that forgets which arrows were logged, as the map's sprites go.
-    /// </summary>
-    public const string ForgetTopic = "hud.arrows_forget";
 
     /// <summary>
     /// The topic that works out the bar of the battle running: {"title", "enemies" ([[name, hp, max
@@ -66,6 +63,11 @@ internal sealed class HudTopics
     private readonly EdgeArrows arrows = new(Log.Write);
 
     /// <summary>
+    /// What the arrows read of the map last, <see langword="null"/> while its sprites are gone.
+    /// </summary>
+    private RubyHash? view;
+
+    /// <summary>
     /// Initializes the topics over a room and the raid pools.
     /// </summary>
     /// <param name="room">The room.</param>
@@ -85,12 +87,17 @@ internal sealed class HudTopics
     public static void Register(BridgeContext context, WorldRoom room, PoolLedger pools)
     {
         var topics = new HudTopics(room, pools);
-        context.Register(ArrowsTopic, (_, request) => topics.Arrows(request.AsHash()));
-        context.Register(ForgetTopic, (_, _) =>
+        context.Register(ArrowsTopic, (_, request) =>
         {
-            topics.arrows.Forget();
+            topics.view = request.IsNil ? null : request.AsHash();
+            if (topics.view is null)
+            {
+                topics.arrows.Forget();
+            }
+
             return null;
         });
+        context.EveryFrame(drained => drained.Events.PostChanged(ArrowsTopic, topics.Arrows()));
         context.Register(BattleBarTopic, (_, request) => BarOf(RaidBars.BattleBar(request.AsHash()["title"].AsText(), BattleEnemies(request.AsHash()["enemies"]), topics.pools)));
         context.Register(MapBarTopic, (_, request) => BarOf(topics.MapBar(request.AsHash())));
     }
@@ -131,10 +138,14 @@ internal sealed class HudTopics
     /// <summary>
     /// Picks the players the arrows point at for a frame and logs those that came and went.
     /// </summary>
-    /// <param name="request">See <see cref="ArrowsTopic"/>.</param>
-    /// <returns>The players' seats, nearest first.</returns>
-    private RubyArray Arrows(RubyHash request)
+    /// <returns>The players' seats, nearest first, none while the map's sprites are gone or no world is open.</returns>
+    private RubyArray Arrows()
     {
+        if (view is not { } request || !room.InWorld)
+        {
+            return [];
+        }
+
         int width = request["screen"].AsArray()[0].AsInt();
         int height = request["screen"].AsArray()[1].AsInt();
         RubyHash ghosts = request["ghosts"].AsHash();

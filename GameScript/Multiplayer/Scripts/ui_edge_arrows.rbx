@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the DLL what the arrows read of the map only once it changed and took its picks as it tells them
 #      Paulinchen  2026-11-06: Made each arrow a marker of the Mod Framework's UI layer
 #      Paulinchen  2026-11-01: Made each arrow a marker of the Mod Framework, the players picked and logged by the DLL
 #                            - Hid the arrows while any mod's screen holds the game, as the Mod Framework tells
@@ -27,17 +28,18 @@
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpEdgeArrows
-  # The topic that picks the players the arrows point at, HudTopics.ArrowsTopic.
+  # The topic that takes what the arrows read of the map, and the event of the players they point
+  # at, HudTopics.ArrowsTopic.
   ARROWS_TOPIC = "hud.arrows"
-
-  # The topic that forgets which arrows were logged, HudTopics.ForgetTopic.
-  FORGET_TOPIC = "hud.arrows_forget"
 
   # Characters a player's name may take on the plate before it is cut.
   NAME_CHARS = 12
 
   # How the plate reads: the name, then the tiles away.
   LABEL = "%s %d"
+
+  # The seats of the players the DLL picked last, nearest first.
+  @seats = []
 
   extend MGQ_MpLog
 
@@ -81,14 +83,27 @@ module MGQ_MpEdgeArrows
     ghost.distance_x_from($game_player.x).abs + ghost.distance_y_from($game_player.y).abs
   end
 
-  # Asks the DLL which players the arrows point at this frame, which logs why they hide and the
-  # arrows coming and going.
+  # Tells the DLL what it picks the players the arrows point at from once it changed; it logs why
+  # they hide and the arrows coming and going.
   #
   # @param reason [String, nil] Why no arrow shows, see hidden_reason.
+  def self.tell_view(reason)
+    facts = [reason, [Graphics.width, Graphics.height], reason ? {} : ghosts]
+    MGQ_Multiplayer::Bridge.tell(ARROWS_TOPIC, facts) { Hash[%w(reason screen ghosts).zip(facts)] }
+  end
+
+  # Takes the players the DLL picked, once they changed.
+  #
+  # @param seats [Array<Integer>] Their seats, nearest first.
+  def self.take_picks(seats)
+    @seats = seats
+  end
+
+  # Lists the players the arrows point at.
+  #
   # @return [Array<MGQ_MpOverworldSync::Peers::Peer>] The players, nearest first.
-  def self.pick(reason)
-    seats = MGQ_Multiplayer::Bridge.call(ARROWS_TOPIC, "reason" => reason, "screen" => [Graphics.width, Graphics.height], "ghosts" => reason ? {} : ghosts)
-    Array(seats).map { |seat| MGQ_MpOverworldSync::Peers.at(seat) }.select { |peer| peer && peer.ghost }
+  def self.picked
+    @seats.map { |seat| MGQ_MpOverworldSync::Peers.at(seat) }.select { |peer| peer && peer.ghost }
   end
 
   # Writes what an arrow's plate reads: the name over the player's ghost, cut, and the tiles away.
@@ -106,12 +121,13 @@ module MGQ_MpEdgeArrows
   # hides them they keep their players and hide. Called by the map's sprites every frame.
   def self.update
     reason = hidden_reason
-    picked = pick(reason)
+    tell_view(reason)
     return if reason
 
-    ids = picked.map { |peer| peer.state["id"].to_s }
+    peers = picked
+    ids = peers.map { |peer| peer.state["id"].to_s }
     MGQ_MpShown.keys_of(:edge_arrow).each { |key| MGQ_MpShown.drop(key) unless ids.include?(key[1]) }
-    picked.each { |peer| MGQ_MpShown.keep([:edge_arrow, peer.state["id"].to_s], EdgeArrow, peer: peer) }
+    peers.each { |peer| MGQ_MpShown.keep([:edge_arrow, peer.state["id"].to_s], EdgeArrow, peer: peer) }
   rescue => e
     log_once(:update, "the arrows failed: #{e.class}: #{e.message}")
     drop_all
@@ -120,7 +136,7 @@ module MGQ_MpEdgeArrows
   # Takes every arrow away and has the DLL forget which it logged, with the map's sprites.
   def self.dispose
     drop_all
-    MGQ_Multiplayer::Bridge.call(FORGET_TOPIC)
+    MGQ_Multiplayer::Bridge.tell(ARROWS_TOPIC, nil)
   end
 
   # Takes every arrow away.
@@ -159,6 +175,8 @@ begin
   MGQ_MpHooks.after(Spriteset_Map, :update, "ui_edge_arrows", :world => true) { MGQ_MpEdgeArrows.update if mgq_mp_hud? }
 
   MGQ_MpHooks.before(Spriteset_Map, :dispose, "ui_edge_arrows", :world => true) { MGQ_MpEdgeArrows.dispose if mgq_mp_hud? }
+
+  MGQ_Multiplayer::Bridge.on(MGQ_MpEdgeArrows::ARROWS_TOPIC) { |seats| MGQ_MpEdgeArrows.take_picks(seats) }
 rescue => e
   MGQ_MpEdgeArrows.log("hooks FAILED: #{e.class}: #{e.message}")
 end

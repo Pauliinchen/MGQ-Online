@@ -2,6 +2,7 @@
 //  CoopTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Told the battle of the player's state in the frame step over the facts told last
 //      Paulinchen  2026-11-11: Set how long a late guest waits for the roster and answered the limit of every wait for it
 //      Paulinchen  2026-11-06: Answered whether a character fights at the battle's level and what its equipment keeps
 //      Paulinchen  2026-11-05: Took the seats an encounter brings along as numbers
@@ -84,8 +85,9 @@ public static class CoopTopics
     public const string Intake = "coop.intake";
 
     /// <summary>
-    /// Tells the running battle as the player's state tells it, see <see cref="JoinIntake.Told"/>:
-    /// the facts in; the state's fields <c>rbn</c> and <c>rbs</c> out.
+    /// The topic that takes the running battle's facts, once they changed; and the event of the
+    /// battle as the player's state tells it, once it changed, see <see cref="JoinIntake.Told"/>: the
+    /// state's fields <c>rbn</c> and <c>rbs</c>.
     /// </summary>
     public const string Room = "coop.room";
 
@@ -207,10 +209,19 @@ public static class CoopTopics
             .Select(entry => (RubyValue)new RubyArray { entry.Id, entry.X, entry.Y, entry.Mark })));
         context.Register(WriteEntries, (_, request) => TroopEntries.Write(request.AsArray().Select(entry => entry.AsArray().Select(field => field.AsLong()).ToList())));
         context.Register(Intake, (_, request) => IntakeOf(request.AsHash(), joins));
+        RubyHash? battle = null;
         context.Register(Room, (_, request) =>
         {
-            (int rbn, string rbs) = JoinIntake.Told(FactsOf(request.AsHash(), joins));
-            return new RubyHash { { "rbn", rbn }, { "rbs", rbs } };
+            battle = request.AsHash();
+            return null;
+        });
+        context.EveryFrame(drained =>
+        {
+            if (battle is not null)
+            {
+                (int rbn, string rbs) = JoinIntake.Told(FactsOf(battle, joins));
+                drained.Events.PostChanged(Room, new RubyHash { { "rbn", rbn }, { "rbs", rbs } });
+            }
         });
         context.Register(Level, (_, request) => LevelOf(request.AsHash()));
         context.Register(Sync, (_, request) => SyncOf(request.AsHash()));

@@ -2,6 +2,7 @@
 #  battles_coop_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's facts and the battle that is ready through the frame's exchange
 #      Paulinchen  2026-11-18: Checked that a guest's characters act as often as their owner's game rolled, up to their most actions
 #      Paulinchen  2026-11-08: Checked the looks the status window's rows take through the Mod Framework's row patch
 #      Paulinchen  2026-11-06: Compared the colors of the names in the status window by their values
@@ -153,6 +154,16 @@ check("a battle the game sets up goes to the DLL's matchmaking with its troop, e
 check("and becomes the live co-op battle the DLL hosts", [MGQ_MpBattlesSync.role, MGQ_MpBattlesSync.battle_id, MGQ_MpBattlesSync.seats, MGQ_MpBattlesSync.coop?, MGQ_MpBattlesSync.live?, MGQ_MpBattles.kind],
       [:host, "b1", [2, 3], true, true, :coop])
 check("with the multiplayer rules", BattleManager.can_giveup?, false)
+
+# Runs a frame on the map and reads the player's facts the scripts told the DLL last.
+#
+# @return [Hash] The facts.
+def map_facts
+  MGQ_MpBattlesCoop.on_map(false)
+  MGQ_MpOverworldSync.before_frame
+  MGQ_Multiplayer::Bridge.frame
+  $coop.asked("coop.frame").last
+end
 
 # Reads the request that started the host's last gathering.
 #
@@ -369,12 +380,12 @@ MGQ_MpOverworldSync::Peers.all.push(host)
 message = { "coop" => "invite", "party" => "p1", "bid" => "b9", "troop" => "40", "escape" => true, "lose" => false, "seats" => [2, 3], "map" => "5" }
 $scene_now = Scene_Map.new
 $game_map.interpreter.busy = true
-MGQ_MpBattlesCoop.on_map
-check("every frame on the map tells the DLL what keeps the player busy, such as an event", [$coop.asked("coop.poll").last["facts"]["interpreter"], $setup], [true, []])
+check("a frame on the map tells the DLL what keeps the player busy, such as an event", [map_facts.values_at("on_map", "interpreter"), $setup], [[true, true], []])
 $game_map.interpreter.busy = false
-$coop.set("coop.poll", "actions" => [coop_step("accept", "seat" => 0, "fields" => message)])
-MGQ_MpBattlesCoop.on_map
-$coop.set("coop.poll", nil)
+$coop.ready(coop_step("accept", "seat" => 0, "fields" => message))
+MGQ_MpBattlesCoop.on_map(true)
+check("the invite the DLL has ready waits while the map's scene changes", $setup, [])
+MGQ_MpBattlesCoop.on_map(false)
 check("the invite the DLL accepts starts that battle as guest", [$setup, $called, MGQ_MpBattlesSync.role, MGQ_MpBattlesSync.player, MGQ_MpBattlesSync.seats, MGQ_MpBattles.kind, $cleared],
       [[[40, true, false]], Scene_Battle, :guest, "Host", [0], :coop, true])
 check("its own setup goes to the DLL as one the player joins, which invites nobody", $coop.asked("coop.offer").last["joining"], true)
@@ -478,7 +489,7 @@ $coop.set("coop.offer", "actions" => [coop_step("fight_alone")])
 BattleManager.setup(41)
 $coop.set("coop.offer", nil)
 check("a battle the DLL leaves to the player stays their own, which a member who missed it joins late (issue 76)",
-      [MGQ_MpBattlesSync.role, MGQ_MpBattlesHotjoin.state_fields["rb"].to_s.empty?], [nil, false])
+      [MGQ_MpBattlesSync.role, MGQ_MpBattlesHotjoin.state_fields[0].to_s.empty?], [nil, false])
 MGQ_MpBattlesCoop.ended
 
 # Shares.
@@ -880,10 +891,9 @@ $setup.clear
 $sent.clear
 $called = nil
 lead = { "coop" => "lead", "bid" => "m2", "troop" => "64", "escape" => false, "lose" => true, "map" => "5" }
-$coop.set("coop.poll", "actions" => [coop_step("lead", "seat" => 2, "fields" => lead)])
+$coop.ready(coop_step("lead", "seat" => 2, "fields" => lead))
 $coop.hosts("m2", [2])
-MGQ_MpBattlesCoop.on_map
-$coop.set("coop.poll", nil)
+MGQ_MpBattlesCoop.on_map(false)
 $coop.hosts(nil)
 check("the leader starts the member's battle as its host", [$setup, $called, MGQ_MpBattlesSync.role, MGQ_MpBattlesSync.battle_id], [[[64, false, true]], Scene_Battle, :host, "m2"])
 check("telling the DLL whose battle it leads, under the id the member chose", $coop.asked("coop.offer").last["leading"], [2, "m2"])
@@ -892,26 +902,22 @@ $frames = 0
 check("a member who asked and did not join calls the battle off", MGQ_MpBattlesCoop.gather(scene), :broken)
 check("for everyone in it", $sent.map { |_, message| message["battle"] }.include?("broken"), true)
 MGQ_MpBattlesCoop.ended
-$coop.set("coop.poll", "actions" => [coop_step("lead", "seat" => 2, "fields" => lead.merge("bid" => "m3"))])
-MGQ_MpBattlesCoop.on_map
-$coop.set("coop.poll", nil)
+$coop.ready(coop_step("lead", "seat" => 2, "fields" => lead.merge("bid" => "m3")))
+MGQ_MpBattlesCoop.on_map(false)
 check("a member's battle the DLL does not let the player host is refused, which the member then hosts",
       [$coop.asked("coop.refuse_lead").last.values_at("seat", "bid"), MGQ_MpBattlesSync.role], [[2, "m3"], nil])
 
 # Invites: the DLL decides when the player joins one, from what the scripts tell it of the player.
 $scene_now = Scene_Map.new
 $typing = true
-MGQ_MpBattlesCoop.on_map
-check("a frame on the map tells the DLL the player types in the chat box, which an invite waits for", $coop.asked("coop.poll").last["facts"]["typing"], true)
+check("a frame on the map tells the DLL the player types in the chat box, which an invite waits for", map_facts["typing"], true)
 $typing = false
 story = { "coop" => "invite", "bid" => "s2", "troop" => "40", "escape" => true, "lose" => false, "seats" => [0], "map" => "5" }
 $coop.status("waiting" => { "seat" => mate.seat, "bid" => "s2", "map" => "5" })
 $gather_call = [mate.seat, 5]
-MGQ_MpBattlesCoop.on_map
-check("and that the invite waiting belongs to the story that calls the player over", $coop.asked("coop.poll").last["facts"]["story"], true)
-$coop.set("coop.poll", "actions" => [coop_step("accept", "seat" => mate.seat, "label" => "story", "fields" => story)])
-MGQ_MpBattlesCoop.on_map
-$coop.set("coop.poll", nil)
+check("and that the invite waiting belongs to the story that calls the player over", map_facts["story"], true)
+$coop.ready(coop_step("accept", "seat" => mate.seat, "label" => "story", "fields" => story))
+MGQ_MpBattlesCoop.on_map(false)
 check("joining the story's battle drops the call", [MGQ_MpBattlesSync.role, MGQ_MpBattlesSync.battle_id, $gather_call, !$gather_dropped.nil?], [:guest, "s2", nil, true])
 MGQ_MpBattlesCoop.ended
 
@@ -928,10 +934,9 @@ map.update_call_menu
 check("the player stands still and opens no menu meanwhile", [$game_player.movable?, map.menu_calling], [false, false])
 check("nor meets another encounter", [($encounter_troop = 71) && $game_player.encounter, $setup.size], [false, 1])
 $encounter_troop = nil
-$coop.set("coop.poll", "actions" => [coop_step("start_held", "seats" => [2], "troop" => 70, "escape" => true, "lose" => false)])
+$coop.ready(coop_step("start_held", "seats" => [2], "troop" => 70, "escape" => true, "lose" => false))
 $coop.hosts("b7", [2])
-MGQ_MpBattlesCoop.on_map
-$coop.set("coop.poll", nil)
+MGQ_MpBattlesCoop.on_map(false)
 $coop.hosts(nil)
 check("once the DLL starts it, it is offered again and starts",
       [MGQ_MpBattlesCoop.holding?, $called, MGQ_MpBattlesSync.role, $coop.asked("coop.offer").last.values_at("troop", "encounter", "escape", "lose")],
@@ -1320,15 +1325,14 @@ $coop.set("coop.take_off", nil)
 
 # Trading.
 $trade_session = Object.new
-MGQ_MpBattlesCoop.on_map
-check("a player who trades tells the DLL every frame", $coop.asked("coop.poll").last["facts"]["trading"], true)
+check("a player who trades tells the DLL", map_facts["trading"], true)
 $coop.status("busy" => true)
-check("and tells the others they are busy as the DLL's status says", MGQ_MpBattlesCoop.state_fields, { "busy" => true })
+check("and tells the others they are busy as the DLL's status says", MGQ_MpBattlesCoop.state_fields, [true])
 $trade_session = nil
 $coop.status
-check("a free player tells it too", MGQ_MpBattlesCoop.state_fields, { "busy" => false })
+check("a free player tells it too", MGQ_MpBattlesCoop.state_fields, [false])
 $raid = false
-check("a Classic world's player tells nothing", MGQ_MpBattlesCoop.state_fields, {})
+check("a Classic world's player tells nothing", MGQ_MpBattlesCoop.state_fields, nil)
 $raid = true
 
 # A rival's battle the DLL has the player yield to: the player gives up their own and becomes its

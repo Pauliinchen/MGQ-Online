@@ -2,6 +2,7 @@
 #  trade_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-11: Checked that a copy given away keeps its gems, none coming back into the bag
 #      Paulinchen  2026-11-09: Checked that only enchanted copies are counted for room, as the game counts no other copies
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
@@ -302,7 +303,7 @@ check("the wheel's ring holds the trade after the duel's place, here the right",
 check("someone near: trade offered", [MGQ_MpActions.wheel_options[:RIGHT].text, !MGQ_MpActions.wheel_options[:RIGHT].run.nil?], ["Trade", true])
 MGQ_MpActions.wheel_options[:RIGHT].run.call
 check("an offer is told, never as a field named trade, which marks trade messages",
-      [MGQ_MpOverworldSync::Me.current["trading"], MGQ_MpOverworldSync::Me.current.key?("trade"), MGQ_MpActions.own_line =~ /\AOffering a trade \(\d+ s\) \. \. \.\z/ ? true : false], [true, false, true])
+      [own_state["trading"], own_state.key?("trade"), MGQ_MpActions.own_line =~ /\AOffering a trade \(\d+ s\) \. \. \.\z/ ? true : false], [true, false, true])
 check("and the line above the player's head names the offer with the seconds it stands for", [doing_shown, (trade.own_doing[1] - MGQ_MpActions.lapse_in(MGQ_MpCoop::INVITE_FRAMES)).abs < 1],
       ["Offering a trade (15 s)", true])
 ticks(5 * 60)
@@ -419,8 +420,12 @@ DataManager.load_game_without_rescue(2)
 
 # Other players who could not trade, and a trade that ended.
 trade.invite("friend")
+told = own_state["trading_to"]
+trade.invite("other")
+check("a second player the offer names changes what the state tells, which the frame hands over as it differs from what it told",
+      [told, own_state["trading_to"]], [["friend"], ["friend", "other"]])
 from_dll("trade.declined", { "seat" => 2, "id" => "friend", "reason" => "no", "accepted" => false })
-check("a player who declined is no longer named by the offer", trade.targets, [])
+check("a player who declined is no longer named by the offer", trade.targets, ["other"])
 from_dll("trade.open_screen", { "id" => TID, "partner" => "friend", "name" => "Friend" })
 from_dll("trade.note", "The trade could not be completed. Try again.")
 from_dll("trade.closed", nil)

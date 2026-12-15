@@ -2,6 +2,7 @@
 //  WorldRoomTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-08: Posted the players who stand near the player
 //                            - Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-06: Took what made the player leave the party
@@ -208,11 +209,6 @@ internal sealed class WorldRoomTopics : IWorldRoomHost
     /// The room.
     /// </summary>
     private readonly WorldRoom _room;
-
-    /// <summary>
-    /// The views posted last, by event, so each goes out only once it changed.
-    /// </summary>
-    private readonly Dictionary<string, RubyValue> _posted = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Reads the event data of a map ahead, see <see cref="EventTopics.ReadAhead(long)"/>.
@@ -512,7 +508,7 @@ internal sealed class WorldRoomTopics : IWorldRoomHost
     /// </summary>
     private void FlushViews()
     {
-        PostChanged(StatusEvent, new RubyHash
+        _context.Events.PostChanged(StatusEvent, new RubyHash
         {
             { "seat", _room.Seat is { } seat ? seat : RubyNil.Value },
             { "problem", _room.Problem },
@@ -526,25 +522,9 @@ internal sealed class WorldRoomTopics : IWorldRoomHost
             labels.Add(peer.Seat, label);
         }
 
-        PostChanged(LabelsEvent, labels);
-        PostChanged(NearEvent, ArrayOf(_room.Peers.Where(peer => _room.Near(peer.State)).Select(peer => (RubyValue)peer.Seat)));
-        PostChanged(PartyEvent, ViewOf());
-    }
-
-    /// <summary>
-    /// Posts a view when it differs from the one posted last.
-    /// </summary>
-    /// <param name="topic">The view's event.</param>
-    /// <param name="view">The view now.</param>
-    private void PostChanged(string topic, RubyValue view)
-    {
-        if (_posted.TryGetValue(topic, out RubyValue? last) && last.Equals(view))
-        {
-            return;
-        }
-
-        _posted[topic] = view;
-        _context.Events.Post(topic, view);
+        _context.Events.PostChanged(LabelsEvent, labels);
+        _context.Events.PostChanged(NearEvent, ArrayOf(_room.Peers.Where(peer => _room.Near(peer.State)).Select(peer => (RubyValue)peer.Seat)));
+        _context.Events.PostChanged(PartyEvent, ViewOf());
     }
 
     /// <summary>

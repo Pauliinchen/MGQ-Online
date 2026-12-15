@@ -2,6 +2,7 @@
 #  world_room_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state from its values
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
 #      Paulinchen  2026-11-05: Named each told player by the name the test wrote instead of by a copy of the DLL's naming
 #                            - Handed states and messages over with their fields as the test writes them instead of through a copy of the DLL's codec
@@ -135,6 +136,13 @@ def world_frame
   MGQ_MpOverworldSync.before_frame
   MGQ_Multiplayer::Bridge.frame
   MGQ_MpOverworldSync.tick
+end
+
+# Reads the state the player's game tells the others.
+#
+# @return [Hash] The state.
+def own_state
+  MGQ_MpOverworldSync::Me.state_of(MGQ_MpOverworldSync::Me.values)
 end
 
 # The world room's inbox as the tests fill it: each entry the DLL would turn into events goes to

@@ -2,6 +2,7 @@
 //  BridgeEventQueue.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-15: Took over posting an event only once its payload changed
 //      Paulinchen  2026-10-23: Created
 //
 //----------------------------------------------------------------
@@ -53,6 +54,11 @@ public sealed class BridgeEventQueue
     /// The status topics, which keep only their latest event.
     /// </summary>
     private readonly HashSet<string> _statusTopics = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The payload posted last of each topic posted on change.
+    /// </summary>
+    private readonly Dictionary<string, RubyValue> _known = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Where the overflow is logged.
@@ -135,6 +141,30 @@ public sealed class BridgeEventQueue
         {
             DropOldestMessage();
         }
+    }
+
+    /// <summary>
+    /// Queues an event of a status topic when its payload differs from the one posted last.
+    /// </summary>
+    /// <remarks>
+    /// A call that answers the same view posts it too: the scripts may take that answer while an older
+    /// event of the drain still waits its turn.
+    /// </remarks>
+    /// <param name="topic">The topic.</param>
+    /// <param name="payload">The payload now, a plain value nobody changes afterwards.</param>
+    /// <exception cref="ArgumentException">The payload cannot cross the bridge.</exception>
+    public void PostChanged(string topic, RubyValue payload)
+    {
+        ArgumentNullException.ThrowIfNull(topic);
+        ArgumentNullException.ThrowIfNull(payload);
+        if (_known.TryGetValue(topic, out RubyValue? known) && known.Equals(payload))
+        {
+            return;
+        }
+
+        Coalesce(topic);
+        Post(topic, payload);
+        _known[topic] = payload;
     }
 
     /// <summary>

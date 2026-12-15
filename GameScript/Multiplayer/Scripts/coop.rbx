@@ -2,6 +2,7 @@
 #  coop.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Made a new list of the players an invite names once they change
 #      Paulinchen  2026-11-11: Told why the player is not free for a duel, a trade or joining a battle, in one place for all three
 #      Paulinchen  2026-11-08: Read standing near from the DLL and dropped the unused invite check
 #      Paulinchen  2026-11-06: Told the DLL what made the player leave the party, for its log
@@ -283,7 +284,7 @@ module MGQ_MpCoop
 
     # The ids of the players the invite reaches wherever they are, besides those nearby.
     #
-    # @return [Array<String>] The ids, none while no invite stands.
+    # @return [Array<String>] The ids, none while no invite stands; a new list once they change.
     def targets
       inviting? ? @targets : []
     end
@@ -294,7 +295,7 @@ module MGQ_MpCoop
     # @param target_id [String, nil] The id of a player the invite reaches wherever they are.
     def invite(target_id = nil)
       @targets = [] unless inviting?
-      @targets << target_id.to_s if target_id && !@targets.include?(target_id.to_s)
+      @targets += [target_id.to_s] if target_id && !@targets.include?(target_id.to_s)
       @frames = [@frames, target_id ? NAMED_INVITE_FRAMES : INVITE_FRAMES].max
     end
 
@@ -308,7 +309,7 @@ module MGQ_MpCoop
     #
     # @param target_id [String] Their id.
     def drop(target_id)
-      @targets.delete(target_id.to_s)
+      @targets -= [target_id.to_s]
     end
 
     # Lets the invite run out. Called every frame.

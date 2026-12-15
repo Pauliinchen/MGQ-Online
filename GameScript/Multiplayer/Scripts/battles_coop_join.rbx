@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Told the state's fields as bare values in the names' order
+#                            - Told the DLL the battle, the map and a press once they changed and took what it answers as it tells it
 #      Paulinchen  2026-11-11: Took why the player is busy from the reason duels and trades share, before the player's own request
 #      Paulinchen  2026-11-08: Handed the DLL the tiles of the bosses and the frozen fights, which it picks within the hotkey's reach
 #      Paulinchen  2026-11-06: Turned the Join Battle hotkey off while the Mod Framework leaves it unbound
@@ -68,27 +70,41 @@ module MGQ_MpBattlesJoin
 
   # The host's side.
 
-  # The topic that tells the players of the running battle and whether it takes players in.
+  # The topic that takes the facts of the running battle, and the event of its players and whether
+  # it takes players in.
   ROOM_TOPIC = "coop.room"
 
-  # What the state tells of a battle while the rules in C# do not answer.
-  CLOSED = { "rbn" => 0, "rbs" => "closed" }
+  # What the state tells of a battle before the rules in C# told anything.
+  CLOSED = [0, "closed"]
+
+  # What the state tells of the battle, see state_fields.
+  @room = CLOSED
+
+  # Tells the rules in C# the facts of the player's battle once they changed. Called before every
+  # frame in a world, and by the battle server every frame of its battle.
+  def self.tell_room
+    return unless $game_map
+
+    values = MGQ_MpBattlesHotjoin.intake_values
+    MGQ_Multiplayer::Bridge.tell(ROOM_TOPIC, values) { MGQ_MpBattlesHotjoin.intake_facts(values) }
+  end
+
+  # Takes what the rules in C# tell of the player's battle, once it changed.
+  #
+  # @param room [Hash] "rbn" and "rbs", see state_fields.
+  def self.take_room(room)
+    @room = [room["rbn"].to_i, room["rbs"].to_s]
+  end
 
   # The fields this script adds to the state the player's game tells the others, as the rules in
-  # C# tell them (topic coop.room): "rbn", the players of the battle the player hosts or fights
+  # C# told them last (event coop.room): "rbn", the players of the battle the player hosts or fights
   # alone, those taken in counted, and "rbs", whether it takes players in ("open") or why not
   # ("full", "ending", "gathering", "pvp" or "closed"), which the others' Sessions read.
   #
-  # @return [Hash] The fields.
+  # @return [Array] The fields.
   def self.state_fields
     front = defined?(MGQ_MpBattlesServed) && MGQ_MpBattlesServed.front_fields(%w(rbn rbs))
-    return front if front
-
-    told = MGQ_Multiplayer::Bridge.call(ROOM_TOPIC, MGQ_MpBattlesHotjoin.intake_facts)
-    told.is_a?(Hash) ? { "rbn" => told["rbn"].to_i, "rbs" => told["rbs"].to_s } : CLOSED
-  rescue => e
-    log_once(:state_fields, "telling whether the battle takes players in failed: #{e.class}: #{e.message}")
-    CLOSED
+    front || @room
   end
 
   # Takes another player's request to join the battle the player hosts or fights alone, in a
@@ -127,8 +143,20 @@ module MGQ_MpBattlesJoin
 
   # The joining side.
 
-  # The topic of a frame on the map for the prompt, which the DLL's JoinChoice answers.
+  # The topic of what the DLL's JoinChoice reads of the map for the prompt, once it changed.
   FRAME_TOPIC = "coop.join_frame"
+
+  # The names of what FRAME_TOPIC takes, see on_map.
+  FRAME_FIELDS = %w(reads busy sides frozen)
+
+  # The topic of the Join Battle hotkey pressed.
+  PRESS_TOPIC = "coop.join_press"
+
+  # The event of what the prompt offers, once it changed.
+  PROMPT_EVENT = "coop.join_prompt"
+
+  # The event that answers a press the battle's host was not asked for.
+  ANSWER_EVENT = "coop.join_answer"
 
   # Tells why the player may not join a battle by choice now, as only the game knows it: the first
   # reason before the player's own request, which the DLL knows itself, and the first after it.
@@ -147,42 +175,56 @@ module MGQ_MpBattlesJoin
     [before, after]
   end
 
-  # Tells the DLL of the frame on the map (topic coop.join_frame), which settles the player's request
-  # and finds what the prompt offers while the hotkey is read: a battle near that takes players in,
-  # else a side battle beside a full raid boss battle, else a frozen fight. A press asks the battle's
-  # host there, starts the side battle or resumes the frozen fight here. Called by the map every
-  # frame.
+  # Tells the DLL what the prompt is found from once it changed, while the hotkey is read: a battle
+  # near that takes players in, else a side battle beside a full raid boss battle, else a frozen
+  # fight. A press asks the battle's host there, or is answered on the next frame with the side
+  # battle to start or the frozen fight to resume here. Called by the map every frame.
   #
-  # The hotkey is read also while the scene changes, which hides the prompt, so a press is seen once.
+  # The hotkey is read also while the scene changes, so a press is seen once.
   #
   # @param changing [Boolean] Whether the map's scene changes.
   def self.on_map(changing)
-    @target = nil
-    @side = nil
-    @freeze = nil
     reads = reads_hotkey?
     clicked = @clicked
     @clicked = false
-    pressed = reads && (MGQ_MpHotkeys.pressed?(:join_battle) || clicked) ? true : false
-    request = { "facts" => MGQ_MpBattlesCoop.facts, "reads" => reads, "pressed" => pressed, "changing" => changing ? true : false,
-                "busy" => reads ? busy_reasons : [nil, nil], "sides" => reads ? sides : nil, "frozen" => reads ? frozen_fights : [] }
-    answer = MGQ_Multiplayer::Bridge.call(FRAME_TOPIC, request)
-    MGQ_MpBattlesCoop.take_status(answer)
-    return unless reads && answer.is_a?(Hash)
+    pressed = reads && (MGQ_MpHotkeys.pressed?(:join_battle) || clicked)
+    answered_in, answer = @answer
+    @answer = nil
+    return if changing
 
-    @target = answer["target"]
-    @side = answer["side"]
-    @freeze = answer["freeze"]
-    return if !pressed || changing || answer["asked"] || answer["not_taken"]
-    return fight_alongside(*@side) if @side
-    return MGQ_MpRaidFreezeUi.join(@freeze[0]) if @freeze
-
-    MGQ_MpHotkeys.log_refusal(:join_battle, answer["busy_reason"] || 'nobody near the player fights a battle that takes players in')
+    facts = [reads, reads ? busy_reasons : [nil, nil], reads ? sides : nil, reads ? frozen_fights : []]
+    MGQ_Multiplayer::Bridge.tell(FRAME_TOPIC, facts) { Hash[FRAME_FIELDS.zip(facts)] }
+    MGQ_Multiplayer::Bridge.stage(PRESS_TOPIC, nil) if pressed
+    settle_press(answer, facts[1].compact.first) if answer && answered_in == MGQ_Multiplayer::Bridge.frame_number
   rescue => e
-    @target = nil
-    @side = nil
-    @freeze = nil
     log("joining a battle by choice failed: #{e.class}: #{e.message}")
+  end
+
+  # Takes what the prompt offers, once it changed.
+  #
+  # @param prompt [Hash] "target", the seat and battle of a battle that takes the player in,
+  #   "side", the troop, enemy rates and name of a side battle, and "freeze", the troop and name of a
+  #   frozen fight, each nil for none.
+  def self.take_prompt(prompt)
+    @target, @side, @freeze = prompt.values_at("target", "side", "freeze")
+  end
+
+  # Keeps the answer to a press for the frame on the map that follows.
+  #
+  # @param answer [Hash] "side" and "freeze" as the prompt offers them, and "busy_reason".
+  def self.take_answer(answer)
+    @answer = [MGQ_Multiplayer::Bridge.frame_number, answer]
+  end
+
+  # Does what a press was answered with, or logs why it does nothing.
+  #
+  # @param answer [Hash] The answer, see take_answer.
+  # @param busy [String, nil] Why the player may not join a battle now, nil when nothing holds them.
+  def self.settle_press(answer, busy)
+    return fight_alongside(*answer["side"]) if answer["side"] && !busy
+    return MGQ_MpRaidFreezeUi.join(answer["freeze"][0]) if answer["freeze"] && !busy
+
+    MGQ_MpHotkeys.log_refusal(:join_battle, busy || answer["busy_reason"] || 'nobody near the player fights a battle that takes players in')
   end
 
   # Lists the side battles the raid boss battles on the player's map offer, by their hosts' states
@@ -231,12 +273,13 @@ module MGQ_MpBattlesJoin
 
   # Tells the prompt below the player's character, see Prompt.
   #
-  # The map stops finding its battle while a message shows, so the prompt hides then too.
+  # The map stops finding its battle while a message shows and once another scene is called, so the
+  # prompt hides then too.
   #
   # @return [String, nil] The prompt, nil while no battle near the player takes them in, none
   #   offers a side battle and no frozen fight waits near them.
   def self.prompt_text
-    return nil unless MGQ_MpOverworldSync.map_free?
+    return nil unless SceneManager.scene.is_a?(Scene_Map) && MGQ_MpOverworldSync.map_free?
     return "Press #{MGQ_MpHotkeys.label(:join_battle)} to join battle" if @target
     return "Press #{MGQ_MpHotkeys.label(:join_battle)} to fight #{@side[2]} alongside" if @side
 
@@ -250,7 +293,6 @@ module MGQ_MpBattlesJoin
   # @param rates [String] The host's enemy rates.
   # @param name [String] The boss's name.
   def self.fight_alongside(troop, rates, name)
-    @side = nil
     log("fights #{name} (troop #{troop}) in a side battle alongside a full boss battle near the player")
     notice("Cannot fight #{name} now.") unless MGQ_MpRaidPool.start_side(troop, rates)
   end
@@ -280,12 +322,10 @@ module MGQ_MpBattlesJoin
     MGQ_MpOverworldSync.who(peer)
   end
 
-  # Forgets the prompt a reset interrupted; the DLL forgets the request with the matchmaking.
+  # Forgets the press a reset interrupted; the DLL forgets the request with the matchmaking.
   def self.drop
     @clicked = false
-    @target = nil
-    @side = nil
-    @freeze = nil
+    @answer = nil
   end
 end
 
@@ -310,10 +350,14 @@ module MGQ_MpBattlesJoin
   end
 end
 
-# What this script tells in the player's state, through overworld_sync.rbx.
+# What this script tells in the player's state, through overworld_sync.rbx, and the DLL's events.
 
 begin
-  MGQ_MpOverworldSync.state_fields { MGQ_MpBattlesJoin.state_fields }
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpBattlesJoin.tell_room if in_world }
+  MGQ_MpOverworldSync.state_fields("rbn", "rbs") { MGQ_MpBattlesJoin.state_fields }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesJoin::ROOM_TOPIC) { |room| MGQ_MpBattlesJoin.take_room(room) }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesJoin::PROMPT_EVENT) { |prompt| MGQ_MpBattlesJoin.take_prompt(prompt) }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpBattlesJoin::ANSWER_EVENT) { |answer| MGQ_MpBattlesJoin.take_answer(answer) }
 rescue => e
   MGQ_MpBattlesJoin.log("state FAILED: #{e.class}: #{e.message}")
 end

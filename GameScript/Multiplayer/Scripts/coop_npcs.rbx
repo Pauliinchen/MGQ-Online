@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#                            - Found who shares the map before each frame and told the DLL only once it changed
 #      Paulinchen  2026-11-18: Built the lines of the events left to the player's own game only when they are written, not every frame
 #      Paulinchen  2026-11-12: Skipped an event's own movement through a hook that builds no arguments or lambda per event and frame
 #      Paulinchen  2026-11-05: Handed the DLL the events of the map as values
@@ -41,12 +42,16 @@
 # share nothing: each moves their own NPCs. Every map has its own Map Owner, which changes as
 # players come and go; the world's creator plays no part in this. Who shares the map and who its
 # Map Owner is this script finds; what the Map Owner sent and to whom, and what a follower takes, are
-# the DLL's (MGQOnline.Game's NpcSync), which this script tells each frame.
+# the DLL's (MGQOnline.Game's NpcSync), which this script tells once it changed.
 #
 # It must never interrupt the game, so every entry point rescues.
 module MGQ_MpCoopNpcs
-  # The topic that tells the DLL who shares the map and its Map Owner, once a frame.
+  # The topic that tells the DLL who shares the map and its Map Owner, once it changed.
   UPDATE_TOPIC = "npcs.update"
+
+  # The event of whether the Map Owner's events are needed now and of the revision of those to
+  # follow, once one changed.
+  DUE_EVENT = "npcs.due"
 
   # The topic that hands the DLL the Map Owner's events when the frame asks for them.
   SNAPSHOT_TOPIC = "npcs.snapshot"
@@ -63,8 +68,10 @@ module MGQ_MpCoopNpcs
 
   # The player's part on the map: :owner, :follower, or nil while nobody shares it.
   @role = nil
-  # Whether the DLL was last told that someone shares the map, so it hears once nobody does.
-  @shared = false
+  # The Map Owner of the player's map, :me for the player, nil while nobody shares it.
+  @map_owner = nil
+  # What the DLL told of the events last, see DUE_EVENT; nil before the first.
+  @due = nil
   # The revision of the Map Owner's events the player's game read last.
   @revision = 0
   # The Map Owner's events the player's game follows, see targets.
@@ -132,18 +139,40 @@ module MGQ_MpCoopNpcs
     MGQ_MpCoop::Scope.sync_host(members)
   end
 
-  # Follows the map for one frame: finds the Map Owner, tells the DLL, and as a follower walks the
-  # events. Called after the map's own update, behind other screens too. A new map starts anew, as a
-  # new part does: what the last map's events did means nothing for this one's.
-  def self.update
+  # Finds who shares the map and its Map Owner and tells the DLL once that changed. Called before
+  # every frame in a world, so the DLL judges the frame's messages by the map the player is on. A
+  # new map starts anew, as a new part does: what the last map's events did means nothing for this
+  # one's.
+  def self.tell_frame
+    return unless $game_map && $game_player
+
     members = peers_here
-    map_owner = members.empty? ? nil : owner(members)
-    role = map_owner.nil? ? nil : (map_owner == :me ? :owner : :follower)
-    note_owner(map_owner, members)
+    @map_owner = members.empty? ? nil : owner(members)
+    role = @map_owner.nil? ? nil : (@map_owner == :me ? :owner : :follower)
+    note_owner(@map_owner, members)
     start_anew(role) if role != @role || $game_map.map_id != @map_id
     @blockers = members.map(&:ghost).compact
-    tell_frame(map_owner, members) if role || @shared
-    @shared = !role.nil?
+    arrivals = {}
+    members.each { |peer| arrivals[peer.seat] = peer.state["since"].to_s } if role == :owner
+    seat = role == :owner ? -1 : (@map_owner && @map_owner.seat)
+    MGQ_Multiplayer::Bridge.tell(UPDATE_TOPIC, [@map_id, seat, arrivals]) { { "map" => @map_id, "owner" => seat, "arrivals" => arrivals } }
+  end
+
+  # Takes what the DLL found over the map and its Map Owner, see DUE_EVENT.
+  #
+  # @param due [Hash] "snapshot" and "revision".
+  def self.take_due(due)
+    @due = due
+  end
+
+  # Follows the map for one frame: hands the DLL the events when it needs them, reads those to
+  # follow once they changed, and as a follower walks them. Called after the map's own update,
+  # behind other screens too.
+  def self.update
+    return unless @due && $game_map.map_id == @map_id
+
+    send_events if @due["snapshot"]
+    read_targets(@map_owner) if @due["revision"] != @revision
     follow if @role == :follower
   rescue => e
     log_once(:update, "update failed: #{e.class}: #{e.message}")
@@ -158,23 +187,6 @@ module MGQ_MpCoopNpcs
     @targets = {}
     @stuck = {}
     @playing = false
-  end
-
-  # Tells the DLL the frame: the map, its Map Owner and, as the Map Owner, when each player sharing
-  # it came onto it; hands it the events when it asks, and reads those to follow once they changed.
-  #
-  # @param map_owner [MGQ_MpOverworldSync::Peers::Peer, Symbol, nil] The Map Owner, :me for the
-  #   player, nil while nobody shares the map.
-  # @param members [Array<MGQ_MpOverworldSync::Peers::Peer>] The others sharing the map.
-  def self.tell_frame(map_owner, members)
-    arrivals = {}
-    members.each { |peer| arrivals[peer.seat] = peer.state["since"].to_s } if map_owner == :me
-    owner_seat = map_owner == :me ? -1 : (map_owner && map_owner.seat)
-    answer = MGQ_Multiplayer::Bridge.call(UPDATE_TOPIC, "map" => $game_map.map_id, "owner" => owner_seat, "arrivals" => arrivals)
-    return unless answer.is_a?(Hash)
-
-    send_events if answer["snapshot"]
-    read_targets(map_owner) if answer["revision"] != @revision
   end
 
   # Hands the DLL every event of the map, which sends them to a newcomer and on its beat what
@@ -398,6 +410,9 @@ rescue => e
 end
 
 begin
+  MGQ_MpOverworldSync.on_frame { |in_world| MGQ_MpCoopNpcs.tell_frame if in_world }
+  MGQ_Multiplayer::Bridge.on(MGQ_MpCoopNpcs::DUE_EVENT) { |due| MGQ_MpCoopNpcs.take_due(due) }
+
   # After the map's update, its events for the party.
   MGQ_MpHooks.after(Game_Map, :update, "coop_npcs", :world => true) { MGQ_MpCoopNpcs.update }
 rescue => e

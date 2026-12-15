@@ -2,6 +2,7 @@
 #  served.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the core the battle whose players the state names before telling the starter that state
 #      Paulinchen  2026-11-12: Ended a battle whose relay closed its channel between two updates of its scene
 #      Paulinchen  2026-11-11: Took the message skip key and the battle's result over from the removed battles by request
 #                            - Counted the frames the setup took into the wait for the players
@@ -256,12 +257,14 @@ module ServedBattle
       setup
     end
 
-    # Tells the starter the server's state for the world's players every
-    # MGQ_MpBattlesServed::FRONT_STATE_FRAMES frames, see MGQ_MpBattlesServed.tell_front_state.
+    # Tells the rules in C# the battle whose players the state names, and the starter the server's
+    # state for the world's players every MGQ_MpBattlesServed::FRONT_STATE_FRAMES frames, see
+    # MGQ_MpBattlesServed.tell_front_state.
     def tell_front
-      return unless (Graphics.frame_count % MGQ_MpBattlesServed::FRONT_STATE_FRAMES).zero? && MGQ_MpBattlesServed.server?
+      return unless MGQ_MpBattlesServed.server?
 
-      MGQ_MpBattlesServed.tell_front_state
+      MGQ_MpBattlesJoin.tell_room
+      MGQ_MpBattlesServed.tell_front_state if (Graphics.frame_count % MGQ_MpBattlesServed::FRONT_STATE_FRAMES).zero?
     end
 
     # Gives the battle's game the starter's options of the world's mods, as a world's shared

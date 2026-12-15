@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks of a sleeping mod out of the game's methods as it falls asleep, instead of asking at each of their calls
 #                            - Loaded only what asks for its update under an older Mod Framework than the mod needs
+#                            - Staged what the DLL reads every frame only once it changed
 #      Paulinchen  2026-11-18: Loaded core_frames.rbx after overworld_sync.rbx
 #                            - Stated its Title tag and the Mod Framework as its requirement in its code
 #                            - Dropped the Discord invite carried through the restart, since going back to the title no longer
@@ -1100,7 +1101,8 @@ module MGQ_Multiplayer
 
   # The bridge to C# (MGQOnline.Bridge): named topics the DLL answers, with plain values crossing
   # as Marshal through four exports. A script calls a topic for its value, stages what it hands
-  # over during a frame, and takes the DLL's events in the handlers it registered; once a frame the
+  # over during a frame, tells what the DLL reads every frame once it changed, and takes the DLL's
+  # events in the handlers it registered; once a frame the
   # staged entries go over in one batch call and the events come back in one drain. Plain values
   # are nil, true, false, Integer, String (UTF-8, US-ASCII or binary), Array and Hash with String
   # or Integer keys; the DLL refuses anything else, such as a Symbol or a game object.
@@ -1285,11 +1287,12 @@ module MGQ_Multiplayer
       refuse("the handshake failed: #{e.class}: #{e.message}")
     end
 
-    # Closes the bridge and forgets what was staged and which failures were logged; the handlers
-    # stay.
+    # Closes the bridge and forgets what was staged and told and which failures were logged; the
+    # handlers stay.
     def self.close
       @context = nil
       @staged = []
+      @told = {}
       @failures = {}
       @held = {}
     end
@@ -1351,6 +1354,20 @@ module MGQ_Multiplayer
     def self.stage(topic, payload = nil)
       @staged << [topic, payload] if @context
       nil
+    end
+
+    # Stages what a script tells of the game once it differs from what it told last, which the DLL
+    # works on until then.
+    #
+    # @param topic [String] The topic, such as "duel.frame".
+    # @param facts [Object] What to compare, nothing changed in place afterwards.
+    # @yieldreturn [Object] The plain value to stage, made only once the facts changed; the facts
+    #   themselves without a block.
+    def self.tell(topic, facts)
+      return if !@context || (@told.key?(topic) && @told[topic] == facts)
+
+      @told[topic] = facts
+      stage(topic, block_given? ? yield : facts)
     end
 
     # Registers a handler for a topic's events, which a frame's drain hands to every handler of

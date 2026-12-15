@@ -2,6 +2,7 @@
 #  battles_served_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-05: Read the setup back as the DLL hands it, fixed per case, instead of as a copy of how C# reads it
 #                            - Kept and handed the battle channel's messages as fields instead of through a copy of the DLL's codec
 #                            - Answered the squad math with fixed values per case
@@ -310,9 +311,9 @@ check("a message the DLL does not pass on stays the starter's own", $front_calls
 
 $front_state = nil
 check("the starter tells the served battle as its own, no count of its players before the server told one",
-      [MGQ_MpBattlesServed.front_fields(%w(rb rbh)), MGQ_MpBattlesServed.front_fields(%w(rbn))], [{ "rb" => bid, "rbh" => "0" }, { "rbn" => 0 }])
+      [MGQ_MpBattlesServed.front_fields(%w(rb rbh)), MGQ_MpBattlesServed.front_fields(%w(rbn))], [[bid, "0"], [0]])
 $front_state = { "rbn" => "2" }
-check("then with the server's count the DLL kept", MGQ_MpBattlesServed.front_fields(%w(rbn)), { "rbn" => "2" })
+check("then with the server's count the DLL kept", MGQ_MpBattlesServed.front_fields(%w(rbn)), ["2"])
 $front_calls.clear
 MGQ_MpBattlesServed.peer_left(joiner)
 check("and tells the server a player left the world", $front_calls, [["left", { "seat" => 4 }]])

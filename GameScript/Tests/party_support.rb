@@ -2,6 +2,7 @@
 #  party_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Told the teleports, the NPCs' frame and the squad by their events
 #      Paulinchen  2026-11-05: Answered the player's squad and the teleports' view with the values each test sets instead of from their stand-ins
 #                            - Answered the player's squad with the share each test sets instead of from the squad math's stand-in
 #      Paulinchen  2026-10-30: Stood in for the player's squad over the party
@@ -44,22 +45,25 @@ def teleport_view(members)
   NO_TELEPORTS.merge("members" => members)
 end
 
-# Answers the teleports' topics with the view a test sets, writing each call down.
+# Answers the teleports' topics with the view a test sets, writing each call down, and tells the
+# view by its event.
 #
 # @param fake [FakeBridge] The bridge.
 def answer_teleports(fake)
-  %w[tp.ask tp.allow tp.decline tp.stop tp.forget tp.view].each do |topic|
+  %w[tp.ask tp.allow tp.decline tp.stop tp.forget].each do |topic|
     fake.answer(topic) do |request|
       $teleport_calls << [topic, request]
       $teleport_view || NO_TELEPORTS
     end
   end
+  fake.answer("tp.view") { |request| $teleport_calls << ["tp.view", request]; nil }
+  fake.every_frame("tp.view") { $teleport_view || NO_TELEPORTS }
 end
 
 # The NPC calls the scripts made, each [topic, request].
 $npc_calls = []
 
-# What the NPCs' frame answers: whether the Map Owner's events are needed and the revision of those
+# What the NPCs' frame tells: whether the Map Owner's events are needed and the revision of those
 # followed.
 $npc_frame = { "snapshot" => false, "revision" => 0 }
 
@@ -69,16 +73,18 @@ $npc_targets = { "revision" => 0, "whole" => false, "targets" => {} }
 # The pages that changed in what the Map Owner's events sent, as a test sets them.
 $npc_turned = []
 
-# Answers the NPCs' topics with what a test sets, writing each call down.
+# Answers the NPCs' topics with what a test sets, writing each call down, and tells what their
+# frame found by its event.
 #
 # @param fake [FakeBridge] The bridge.
 def answer_npcs(fake)
-  fake.answer("npcs.update") { |request| $npc_calls << ["npcs.update", request]; $npc_frame }
+  fake.answer("npcs.update") { |request| $npc_calls << ["npcs.update", request]; nil }
+  fake.every_frame("npcs.due") { $npc_frame }
   fake.answer("npcs.snapshot") { |request| $npc_calls << ["npcs.snapshot", request]; { "turned" => $npc_turned } }
   fake.answer("npcs.targets") { |request| $npc_calls << ["npcs.targets", request]; $npc_targets }
 end
 
-# The player's squad as squad.view answers it, which a test sets for its case: "share" (the
+# The player's squad as squad.view tells it, which a test sets for its case: "share" (the
 # Frontline and Backline), "mode" (the followers') and "squads"; nil for that of a player alone
 # outside a Raid World.
 $squad_view = nil
@@ -93,16 +99,17 @@ NO_SQUAD = { "share" => nil, "mode" => 0, "squads" => false }.freeze
 #
 # @param share [Array<Integer>] The Frontline and Backline.
 # @param mode [Integer] The followers' mode.
-# @return [Hash] The answer of squad.view.
+# @return [Hash] The squad squad.view tells.
 def squad_view(share, mode = 0)
   { "share" => share, "mode" => mode, "squads" => true }
 end
 
-# Answers the squad's view with the one a test sets, writing each request down.
+# Tells the squad's view a test sets by its event, writing each request down.
 #
 # @param fake [FakeBridge] The bridge.
 def answer_squad_view(fake)
-  fake.answer("squad.view") { |request| $squad_view_asks << request; $squad_view || NO_SQUAD }
+  fake.answer("squad.view") { |request| $squad_view_asks << request; nil }
+  fake.every_frame("squad.view") { $squad_view || NO_SQUAD }
 end
 
 # Answers every topic of the party's rules this file stands in for.
