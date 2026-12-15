@@ -2,6 +2,7 @@
 #  battles_battlers.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-08: Built the other side's characters of a PvP battle here too
 #      Paulinchen  2026-11-05: Created
 #
@@ -264,7 +265,7 @@ module MGQ_MpBattlers
 
     @installed = true
     [Game_Party, Game_Troop].each do |unit|
-      MGQ_MpHooks.around(unit, :on_battle_start, "battles_battlers") do |_unit, _args, original|
+      MGQ_MpHooks.around(unit, :on_battle_start, "battles_battlers", :world => true) do |_unit, _args, original|
         MGQ_MpBattlers.units_started? ? nil : original.call
       end
     end

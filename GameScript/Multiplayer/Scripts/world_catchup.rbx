@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-24: Looked at a vehicle left on no map again only once a tile beside the player takes it, instead of at every look
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Put a vehicle the tables give that stands on no map beside the player on a field map instead of at its start
 #                            - Set the story's switches, variables and settings as the multiplayer's own writes, which no story sends on as the player's
 #                            - Looked at the vehicles once a replay was given up, and again until a vehicle the tables give stands on a map
@@ -1677,7 +1678,7 @@ end
 
 begin
   # After the map's update, the catch-up.
-  MGQ_MpHooks.after(Game_Map, :update, "world_catchup") { MGQ_MpWorldCatchup.tick }
+  MGQ_MpHooks.after(Game_Map, :update, "world_catchup", :world => true) { MGQ_MpWorldCatchup.tick }
 
   # A loaded save or a new game bring their own story and notes. Not after extract_save_contents,
   # which a duel's end calls too to put the game back.
@@ -1685,7 +1686,7 @@ begin
   MGQ_MpHooks.after(DataManager.singleton_class, :setup_new_game, "world_catchup") { MGQ_MpWorldCatchup.loaded }
 
   # A level up may reach a gate: the catch-up looks at everything once.
-  MGQ_MpHooks.after(Game_Actor, :level_up, "world_catchup") { MGQ_MpWorldCatchup.level_up }
+  MGQ_MpHooks.after(Game_Actor, :level_up, "world_catchup", :world => true) { MGQ_MpWorldCatchup.level_up }
 rescue => e
   MGQ_MpWorldCatchup.log("hooks FAILED: #{e.class}: #{e.message}")
 end
@@ -1694,13 +1695,13 @@ end
 
 begin
   # A Makina the player gets is found for the world.
-  MGQ_MpHooks.after(Game_Party, :gain_item, "world_catchup") { |item, amount, *_| MGQ_MpWorldCatchup.gained(item, amount) }
+  MGQ_MpHooks.after(Game_Party, :gain_item, "world_catchup", :world => true) { |item, amount, *_| MGQ_MpWorldCatchup.gained(item, amount) }
 
   # A companion a story event of the player's own hands out before the join's gate waits for it.
-  MGQ_MpHooks.around(Game_Party, :add_actor, "world_catchup") do |_party, args, original|
+  MGQ_MpHooks.around(Game_Party, :add_actor, "world_catchup", :world => true) do |_party, args, original|
     MGQ_MpWorldCatchup.hold_join?(args[0]) ? nil : original.call
   end
-  MGQ_MpHooks.around(Game_Party, :add_stand_actor, "world_catchup") do |_party, args, original|
+  MGQ_MpHooks.around(Game_Party, :add_stand_actor, "world_catchup", :world => true) do |_party, args, original|
     MGQ_MpWorldCatchup.hold_join?(args[0]) ? nil : original.call
   end
 rescue => e

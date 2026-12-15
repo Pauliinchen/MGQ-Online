@@ -2,6 +2,7 @@
 #  coop_choices.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote an outcome's switches and variables and a route's start through the story's one writer past the game's setters
 #                            - Told whether the world's route waits to be confirmed or its own half to play, so the route fix plays it once
 #                            - Told whether any route's own half waits, which holds every other story event until it played
@@ -1307,11 +1308,11 @@ end
 
 begin
   # After the map's update, the leader's offers, the choices to pick and the Great Decision's outcome.
-  MGQ_MpHooks.after(Game_Map, :update, "coop_choices") { MGQ_MpCoopChoices.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_choices", :world => true) { MGQ_MpCoopChoices.update }
 
   # The player leaves the map for a menu or a battle, after which a question or a choice put off
   # opens again.
-  MGQ_MpHooks.after(Scene_Map, :terminate, "coop_choices") { MGQ_MpCoopChoices.left_free }
+  MGQ_MpHooks.after(Scene_Map, :terminate, "coop_choices", :world => true) { MGQ_MpCoopChoices.left_free }
 
   # A loaded save brings its own story, so what waited goes.
   MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "coop_choices") { |_contents| MGQ_MpCoopChoices.forget("a save was loaded") }

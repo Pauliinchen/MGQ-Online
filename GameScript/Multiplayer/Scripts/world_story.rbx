@@ -2,6 +2,7 @@
 #  world_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote the relay's switches through the story's one writer past the game's setters
 #                            - Laid the relay's story and sent the player's writes without a frozen fight's holds
 #                            - Played the route's own half before any other story event once the save's side differs from the world's route
@@ -1488,17 +1489,17 @@ end
 
 begin
   # After the map's update, the world's story.
-  MGQ_MpHooks.after(Game_Map, :update, "world_story") { MGQ_MpWorldStory.tick }
+  MGQ_MpHooks.after(Game_Map, :update, "world_story", :world => true) { MGQ_MpWorldStory.tick }
   # The collab scenario's start, which a Raid World turns off; the one guard of the game's flow puts
   # back what it would have.
-  MGQ_MpHooks.around(Game_Event, :start, "world_story") do |event, _args, original|
+  MGQ_MpHooks.around(Game_Event, :start, "world_story", :world => true) do |event, _args, original|
     next original.call unless MGQ_MpWorldStory.collab_refused?(event)
 
     MGQ_MpFlowGuard.skipped(event.list, "event #{event.id} on map #{$game_map.map_id}") if defined?(MGQ_MpFlowGuard)
   end if defined?(Game_Event)
 
   # Before an event command runs, the Great Decision's choice and the Reaper's reset menu follow the world.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_story") { MGQ_MpWorldStory.before_command(self) }
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_story", :world => true) { MGQ_MpWorldStory.before_command(self) }
 
   # A loaded save or a new game bring their own story, over which the world's is written. Not after
   # extract_save_contents, which a duel's end calls too to put the game back.
@@ -1512,7 +1513,7 @@ end
 
 begin
   # The game's endings read from the world's story in a Raid World, see world_ending.
-  MGQ_MpHooks.around(Game_Interpreter, :ssw, "world_story") do |_interpreter, args, original|
+  MGQ_MpHooks.around(Game_Interpreter, :ssw, "world_story", :world => true) do |_interpreter, args, original|
     ended = MGQ_MpWorldStory.world_ending(args[0])
     ended.nil? ? original.call : ended
   end

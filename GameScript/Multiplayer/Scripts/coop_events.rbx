@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Asked the Mod Framework which common event starts by itself now, in place of a search through all of them every frame
+#                            - Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Said that a member reads behind the leader where pages the leader moved past are skipped
 #                            - Held story while the own half of the world's route waits to play
@@ -1911,12 +1912,12 @@ end
 
 begin
   # After the map's update, the leader's story pages show once the player is free.
-  MGQ_MpHooks.after(Game_Map, :update, "coop_events") { MGQ_MpCoopEvents.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_events", :world => true) { MGQ_MpCoopEvents.update }
 
   # Before an event command runs, a talk that may turn into story is watched, and a new telling's
   # story event waits at its first command for the relay's telling lock. The watch goes first: a
   # talk that turns into story at this command starts a telling whose lock this command waits for.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "coop_events") do
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "coop_events", :world => true) do
     MGQ_MpCoopEvents.guard(self)
     begin
       Fiber.yield while MGQ_MpCoopEvents.lock_holding?(self)
@@ -1927,8 +1928,8 @@ begin
 
   # Before the player's transfer, a telling that moves them is noted, so the story's next event on
   # the new map goes on with it, and after it the telling's lock moves to the new map.
-  MGQ_MpHooks.before(Game_Player, :perform_transfer, "coop_events") { MGQ_MpCoopEvents.moving(self) }
-  MGQ_MpHooks.after(Game_Player, :perform_transfer, "coop_events") { MGQ_MpCoopEvents.arrived }
+  MGQ_MpHooks.before(Game_Player, :perform_transfer, "coop_events", :world => true) { MGQ_MpCoopEvents.moving(self) }
+  MGQ_MpHooks.after(Game_Player, :perform_transfer, "coop_events", :world => true) { MGQ_MpCoopEvents.arrived }
 rescue => e
   MGQ_MpCoopEvents.log("hooks FAILED: #{e.class}: #{e.message}")
 end
@@ -1938,21 +1939,21 @@ end
 begin
   # After a list of commands is set up, a chest the map's main event opens is noticed. A common
   # event passes the list alone, which a block of two parameters would spread over both.
-  MGQ_MpHooks.after(Game_Interpreter, :setup, "coop_events") { |*args| MGQ_MpCoopEvents.started(self, args[0], args[1] || 0) }
+  MGQ_MpHooks.after(Game_Interpreter, :setup, "coop_events", :world => true) { |*args| MGQ_MpCoopEvents.started(self, args[0], args[1] || 0) }
 
   # After the commands ran, the party hears of a chest they opened.
-  MGQ_MpHooks.after(Game_Interpreter, :run, "coop_events") { MGQ_MpCoopEvents.finished(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :run, "coop_events", :world => true) { MGQ_MpCoopEvents.finished(self) }
 
   # Around an interpreter's wait for a message, the party members hear the message the leader's
   # story shows, then that the leader moved past it. The Yanfly plugin, which loads after the Patch
   # folder, writes its own command_101, so the message is caught here, where every message waits
   # once its text is set.
-  MGQ_MpHooks.before(Game_Interpreter, :wait_for_message, "coop_events") { MGQ_MpCoopEvents.show(self) }
-  MGQ_MpHooks.after(Game_Interpreter, :wait_for_message, "coop_events") { MGQ_MpCoopEvents.shown(self) }
+  MGQ_MpHooks.before(Game_Interpreter, :wait_for_message, "coop_events", :world => true) { MGQ_MpCoopEvents.show(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :wait_for_message, "coop_events", :world => true) { MGQ_MpCoopEvents.shown(self) }
 
   # Before the map starts the event that is starting, every one that is story the leader's game
   # plays is left out, and the one guard of the game's flow puts back what it would have.
-  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "coop_events") do
+  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "coop_events", :world => true) do
     @events.values.each do |event|
       next unless event.starting && MGQ_MpCoopEvents.hand_over(event)
 
@@ -1963,7 +1964,7 @@ begin
   end
 
   # A common event that runs by itself starts, unless it is story the leader's game plays.
-  MGQ_MpHooks.around(Game_Map, :setup_autorun_common_event, "coop_events") do |_map, _args, original|
+  MGQ_MpHooks.around(Game_Map, :setup_autorun_common_event, "coop_events", :world => true, :lend => true) do |_map, _args, original|
     due = Mod_Framework::UI::Game.common_event_due
     next original.call unless due && MGQ_MpCoopEvents.leave_to_leader?($data_common_events[due])
 
@@ -1976,12 +1977,12 @@ end
 
 begin
   # Around the message window's wait for the input that ends a page, its pause is the page's end.
-  MGQ_MpHooks.before(Window_Message, :process_input, "coop_events") { MGQ_MpCoopEvents.page_end_input(true) }
-  MGQ_MpHooks.after(Window_Message, :process_input, "coop_events") { MGQ_MpCoopEvents.page_end_input(false) }
+  MGQ_MpHooks.before(Window_Message, :process_input, "coop_events", :world => true) { MGQ_MpCoopEvents.page_end_input(true) }
+  MGQ_MpHooks.after(Window_Message, :process_input, "coop_events", :world => true) { MGQ_MpCoopEvents.page_end_input(false) }
 
   # The wait for the player to move the message on, but on a page of the leader's story for the
   # leader instead.
-  MGQ_MpHooks.around(Window_Message, :input_pause, "coop_events") do |window, _args, original|
+  MGQ_MpHooks.around(Window_Message, :input_pause, "coop_events", :world => true) do |window, _args, original|
     MGQ_MpCoopEvents.mirroring? ? MGQ_MpCoopEvents.hold_page(window, original) : original.call
   end
 rescue => e

@@ -2,6 +2,7 @@
 #  coop_gather.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Logged a call during a PvP battle once, without the frame in its key
 #      Paulinchen  2026-11-05: Logged only what a forget dropped, never a false entry
 #                            - Told and read whether a telling moves the world's story on as true or false, which the DLL writes as 1 or 0
@@ -941,7 +942,7 @@ end
 begin
   # Before an event command runs, its interpreter waits while the leader's story scene waits for
   # the party.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "coop_gather") do
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "coop_gather", :world => true) do
     begin
       Fiber.yield while MGQ_MpCoopGather.holding?(self)
     rescue FiberError
@@ -950,7 +951,7 @@ begin
   end
 
   # After the map's update, the player is brought to the leader's story scene when they are free.
-  MGQ_MpHooks.after(Game_Map, :update, "coop_gather") do
+  MGQ_MpHooks.after(Game_Map, :update, "coop_gather", :world => true) do
     MGQ_MpCoopGather.note_story_place
     MGQ_MpCoopGather.update
     MGQ_MpCoopGather.note_blocked
@@ -960,8 +961,8 @@ begin
   MGQ_MpHooks.hold_player("coop_gather") { MGQ_MpCoopGather.blocked? }
 
   # Around the player's transfer, the leader takes along the members the story moves with them.
-  MGQ_MpHooks.before(Game_Player, :perform_transfer, "coop_gather") { MGQ_MpCoopGather.before_transfer(self) }
-  MGQ_MpHooks.after(Game_Player, :perform_transfer, "coop_gather") { MGQ_MpCoopGather.after_transfer }
+  MGQ_MpHooks.before(Game_Player, :perform_transfer, "coop_gather", :world => true) { MGQ_MpCoopGather.before_transfer(self) }
+  MGQ_MpHooks.after(Game_Player, :perform_transfer, "coop_gather", :world => true) { MGQ_MpCoopGather.after_transfer }
 
   # A loaded save puts the player where the save stood, so the calls and the hold of before it go.
   MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "coop_gather") { |_contents| MGQ_MpCoopGather.forget }
@@ -996,7 +997,7 @@ end
 begin
   # A random encounter when its steps ran out, but none while the leader's story scene is about to
   # bring the player over.
-  MGQ_MpHooks.around(Game_Player, :encounter, "coop_gather") do |player, _args, original|
+  MGQ_MpHooks.around(Game_Player, :encounter, "coop_gather", :world => true) do |player, _args, original|
     (MGQ_MpCoopGather.coming? rescue false) ? MGQ_MpCoopGather.keep_encounter_away(player) : original.call
   end
 rescue => e

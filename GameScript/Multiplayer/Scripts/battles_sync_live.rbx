@@ -2,6 +2,7 @@
 #  battles_sync_live.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey
 #      Paulinchen  2026-11-11: Handed every change of the gold and items of another player's character in a co-op battle to its owner's bag
 #                            - Forgot the gold the players sent as a command phase opens
@@ -134,7 +135,7 @@ module MGQ_MpBattlesSync
       record_before(Game_Message, :add) do |message, args|
         ["message", message.speaker, message.face_name, message.face_index, message.background, message.position, *args]
       end
-      MGQ_MpHooks.around(Window_Message, :input_pause, "battles_sync_live messages") do |window, _args, original|
+      MGQ_MpHooks.around(Window_Message, :input_pause, "battles_sync_live messages", :world => true) do |window, _args, original|
         MGQ_MpBattlesSync.live? && $game_party.in_battle ? Live.pass_message(window) : original.call
       end
     end
@@ -168,12 +169,12 @@ module MGQ_MpBattlesSync
           [kind, battler, args[0]] if args[0] && args[0] != 0 && !Recorder.showing_animation?
         end
       end
-      MGQ_MpHooks.around(Game_Battler, :sprite_effect_type=, "battles_sync_live battlers") do |battler, args, original|
+      MGQ_MpHooks.around(Game_Battler, :sprite_effect_type=, "battles_sync_live battlers", :world => true) do |battler, args, original|
         Recorder.sprite_effect(battler, args[0])
         original.call
       end
       [Game_Actor, Game_Enemy].product(EFFECT_METHODS).each do |owner, name|
-        MGQ_MpHooks.around(owner, name, "battles_sync_live battlers") do |battler, _args, original|
+        MGQ_MpHooks.around(owner, name, "battles_sync_live battlers", :world => true) do |battler, _args, original|
           result = original.call
           Recorder.sprite_effect(battler, battler.sprite_effect_type)
           result
@@ -192,11 +193,11 @@ module MGQ_MpBattlesSync
     # Hands every change of the party's gold and items made for another player's character in a
     # co-op battle (see MGQ_MpActors.for_owner) to its owner's bag instead of this game's.
     def self.bag
-      MGQ_MpHooks.around(Game_Party, :gain_gold, "battles_sync_live bag") do |party, args, original|
+      MGQ_MpHooks.around(Game_Party, :gain_gold, "battles_sync_live bag", :world => true) do |party, args, original|
         owner = MGQ_MpActors.owner
         owner && party.equal?($game_party) ? Live.to_owner(owner, "gold", args[0]) : original.call
       end
-      MGQ_MpHooks.around(Game_Party, :gain_item, "battles_sync_live bag") do |party, args, original|
+      MGQ_MpHooks.around(Game_Party, :gain_item, "battles_sync_live bag", :world => true) do |party, args, original|
         owner = MGQ_MpActors.owner
         owner && party.equal?($game_party) ? Live.to_owner(owner, args[0], args[1]) : original.call
       end
@@ -205,21 +206,21 @@ module MGQ_MpBattlesSync
     # Records the battle's course: turns, actions, animations and waits, with the values after each
     # action.
     def self.course
-      MGQ_MpHooks.around(Scene_Battle, :turn_start, "battles_sync_live course") do |_scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :turn_start, "battles_sync_live course", :world => true) do |_scene, _args, original|
         Recorder.turn_started
         Recorder.event("turn", $game_troop.turn_count + 1)
         original.call
       end
 
       # Recorded before the game checks the skip key, which leaves the animation out on this screen only.
-      MGQ_MpHooks.around(Scene_Battle, :show_animation, "battles_sync_live course") do |scene, args, original|
+      MGQ_MpHooks.around(Scene_Battle, :show_animation, "battles_sync_live course", :world => true) do |scene, args, original|
         Recorder.event("animation", MGQ_MpGame.get(scene, :subject), args[0], args[1]) if Recorder.active?
         Recorder.showing_animation { original.call }
       end
 
       # The game also comes back here after a party change or a menu in the same phase, which
       # Recorder.command_phase records only once.
-      MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_sync_live course") do |scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_sync_live course", :world => true) do |scene, _args, original|
         unless scene.scene_changing?
           # A co-op party changes between two of the host's sends: here, before the command phase is
           # recorded, when a player left, and once the commands came, when a player swapped.
@@ -229,13 +230,13 @@ module MGQ_MpBattlesSync
         original.call
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :apply_item_effects, "battles_sync_live course") do |_scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :apply_item_effects, "battles_sync_live course", :world => true) do |_scene, _args, original|
         result = original.call
         Recorder.values
         result
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :use_item, "battles_sync_live course") do |_scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :use_item, "battles_sync_live course", :world => true) do |_scene, _args, original|
         Recorder.values
         result = original.call
         Recorder.values
@@ -246,13 +247,13 @@ module MGQ_MpBattlesSync
         record_before(Scene_Battle, name) { |_scene, args| ["scene.#{name}", *args] }
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :update_basic, "battles_sync_live course") do |_scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :update_basic, "battles_sync_live course", :world => true, :lend => true) do |_scene, _args, original|
         Recorder.tick
         original.call
       end
 
       [:process_victory, :process_defeat, :process_abort].each do |name|
-        MGQ_MpHooks.around(BattleManager.singleton_class, name, "battles_sync_live course") do |_manager, _args, original|
+        MGQ_MpHooks.around(BattleManager.singleton_class, name, "battles_sync_live course", :world => true) do |_manager, _args, original|
           if Recorder.active?
             Recorder.event("end", name.to_s, $game_temp.lose_event_id, $game_temp.lose_event_enemy_id)
             Recorder.flush
@@ -261,7 +262,7 @@ module MGQ_MpBattlesSync
         end
       end
 
-      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_end, "battles_sync_live course") do |_manager, args, original|
+      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_end, "battles_sync_live course", :world => true) do |_manager, args, original|
         Recorder.finish(args[0])
         Live.end_phase
         original.call
@@ -274,13 +275,13 @@ module MGQ_MpBattlesSync
     # An after-hook of its own: after-hooks are rescued one by one, and the course group stops at
     # its first method the game lacks.
     def self.ending
-      MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "battles_sync_live ending") { |*_args| MGQ_MpBattlesSync.restore_settings }
+      MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "battles_sync_live ending", :world => true) { |*_args| MGQ_MpBattlesSync.restore_settings }
     end
 
     # Hooks the live battle's flow on both sides: the start both wait for, the host waiting for the
     # guest's commands, the guest playing the host's stream, forfeits and the end.
     def self.live
-      MGQ_MpHooks.around(Scene_Battle, :battle_start, "battles_sync_live live") do |scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :battle_start, "battles_sync_live live", :world => true) do |scene, _args, original|
         # A member's battle becomes the leader's to host, or stays the member's own to host.
         MGQ_MpBattlesSync.mode.before_start(scene)
         if MGQ_MpBattlesSync.guest?
@@ -293,7 +294,7 @@ module MGQ_MpBattlesSync
         end
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :turn_start, "battles_sync_live live") do |scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :turn_start, "battles_sync_live live", :world => true) do |scene, _args, original|
         if MGQ_MpBattlesSync.guest?
           Live.guest_turn(scene)
         elsif MGQ_MpBattlesSync.host?
@@ -307,13 +308,13 @@ module MGQ_MpBattlesSync
         end
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :update, "battles_sync_live live") do |scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :update, "battles_sync_live live", :world => true, :lend => true) do |scene, _args, original|
         result = original.call
         Live.watch(scene) if MGQ_MpBattlesSync.live?
         result
       end
 
-      MGQ_MpHooks.around(Scene_Battle, :command_escape, "battles_sync_live live") do |scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :command_escape, "battles_sync_live live", :world => true) do |scene, _args, original|
         if Live.escape_leaves?
           Live.forfeit(scene)
         else
@@ -323,7 +324,7 @@ module MGQ_MpBattlesSync
         end
       end
 
-      MGQ_MpHooks.around(BattleManager.singleton_class, :judge_win_loss, "battles_sync_live live") do |_manager, _args, original|
+      MGQ_MpHooks.around(BattleManager.singleton_class, :judge_win_loss, "battles_sync_live live", :world => true) do |_manager, _args, original|
         MGQ_MpBattlesSync.guest? ? false : original.call
       end
     end
@@ -333,26 +334,26 @@ module MGQ_MpBattlesSync
     def self.calls
       @log_calls = Window_BattleLog.instance_methods(false).map(&:to_s).grep(LOG_CALL)
       @log_calls.each do |name|
-        MGQ_MpHooks.around(Window_BattleLog, name.to_sym, "battles_sync_live calls") do |_log, args, original|
+        MGQ_MpHooks.around(Window_BattleLog, name.to_sym, "battles_sync_live calls", :world => true) do |_log, args, original|
           Recorder.call("log", name, args) { original.call }
         end
       end
 
       SCENE_CALLS.select { |name| Scene_Battle.method_defined?(name) }.each do |name|
-        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live calls") do |scene, args, original|
+        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live calls", :world => true) do |scene, args, original|
           Recorder.call("scene", name, args, MGQ_MpGame.get(scene, :subject)) { original.call }
         end
       end
 
       # Who appears is named with each game's own names, so the guest names the host's characters.
-      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_start, "battles_sync_live calls") do |_manager, _args, original|
+      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_start, "battles_sync_live calls", :world => true) do |_manager, _args, original|
         encounter = Live.encounter
         Live.log_encounter(*encounter) if MGQ_MpBattlesSync.host?
         Recorder.instead("emerge", *encounter) { original.call }
       end
 
       SKIPPABLE_WAITS.select { |name| Scene_Battle.method_defined?(name) }.each do |name|
-        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live calls") do |_scene, _args, original|
+        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live calls", :world => true) do |_scene, _args, original|
           original.call unless Playback.skip_wait?
         end
       end
@@ -361,7 +362,7 @@ module MGQ_MpBattlesSync
     # Keeps the target windows on the battlers that are left, each frame before the windows read the
     # buttons, see Targets.
     def self.targets
-      MGQ_MpHooks.before(Scene_Battle, :update_basic, "battles_sync_live targets") { Targets.keep(self) }
+      MGQ_MpHooks.before(Scene_Battle, :update_basic, "battles_sync_live targets", :world => true) { Targets.keep(self) }
     end
 
     # Has the owner play the Slots and Poker of their character in a co-op battle, see Minigames.
@@ -369,7 +370,7 @@ module MGQ_MpBattlesSync
       Minigames::KINDS.each do |name, kind|
         next unless Scene_Battle.method_defined?(name) || Scene_Battle.private_method_defined?(name)
 
-        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live minigames") do |scene, _args, original|
+        MGQ_MpHooks.around(Scene_Battle, name, "battles_sync_live minigames", :world => true) do |scene, _args, original|
           Minigames.play(scene, kind) { original.call }
         end
       end
@@ -383,7 +384,7 @@ module MGQ_MpBattlesSync
     # @yieldparam args [Array] The method's arguments.
     # @yieldreturn [Array, nil] The event's kind and fields, nil to record nothing.
     def self.record_before(owner, name, &event)
-      MGQ_MpHooks.around(owner, name, "battles_sync_live record_before") do |object, args, original|
+      MGQ_MpHooks.around(owner, name, "battles_sync_live record_before", :world => true) do |object, args, original|
         if Recorder.active?
           fields = event.call(object, args)
           Recorder.event(*fields) if fields

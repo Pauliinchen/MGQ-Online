@@ -2,6 +2,7 @@
 #  battles_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote the story values a resume or a defeat puts back through the story's one writer, never lowering affection
 #                            - Told whether a lost fight's defeat leaves its record waiting to be fought again
 #      Paulinchen  2026-11-13: Told the world of a lost fight without held story values, which its dropped run never sent
@@ -2440,29 +2441,29 @@ end
 begin
   # After a list of commands is set up, the story at the map's event's start is noted, after
   # coop_events.rbx sorted the event.
-  MGQ_MpHooks.after(Game_Interpreter, :setup, "battles_raid_freeze") { |*args| MGQ_MpRaidFreeze.note_run(self, args[0], args[1] || 0) }
-  MGQ_MpHooks.around(Game_Interpreter, :command_117, "battles_raid_freeze") { |interpreter, _args, original| MGQ_MpRaidFreeze.call_common(interpreter, original) }
-  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_freeze") { |interpreter, _args, original| MGQ_MpRaidFreeze.battle_command(interpreter, original) }
+  MGQ_MpHooks.after(Game_Interpreter, :setup, "battles_raid_freeze", :world => true) { |*args| MGQ_MpRaidFreeze.note_run(self, args[0], args[1] || 0) }
+  MGQ_MpHooks.around(Game_Interpreter, :command_117, "battles_raid_freeze", :world => true) { |interpreter, _args, original| MGQ_MpRaidFreeze.call_common(interpreter, original) }
+  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_freeze", :world => true) { |interpreter, _args, original| MGQ_MpRaidFreeze.battle_command(interpreter, original) }
   # After MGQ_MpRaidPool.set_up, which registered first.
   MGQ_MpHooks.after(BattleManager.singleton_class, :setup, "battles_raid_freeze") { |troop_id, *_rest| MGQ_MpRaidFreeze.battle_set_up(troop_id) }
-  MGQ_MpHooks.before(BattleManager.singleton_class, :process_defeat, "battles_raid_freeze") { MGQ_MpRaidFreeze.defeated }
+  MGQ_MpHooks.before(BattleManager.singleton_class, :process_defeat, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.defeated }
   if BattleManager.respond_to?(:retry_battle)
     MGQ_MpHooks.around(BattleManager.singleton_class, :retry_battle, "battles_raid_freeze") { |_manager, _args, original| MGQ_MpRaidFreeze.retrying { original.call } }
   end
-  MGQ_MpHooks.before(BattleManager.singleton_class, :battle_end, "battles_raid_freeze") { |result| MGQ_MpRaidFreeze.battle_ended(result) }
-  MGQ_MpHooks.before(Game_Player, :perform_transfer, "battles_raid_freeze") { MGQ_MpRaidFreeze.leaving(self) }
-  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "battles_raid_freeze") { MGQ_MpRaidFreeze.hold_starts(self) }
+  MGQ_MpHooks.before(BattleManager.singleton_class, :battle_end, "battles_raid_freeze", :world => true) { |result| MGQ_MpRaidFreeze.battle_ended(result) }
+  MGQ_MpHooks.before(Game_Player, :perform_transfer, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.leaving(self) }
+  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.hold_starts(self) }
   # After coop_gather.rbx's and world_story.rbx's, so the resume's event starts last.
-  MGQ_MpHooks.after(Game_Player, :perform_transfer, "battles_raid_freeze") { MGQ_MpRaidFreeze.transferred }
-  MGQ_MpHooks.after(Scene_Map, :update, "battles_raid_freeze") { MGQ_MpRaidFreeze.on_map }
+  MGQ_MpHooks.after(Game_Player, :perform_transfer, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.transferred }
+  MGQ_MpHooks.after(Scene_Map, :update, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.on_map }
   MGQ_MpHooks.before(Scene_Title, :start, "battles_raid_freeze") { MGQ_MpRaidFreeze.forget }
   MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "battles_raid_freeze") { |_contents| MGQ_MpRaidFreeze.loaded }
   # Every write of the game's story goes into the journal with the value it replaces, and the
   # frame's writes go to the DLL before the frame's batch of the bridge.
-  MGQ_MpHooks.before(Game_Switches, :[]=, "battles_raid_freeze") { |id, _value| MGQ_MpRaidFreeze.writing(self, 0, id) }
-  MGQ_MpHooks.before(Game_Variables, :[]=, "battles_raid_freeze") { |id, _value| MGQ_MpRaidFreeze.writing(self, 1, id) }
-  MGQ_MpHooks.before(Game_SelfSwitches, :[]=, "battles_raid_freeze") { |key, _value| MGQ_MpRaidFreeze.writing(self, 2, key) }
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_raid_freeze") { MGQ_MpRaidFreeze.hand_journal }
+  MGQ_MpHooks.before(Game_Switches, :[]=, "battles_raid_freeze", :world => true) { |id, _value| MGQ_MpRaidFreeze.writing(self, 0, id) }
+  MGQ_MpHooks.before(Game_Variables, :[]=, "battles_raid_freeze", :world => true) { |id, _value| MGQ_MpRaidFreeze.writing(self, 1, id) }
+  MGQ_MpHooks.before(Game_SelfSwitches, :[]=, "battles_raid_freeze", :world => true) { |key, _value| MGQ_MpRaidFreeze.writing(self, 2, key) }
+  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.hand_journal }
 rescue => e
   MGQ_MpRaidFreeze.log("hooks FAILED: #{e.class}: #{e.message}")
 end

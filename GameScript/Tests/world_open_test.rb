@@ -2,6 +2,7 @@
 #  world_open_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Checked that entering a world puts the hooks of an open world into the game
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-18: Dropped the checks of the Discord invite carried through the restart on the way back to the title
 #      Paulinchen  2026-11-11: Dropped the checks of the entry's members no script calls
@@ -516,6 +517,20 @@ $required.last[3].call(:declined)
 check("and going back from that question leaves for the title", $returned, true)
 $scene = nil
 $outdated = false
+
+# Entering a world: its saves, its room and the hooks of an open world.
+MGQ_MpHooks.in_world(false)
+MGQ_MpHooks.around(Scene_Base, :scene_changing?, "world_open_test", :world => true) { |_scene, _args, _original| :hooked }
+entering = local_world("abcdef012345", "code" => "x")
+entering.define_singleton_method(:save_folder) { Dir.tmpdir }
+world_system = MGQ_MpWorld::System.method(:enter)
+MGQ_MpWorld::System.define_singleton_method(:enter) { |folder| $system_folder = folder }
+outside = Scene_Base.new.scene_changing?
+MGQ_MpWorld.enter(entering)
+check("entering a world puts the hooks of an open world into the game", [outside, Scene_Base.new.scene_changing?, $system_folder], [false, :hooked, Dir.tmpdir])
+MGQ_MpWorld::System.define_singleton_method(:enter, world_system)
+MGQ_MpWorld.instance_variable_set(:@world, nil)
+MGQ_MpHooks.in_world(false)
 
 # A world's new game that asks something first, such as a hero, and the player backing out of it.
 

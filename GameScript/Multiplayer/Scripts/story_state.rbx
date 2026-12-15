@@ -2,6 +2,7 @@
 #  story_state.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote every story value of the multiplayer in one place, which does what the game's setters do
 #      Paulinchen  2026-11-14: Carried out the skills, classes and races the story gives the roster a slice each quiet frame, kept in the save, logged in one line
 #                            - Kept every change of the story that waits, of any script, in one list carried out in its order, each kind logged in one line
@@ -1306,7 +1307,7 @@ end
 
 begin
   # A world never bans warping, whatever writes the ban, a replay's commit too.
-  MGQ_MpHooks.after(Game_Switches, :[]=, "story_state") { |id, _value| MGQ_MpStoryState.lift_warp_ban(self, "a write turned it on") if id == MGQ_MpStoryIds.warp_ban }
+  MGQ_MpHooks.after(Game_Switches, :[]=, "story_state", :world => true) { |id, _value| MGQ_MpStoryState.lift_warp_ban(self, "a write turned it on") if id == MGQ_MpStoryIds.warp_ban }
 rescue => e
   MGQ_MpStoryState.log("warp ban hook FAILED: #{e.class}: #{e.message}")
 end

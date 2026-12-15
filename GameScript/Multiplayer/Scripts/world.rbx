@@ -2,6 +2,7 @@
 #  world.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Put the hooks of an open world into the game's methods as it opens
 #      Paulinchen  2026-12-09: Counted the commands of each common event for the fingerprint through the Mod Framework, which leaves them packed
 #      Paulinchen  2026-11-18: Left a Discord invite taken during a game to the title, which the way back no longer restarts
 #      Paulinchen  2026-11-11: Dropped the entry's, the game data's, the installed scripts' and the mod picker's members no script calls
@@ -554,6 +555,7 @@ module MGQ_MpWorld
     Dir.mkdir(world.save_folder) unless File.directory?(world.save_folder)
     System.enter(world.save_folder)
     @world = world
+    MGQ_MpHooks.in_world(true)
     world.played!
     Room.open(world.code)
     log("entered world #{world.id} (#{world.name}, directory #{short(world.directory_id)}, #{world.seats} seats)")

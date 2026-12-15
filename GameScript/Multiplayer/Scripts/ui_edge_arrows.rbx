@@ -2,6 +2,7 @@
 #  ui_edge_arrows.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Made each arrow a marker of the Mod Framework's UI layer
 #      Paulinchen  2026-11-01: Made each arrow a marker of the Mod Framework, the players picked and logged by the DLL
 #                            - Hid the arrows while any mod's screen holds the game, as the Mod Framework tells
@@ -155,9 +156,9 @@ end
 begin
   # After the map's sprites, the arrows toward the players off the screen, never on the map behind
   # a menu.
-  MGQ_MpHooks.after(Spriteset_Map, :update, "ui_edge_arrows") { MGQ_MpEdgeArrows.update if mgq_mp_hud? }
+  MGQ_MpHooks.after(Spriteset_Map, :update, "ui_edge_arrows", :world => true) { MGQ_MpEdgeArrows.update if mgq_mp_hud? }
 
-  MGQ_MpHooks.before(Spriteset_Map, :dispose, "ui_edge_arrows") { MGQ_MpEdgeArrows.dispose if mgq_mp_hud? }
+  MGQ_MpHooks.before(Spriteset_Map, :dispose, "ui_edge_arrows", :world => true) { MGQ_MpEdgeArrows.dispose if mgq_mp_hud? }
 rescue => e
   MGQ_MpEdgeArrows.log("hooks FAILED: #{e.class}: #{e.message}")
 end

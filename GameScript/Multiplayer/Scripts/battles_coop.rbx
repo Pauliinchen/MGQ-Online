@@ -2,6 +2,7 @@
 #  battles_coop.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Put what another player's character steals or gets into its owner's bag
 #                            - Took how long a late guest waits for the roster from the DLL
 #      Paulinchen  2026-11-08: Named the characters in the battle's status window through the Mod Framework's row patch instead of drawing them
@@ -2268,7 +2269,7 @@ module MGQ_MpBattlesCoop
 
   # Stretches the steps to the next random encounter for a party once the game drew them.
   def self.install_encounters
-    MGQ_MpHooks.after(Game_Player, :make_encounter_count, "battles_coop") { mgq_mp_party_encounter_steps }
+    MGQ_MpHooks.after(Game_Player, :make_encounter_count, "battles_coop", :world => true) { mgq_mp_party_encounter_steps }
   rescue => e
     log("encounter steps hook FAILED: #{e.class}: #{e.message}")
   end
@@ -2277,8 +2278,8 @@ module MGQ_MpBattlesCoop
   # restore), and ends a co-op battle once the battle's scene ended, not when it only called another
   # screen.
   def self.install_end
-    MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "battles_coop") { |*_args| MGQ_MpBattlesCoop.restore }
-    MGQ_MpHooks.after(Scene_Battle, :terminate, "battles_coop") { MGQ_MpBattlesCoop.ended unless MGQ_MpBattlesCoop.called_away?(self) }
+    MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "battles_coop", :world => true) { |*_args| MGQ_MpBattlesCoop.restore }
+    MGQ_MpHooks.after(Scene_Battle, :terminate, "battles_coop", :world => true) { MGQ_MpBattlesCoop.ended unless MGQ_MpBattlesCoop.called_away?(self) }
   rescue => e
     log("battle end hook FAILED: #{e.class}: #{e.message}")
   end
@@ -2315,7 +2316,7 @@ module MGQ_MpBattlesCoop
   def self.install_targets
     return unless Game_Party.method_defined?(:item_target_members)
 
-    MGQ_MpHooks.around(Game_Party, :item_target_members, "battles_coop") do |party, args, original|
+    MGQ_MpHooks.around(Game_Party, :item_target_members, "battles_coop", :world => true, :lend => true) do |party, args, original|
       item = args[0]
       bench = MGQ_MpBattlesCoop.active? && item.respond_to?(:include_bench?) && item.include_bench?
       MGQ_MpBattlesCoop.note_bench(item) if bench
@@ -2391,7 +2392,7 @@ module MGQ_MpBattlesCoop
   # battle's end also stands the player's own fallen characters up, see stand_up.
   def self.install_counts
     if BattleManager.respond_to?(:battle_end)
-      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_end, "battles_coop") do |_manager, args, original|
+      MGQ_MpHooks.around(BattleManager.singleton_class, :battle_end, "battles_coop", :world => true) do |_manager, args, original|
         next original.call unless MGQ_MpBattlesCoop.active?
 
         MGQ_MpBattlesCoop.note_end(args[0])
@@ -2401,7 +2402,7 @@ module MGQ_MpBattlesCoop
       end
     end
     if Scene_Battle.method_defined?(:count_up_defeat)
-      MGQ_MpHooks.around(Scene_Battle, :count_up_defeat, "battles_coop") do |_scene, args, original|
+      MGQ_MpHooks.around(Scene_Battle, :count_up_defeat, "battles_coop", :world => true) do |_scene, args, original|
         next original.call if MGQ_MpBattlesCoop.counted?(args[0], args[1])
 
         MGQ_MpBattlesCoop.note_uncounted("defeat", args[0], args[1])
@@ -2409,7 +2410,7 @@ module MGQ_MpBattlesCoop
       end
     end
     [:item_effect_steal, :item_effect_force_steal].select { |name| Game_Enemy.method_defined?(name) }.each do |name|
-      MGQ_MpHooks.around(Game_Enemy, name, "battles_coop") do |enemy, args, original|
+      MGQ_MpHooks.around(Game_Enemy, name, "battles_coop", :world => true) do |enemy, args, original|
         next MGQ_MpActors.for_owner(args[0]) { original.call } if MGQ_MpBattlesCoop.counted?(args[0])
 
         MGQ_MpBattlesCoop.note_uncounted("steal", args[0], enemy)
@@ -2417,13 +2418,13 @@ module MGQ_MpBattlesCoop
       end
     end
     if Game_Battler.method_defined?(:item_one_use_effect_get_item)
-      MGQ_MpHooks.around(Game_Battler, :item_one_use_effect_get_item, "battles_coop") do |_target, args, original|
+      MGQ_MpHooks.around(Game_Battler, :item_one_use_effect_get_item, "battles_coop", :world => true) do |_target, args, original|
         MGQ_MpActors.for_owner(args[0]) { original.call }
       end
     end
     return unless defined?(Game_Library) && Game_Library.method_defined?(:count_up_actor_data)
 
-    MGQ_MpHooks.around(Game_Library, :count_up_actor_data, "battles_coop") do |_library, _args, original|
+    MGQ_MpHooks.around(Game_Library, :count_up_actor_data, "battles_coop", :world => true) do |_library, _args, original|
       original.call unless MGQ_MpBattlesCoop.uncounted?
     end
   rescue => e
@@ -2712,10 +2713,10 @@ begin
   MGQ_MpHooks.before(SceneManager.singleton_class, :run, "battles_coop") { MGQ_MpBattlesCoop.install }
 
   # After the map's update, joins a co-op battle the player was invited to.
-  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop") { MGQ_MpBattlesCoop.on_map unless scene_changing? }
+  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop", :world => true) { MGQ_MpBattlesCoop.on_map unless scene_changing? }
 
   # Before every frame, the DLL learns the player's facts the frame's co-op messages read.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_coop") { MGQ_MpBattlesCoop.before_frame }
+  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_coop", :world => true) { MGQ_MpBattlesCoop.before_frame }
 rescue => e
   MGQ_MpBattlesCoop.log("hooks FAILED: #{e.class}: #{e.message}")
 end
@@ -2746,7 +2747,7 @@ end
 
 begin
   # After a battle is set up, it becomes a co-op battle where the party can join.
-  MGQ_MpHooks.after(BattleManager.singleton_class, :setup, "battles_coop") do |troop_id, can_escape = true, can_lose = false|
+  MGQ_MpHooks.after(BattleManager.singleton_class, :setup, "battles_coop", :world => true) do |troop_id, can_escape = true, can_lose = false|
     MGQ_MpBattlesCoop.offer(troop_id, can_escape, can_lose)
   end
 rescue => e
@@ -2756,7 +2757,7 @@ end
 begin
   # A random encounter when its steps ran out, held while party members on the map are busy (see
   # MGQ_MpBattlesCoop.encounter).
-  MGQ_MpHooks.around(Game_Player, :encounter, "battles_coop") { |_player, _args, original| MGQ_MpBattlesCoop.encounter { original.call } }
+  MGQ_MpHooks.around(Game_Player, :encounter, "battles_coop", :world => true) { |_player, _args, original| MGQ_MpBattlesCoop.encounter { original.call } }
 rescue => e
   MGQ_MpBattlesCoop.log("encounter hook FAILED: #{e.class}: #{e.message}")
 end

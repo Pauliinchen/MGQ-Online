@@ -2,6 +2,7 @@
 #  battles_duel.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Took whether the player is free from the reason trades and joins share, which a story hold and a teleport due count in
 #                            - Logged why the player could not accept a challenge
 #      Paulinchen  2026-11-08: Read standing near from the DLL
@@ -536,8 +537,8 @@ end
 begin
   # Before every frame, hands the DLL whether the player is free, which the frame's batch carries
   # before the drain.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_duel") { MGQ_MpBattlesDuel.before_frame }
-  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_duel") { MGQ_MpBattlesDuel.on_map unless scene_changing? }
+  MGQ_MpHooks.before(Graphics.singleton_class, :update, "battles_duel", :world => true) { MGQ_MpBattlesDuel.before_frame }
+  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_duel", :world => true) { MGQ_MpBattlesDuel.on_map unless scene_changing? }
 rescue => e
   MGQ_MpBattlesDuel.log("hooks FAILED: #{e.class}: #{e.message}")
 end

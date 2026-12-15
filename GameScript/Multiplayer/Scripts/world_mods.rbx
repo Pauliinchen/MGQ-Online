@@ -2,6 +2,7 @@
 #  world_mods.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Applied the world's mod settings after a loaded save before the other scripts' blocks after it
 #      Paulinchen  2026-12-14: Held the world's settings back while Settings is open, so the Mod Framework keeps none of them as the player's own for every save
 #                            - Kept the row of Shared Mod Settings in each save alone
 #                            - Named Settings > Mods in the log texts
@@ -1020,12 +1021,9 @@ end
 begin
   # A save loaded or a new game started in a world takes the world's mod settings. The newest
   # translation's plugins load after the Patch folder and replace load_game, which still calls
-  # load_game_without_rescue.
-  MGQ_MpHooks.around(DataManager.singleton_class, :load_game_without_rescue, "world_mods") do |_manager, _args, original|
-    loaded = original.call
-    MGQ_MpWorldMods.apply if loaded
-    loaded
-  end
+  # load_game_without_rescue. Registered at the title, before the other scripts' blocks after it,
+  # so those run once the settings are written.
+  MGQ_MpHooks.after(DataManager.singleton_class, :load_game_without_rescue, "world_mods") { |_index| MGQ_MpWorldMods.apply }
 
   MGQ_MpHooks.after(DataManager.singleton_class, :setup_new_game, "world_mods") { MGQ_MpWorldMods.apply }
 rescue => e

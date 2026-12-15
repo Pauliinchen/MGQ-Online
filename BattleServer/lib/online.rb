@@ -2,6 +2,7 @@
 #  online.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Kept the hooks of an open world in the game's methods
 #      Paulinchen  2026-11-18: Logged each of the server's boss reports the relay refused
 #      Paulinchen  2026-11-07: Checked for MGQ Online after entering the game, whatever tag the Mod Framework gives it
 #                            - Took MGQ Online's log before it loads
@@ -70,6 +71,8 @@ module Online
       raise "MGQ Online did not load its battle scripts: the game folder's Patch folder holds an older MGQ Online" unless defined?(MGQ_MpBattlesServed::Port)
 
       MGQ_Multiplayer.define_singleton_method(:available?) { true }
+      # The server sits in no world, but its battles are those of open worlds, whose hooks it needs.
+      MGQ_MpHooks.in_world(true)
       stand_in_ports
     end
 

@@ -2,6 +2,7 @@
 #  coop_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote the leader's kept values and the route's side switches through the story's one writer past the game's setters
 #      Paulinchen  2026-11-13: Numbered the leader's changes of the story, and asked for the whole story again after a missed change or a reconnect
 #      Paulinchen  2026-11-05: Kept the story's writes by [kind, key] with their values, and handed the DLL a member's writes and runs as they are
@@ -1683,7 +1684,7 @@ end
 # Game hooks shared with other scripts, through core_hooks.rbx.
 
 begin
-  MGQ_MpHooks.after(Game_Map, :update, "coop_story") { MGQ_MpCoopStory.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_story", :world => true) { MGQ_MpCoopStory.update }
 rescue => e
   MGQ_MpCoopStory.log("map hook FAILED: #{e.class}: #{e.message}")
 end
@@ -1691,7 +1692,7 @@ end
 # Game hooks of this script alone, through core_hooks.rbx.
 
 begin
-  MGQ_MpHooks.after(Game_Map, :setup, "coop_story") { |_map_id| MGQ_MpCoopStory.map_entered }
+  MGQ_MpHooks.after(Game_Map, :setup, "coop_story", :world => true) { |_map_id| MGQ_MpCoopStory.map_entered }
 rescue => e
   MGQ_MpCoopStory.log("map setup hook FAILED: #{e.class}: #{e.message}")
 end

@@ -2,6 +2,7 @@
 #  world_opening.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-05: Stopped telling whether the opening's setup runs, which nothing asks any more
 #      Paulinchen  2026-10-23: Ran the opening's setup as the multiplayer's own writes, which never go to the relay as the player's
 #      Paulinchen  2026-10-15: Told whether the opening's setup runs
@@ -183,7 +184,7 @@ end
 
 begin
   # After the map's update, the opening's setup runs on.
-  MGQ_MpHooks.after(Game_Map, :update, "world_opening") { MGQ_MpWorldOpening.tick }
+  MGQ_MpHooks.after(Game_Map, :update, "world_opening", :world => true) { MGQ_MpWorldOpening.tick }
 
   # A new game brings the opening, a loaded save a game past it.
   MGQ_MpHooks.after(DataManager.singleton_class, :setup_new_game, "world_opening") { MGQ_MpWorldOpening.new_game }

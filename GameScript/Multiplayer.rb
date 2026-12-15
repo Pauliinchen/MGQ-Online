@@ -2,6 +2,8 @@
 #  Multiplayer.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks of a sleeping mod out of the game's methods as it falls asleep, instead of asking at each of their calls
+#                            - Loaded only what asks for its update under an older Mod Framework than the mod needs
 #      Paulinchen  2026-11-18: Loaded core_frames.rbx after overworld_sync.rbx
 #                            - Stated its Title tag and the Mod Framework as its requirement in its code
 #                            - Dropped the Discord invite carried through the restart, since going back to the title no longer
@@ -240,6 +242,10 @@ module MGQ_Multiplayer
   # hotkeys and the boxes the title screen shows too. The first of SCRIPTS, in their order.
   BOOT_SCRIPTS = %w[core_log core_hooks core_game_access core_hotkeys ui_online]
 
+  # The scripts an older Mod Framework than the mod needs gets in place of all others: the log and
+  # what asks for the framework's update.
+  UPDATE_SCRIPTS = %w[core_log core_game_access]
+
   # The scripts of the world screens, which list, create and join worlds, loaded under the Mod
   # Framework once the player picks Multiplayer, or a Discord invite or a restart opens them. With
   # BOOT_SCRIPTS they are the title part; the rest of SCRIPTS loads as the player enters the game.
@@ -457,7 +463,6 @@ module MGQ_Multiplayer
     wanted = SCRIPTS.select { |name| names.include?(name) && !@loaded.include?(name) }
     @loaded.concat(wanted)
     failed = wanted.reject { |name| load_script(name, part) }
-    MGQ_MpHooks.report if defined?(MGQ_MpHooks)
     Log.write("loaded #{wanted.size - failed.size} of #{wanted.size} scripts#{failed.empty? ? '' : ", not #{failed.join(', ')}"}")
     stay_off unless failed.empty?
     failed.empty?
@@ -479,6 +484,7 @@ module MGQ_Multiplayer
     return if @half_loaded
 
     @half_loaded = true
+    MGQ_MpHooks.set_gates if defined?(MGQ_MpHooks)
     Log.write("Monster Girl Quest! Online is off for this game session, since some of its scripts did not load")
     Log.flush
     ::Mod_Framework.toast(HALF_LOADED_MESSAGE, :severity => :error, :seconds => HALF_LOADED_SECONDS)
@@ -509,14 +515,15 @@ module MGQ_Multiplayer
 
   # Registers the mod's own hooks once its first scripts loaded, through core_hooks.rbx: after every
   # frame, sends what the scripts staged for the bridge and takes its events, tells the Discord mod
-  # how the connection stands, polls for an update and logs the hooks registered since the last
-  # frame. Graphics.update runs every frame in every scene, so all happen wherever the player is.
+  # how the connection stands and polls for an update. Graphics.update runs every frame in every
+  # scene, so all happen wherever the player is. An older Mod Framework than the mod needs, which
+  # loads no core_hooks.rbx, takes the hook itself.
   def self.install_hooks
-    MGQ_MpHooks.after(Graphics.singleton_class, :update, "Multiplayer") do
+    hooks = framework_too_old? ? ::Mod_Framework::Hooks : MGQ_MpHooks
+    hooks.after(Graphics.singleton_class, :update, "Multiplayer") do
       MGQ_Multiplayer::Bridge.frame
       MGQ_Multiplayer::Discord.tick
       MGQ_Multiplayer::UpdateCheck.tick
-      MGQ_MpHooks.report
     end
   rescue Exception => e
     load_failed("hooks", e)
@@ -637,21 +644,24 @@ module MGQ_Multiplayer
     # logs why the mod stays off when the Mod Framework cannot carry it, keeps the game running
     # behind other windows and loads BOOT_SCRIPTS. Every hook then sleeps while the player is in a
     # game entered without the mod, such as one turned off at the title, or once a script did not
-    # load.
+    # load. Under an older framework than the mod needs only UPDATE_SCRIPTS load.
     def self.load_title
       MGQ_Multiplayer.start
       MGQ_Multiplayer.log_framework_gap
       ::Mod_Framework.keep_running = true if MGQ_Multiplayer.available?
-      loaded = MGQ_Multiplayer.load_scripts(BOOT_SCRIPTS, true)
-      MGQ_MpHooks.sleep_while { MGQ_Multiplayer::Stages.asleep? } if defined?(MGQ_MpHooks)
+      loaded = MGQ_Multiplayer.load_scripts(MGQ_Multiplayer.framework_too_old? ? UPDATE_SCRIPTS : BOOT_SCRIPTS, true)
+      if defined?(MGQ_MpHooks)
+        MGQ_MpHooks.sleep_while { MGQ_Multiplayer::Stages.asleep? }
+        ::Mod_Framework::Mods.on_entered(TAG) { |_entered| MGQ_MpHooks.set_gates }
+      end
       MGQ_Multiplayer.install_hooks if loaded
     end
 
     # Loads the rest of SCRIPTS as the player enters the game with the mod, none once the mod is
-    # off. The Mod Framework runs it inside its entering, which lets the hooks the scripts put on
+    # off or under an older framework than it needs. The Mod Framework runs it inside its entering, which lets the hooks the scripts put on
     # SceneManager.run set up.
     def self.load_rest
-      return if MGQ_Multiplayer.half_loaded?
+      return if MGQ_Multiplayer.half_loaded? || MGQ_Multiplayer.framework_too_old?
 
       everything_loaded if MGQ_Multiplayer.load_scripts
     end
@@ -659,11 +669,14 @@ module MGQ_Multiplayer
     # Loads the world screens once, which the title part brings to the title, and writes this
     # game's data for whoever reads it from outside the game.
     #
-    # @return [Boolean] Whether the world screens may open, false once the mod is off.
+    # @return [Boolean] Whether the world screens may open, false once the mod is off and under an
+    #   older framework than it needs.
     def self.load_world
+      return false if MGQ_Multiplayer.framework_too_old?
+
       if staged? && !@world_loaded && !MGQ_Multiplayer.half_loaded?
         @world_loaded = true
-        loaded = MGQ_Multiplayer.load_scripts(WORLD_SCRIPTS, true)
+        loaded = ::Mod_Framework::Hooks.loading { MGQ_Multiplayer.load_scripts(WORLD_SCRIPTS, true) }
         MGQ_MpWorld::GameData.write_file if loaded && defined?(MGQ_MpWorld::GameData)
       end
       !MGQ_Multiplayer.half_loaded?
@@ -752,6 +765,7 @@ module MGQ_Multiplayer
     # Notes that every script loaded and runs the blocks that waited for it.
     def self.everything_loaded
       @everything_loaded = true
+      MGQ_MpHooks.set_gates
       waiting = @waiting
       @waiting = []
       waiting.each { |tag, block| call(tag, block) }

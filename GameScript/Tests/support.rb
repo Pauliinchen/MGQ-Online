@@ -2,6 +2,7 @@
 #  support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Loaded the Mod Framework before core_hooks.rbx, whose hooks it carries
 #      Paulinchen  2026-11-08: Handed the classes shared before the Great Decision as the DLL tells them
 #      Paulinchen  2026-11-06: Checked that every stand-in of the Mod Framework's engine patches the engine's own module
 #                            - Wrote a Classic party's table out instead of reading a recorded one
@@ -141,18 +142,26 @@ def clock_from(&count)
 end
 
 # Loads one of the mod's scripts as Multiplayer.rb does, from GameScript/Multiplayer/Scripts, after
-# core_log.rbx, core_hooks.rbx and core_game_access.rbx, which every script builds on, and with the
-# bridge, closed, and the story's ids (see load_story_ids).
+# core_log.rbx, core_hooks.rbx and core_game_access.rbx, which every script builds on, with the
+# Mod Framework, whose hooks core_hooks.rbx hands every hook to, the hooks of an open world in their
+# methods, and with the bridge, closed, and the story's ids (see load_story_ids).
 #
 # @param name [String] The script's name without its extension, such as "coop".
 def load_script(name)
   load_bridge unless defined?(MGQ_Multiplayer::Bridge)
   load File.join(SCRIPTS_DIR, "core_log.rbx") unless defined?(MGQ_MpLog)
-  load File.join(SCRIPTS_DIR, "core_hooks.rbx") unless defined?(MGQ_MpHooks) || name == "core_log"
+  load_hooks unless defined?(MGQ_MpHooks) || name == "core_log"
   load File.join(SCRIPTS_DIR, "core_game_access.rbx") unless defined?(MGQ_MpGame) || name == "core_log"
   load_story_ids unless defined?(MGQ_MpStoryIds) || name.start_with?("core_")
   load File.join(SCRIPTS_DIR, "#{name}.rbx")
   load_story_keys if name == "story_state"
+end
+
+# Loads core_hooks.rbx over the Mod Framework's hooks, the hooks of an open world in their methods.
+def load_hooks
+  load_framework
+  load File.join(SCRIPTS_DIR, "core_hooks.rbx")
+  MGQ_MpHooks.in_world(true)
 end
 
 # The story's ids as the DLL hands them (topic story.ids): the relay's copy, which the generator

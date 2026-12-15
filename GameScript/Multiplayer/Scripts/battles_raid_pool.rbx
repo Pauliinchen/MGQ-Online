@@ -2,6 +2,7 @@
 #  battles_raid_pool.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Raised an enemy's max HP no further than a pool tracks, logged
 #      Paulinchen  2026-11-11: Wrapped the stats of a battle's tier as the battle takes it, so the battle server's battles raise them too
 #      Paulinchen  2026-11-10: Kept the pools' keys of each troop once the DLL told them, which stay the same while the game runs
@@ -284,7 +285,7 @@ module MGQ_MpRaidPool
         @wrapped << stat
         next MGQ_MpRaidPool.log("tiers change #{stat}, which the game's enemies lack") unless Game_Enemy.method_defined?(stat)
 
-        MGQ_MpHooks.around(Game_Enemy, stat, "battles_raid_pool") { |enemy, _args, original| Stats.stat(enemy, stat, original.call) }
+        MGQ_MpHooks.around(Game_Enemy, stat, "battles_raid_pool", :lend => true) { |enemy, _args, original| Stats.stat(enemy, stat, original.call) }
       end
     end
   end
@@ -1282,33 +1283,33 @@ module MGQ_MpRaidPool
   def self.install
     Stats.install
 
-    MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_raid_pool") do |scene, _args, original|
+    MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_raid_pool", :world => true) do |scene, _args, original|
       MGQ_MpRaidPool.command_phase unless scene.scene_changing?
       original.call
     end
 
     if BattleManager.respond_to?(:set_battle_start_skill)
-      MGQ_MpHooks.before(BattleManager.singleton_class, :set_battle_start_skill, "battles_raid_pool") { MGQ_MpRaidPool.take_pools_hp(true) }
+      MGQ_MpHooks.before(BattleManager.singleton_class, :set_battle_start_skill, "battles_raid_pool", :world => true) { MGQ_MpRaidPool.take_pools_hp(true) }
     end
 
-    MGQ_MpHooks.after(Scene_Battle, :process_action, "battles_raid_pool") { MGQ_MpRaidPool.action_done } if Scene_Battle.method_defined?(:process_action)
+    MGQ_MpHooks.after(Scene_Battle, :process_action, "battles_raid_pool", :world => true) { MGQ_MpRaidPool.action_done } if Scene_Battle.method_defined?(:process_action)
 
-    MGQ_MpHooks.after(Scene_Battle, :update_basic, "battles_raid_pool") { MGQ_MpRaidPool.waiting_for_commands } if Scene_Battle.method_defined?(:update_basic)
+    MGQ_MpHooks.after(Scene_Battle, :update_basic, "battles_raid_pool", :world => true) { MGQ_MpRaidPool.waiting_for_commands } if Scene_Battle.method_defined?(:update_basic)
 
-    MGQ_MpHooks.before(Scene_Battle, :turn_end, "battles_raid_pool") { MGQ_MpRaidPool.turn_ended }
+    MGQ_MpHooks.before(Scene_Battle, :turn_end, "battles_raid_pool", :world => true) { MGQ_MpRaidPool.turn_ended }
 
-    MGQ_MpHooks.before(BattleManager.singleton_class, :battle_end, "battles_raid_pool") { |result| MGQ_MpRaidPool.battle_ended(result) }
+    MGQ_MpHooks.before(BattleManager.singleton_class, :battle_end, "battles_raid_pool", :world => true) { |result| MGQ_MpRaidPool.battle_ended(result) }
 
     REWARD_CHECKS.each do |check|
       next log("the game lacks BattleManager.#{check}, so side battles give their rewards each time") unless BattleManager.respond_to?(check)
 
-      MGQ_MpHooks.around(BattleManager.singleton_class, check, "battles_raid_pool") do |_manager, _args, original|
+      MGQ_MpHooks.around(BattleManager.singleton_class, check, "battles_raid_pool", :world => true) do |_manager, _args, original|
         MGQ_MpRaidPool.withhold_rewards? ? false : original.call
       end
     end
 
     if Game_Troop.method_defined?(:setup_battle_event)
-      MGQ_MpHooks.around(Game_Troop, :setup_battle_event, "battles_raid_pool") do |troop, _args, original|
+      MGQ_MpHooks.around(Game_Troop, :setup_battle_event, "battles_raid_pool", :world => true) do |troop, _args, original|
         MGQ_MpRaidPool.without_pages(troop) { original.call }
       end
     end
@@ -1371,8 +1372,8 @@ end
 # Game hooks of this script alone, through core_hooks.rbx.
 
 begin
-  MGQ_MpHooks.around(Game_Map, :update_interpreter, "battles_raid_pool") { |_map, _args, original| MGQ_MpRaidPool.in_map { original.call } }
-  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_pool") { |_interpreter, _args, original| MGQ_MpRaidPool.at_command { original.call } }
+  MGQ_MpHooks.around(Game_Map, :update_interpreter, "battles_raid_pool", :world => true, :lend => true) { |_map, _args, original| MGQ_MpRaidPool.in_map { original.call } }
+  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_pool", :world => true) { |_interpreter, _args, original| MGQ_MpRaidPool.at_command { original.call } }
 rescue => e
   MGQ_MpRaidPool.log("battle command hooks FAILED: #{e.class}: #{e.message}")
 end

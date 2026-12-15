@@ -2,6 +2,7 @@
 #  coop_npcs.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Built the lines of the events left to the player's own game only when they are written, not every frame
 #      Paulinchen  2026-11-12: Skipped an event's own movement through a hook that builds no arguments or lambda per event and frame
 #      Paulinchen  2026-11-05: Handed the DLL the events of the map as values
@@ -369,13 +370,13 @@ end
 
 begin
   # An event moves on its own, unless the Map Owner's game moves it.
-  MGQ_MpHooks.skip(Game_Event, :update_self_movement, "coop_npcs") { MGQ_MpCoopNpcs.following? }
+  MGQ_MpHooks.around(Game_Event, :update_self_movement, "coop_npcs", :world => true, :lend => true) { |_event, _args, original| original.call unless MGQ_MpCoopNpcs.following? }
 
   # Whether an event collides with a character on a tile, another player sharing the map included
   # while the event walks on its own. A story moves its events on routes it waits for, which a
   # player standing in the way would hold up for good, so the others never block a forced route or
   # an event while the player tells the story.
-  MGQ_MpHooks.around(Game_Event, :collide_with_characters?, "coop_npcs") do |event, args, original|
+  MGQ_MpHooks.around(Game_Event, :collide_with_characters?, "coop_npcs", :world => true, :lend => true) do |event, args, original|
     next true if original.call
     next false if event.move_route_forcing || !event.normal_priority? || (MGQ_MpCoopEvents.telling? rescue false)
 
@@ -384,11 +385,11 @@ begin
 
   # Whether the player, or on the Map Owner's map another player sharing it, is near enough for an
   # approaching event to go for them.
-  MGQ_MpHooks.around(Game_Event, :near_the_player?, "coop_npcs") { |event, _args, original| original.call || MGQ_MpCoopNpcs.member_near?(event) }
+  MGQ_MpHooks.around(Game_Event, :near_the_player?, "coop_npcs", :world => true, :lend => true) { |event, _args, original| original.call || MGQ_MpCoopNpcs.member_near?(event) }
 
   # An approaching event walks toward the nearest player sharing the map, the player unless another
   # is nearer.
-  MGQ_MpHooks.around(Game_Event, :move_toward_player, "coop_npcs") do |event, _args, original|
+  MGQ_MpHooks.around(Game_Event, :move_toward_player, "coop_npcs", :world => true) do |event, _args, original|
     member = MGQ_MpCoopNpcs.nearest_member(event)
     member ? event.move_toward_character(member) : original.call
   end
@@ -398,7 +399,7 @@ end
 
 begin
   # After the map's update, its events for the party.
-  MGQ_MpHooks.after(Game_Map, :update, "coop_npcs") { MGQ_MpCoopNpcs.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_npcs", :world => true) { MGQ_MpCoopNpcs.update }
 rescue => e
   MGQ_MpCoopNpcs.log("map hook FAILED: #{e.class}: #{e.message}")
 end

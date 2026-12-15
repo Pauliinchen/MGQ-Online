@@ -2,6 +2,7 @@
 #  overworld.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-09: Freed an outline drawn in an earlier look once no follower shows it
 #      Paulinchen  2026-11-08: Gave its UI ids the mgq_online_ prefix
 #      Paulinchen  2026-11-06: Read the colors of a follower's outline in the player's look through UI.color_now
@@ -758,7 +759,7 @@ end
 # Game hooks, through core_hooks.rbx.
 
 begin
-  MGQ_MpHooks.after(Game_Map, :update, "overworld") { MGQ_MpOverworld.update_ghosts }
+  MGQ_MpHooks.after(Game_Map, :update, "overworld", :world => true) { MGQ_MpOverworld.update_ghosts }
 
   # After the map's sprites, a sprite per ghost on this map and per ghost's follower, the labels over
   # the ghosts and the player's own ping and, unless the map shows behind a menu, the line over it

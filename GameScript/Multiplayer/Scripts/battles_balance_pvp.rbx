@@ -2,6 +2,7 @@
 #  battles_balance_pvp.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Took the balance's values and what a hit and a defense wall leave from the rules in C#
 #      Paulinchen  2026-10-23: Deleted the switch that never turned the balance off
 #      Paulinchen  2026-10-07: Logged the balance's changes per character, its lowered hits and its end
@@ -233,16 +234,16 @@ module MGQ_MpBalancePvp
     @installed = true
     install_stats
     install_formulas
-    MGQ_MpHooks.around(Game_Battler, :enemy_calculation?, "battles_balance_pvp") { |_battler, _args, original| MGQ_MpBalancePvp.monster_formulas?(original.call) }
-    MGQ_MpHooks.before(Scene_Battle, :use_item, "battles_balance_pvp") { MGQ_MpBalancePvp.action_started }
+    MGQ_MpHooks.around(Game_Battler, :enemy_calculation?, "battles_balance_pvp", :world => true, :lend => true) { |_battler, _args, original| MGQ_MpBalancePvp.monster_formulas?(original.call) }
+    MGQ_MpHooks.before(Scene_Battle, :use_item, "battles_balance_pvp", :world => true) { MGQ_MpBalancePvp.action_started }
     [:pdr, :mdr, :certain_damage_rate].each do |name|
-      MGQ_MpHooks.around(Game_BattlerBase, name, "battles_balance_pvp") { |_battler, _args, original| MGQ_MpBalancePvp.taken_rate(original.call) }
+      MGQ_MpHooks.around(Game_BattlerBase, name, "battles_balance_pvp", :world => true, :lend => true) { |_battler, _args, original| MGQ_MpBalancePvp.taken_rate(original.call) }
     end
-    MGQ_MpHooks.around(Game_Battler, :apply_guard, "battles_balance_pvp") { |battler, _args, original| MGQ_MpBalancePvp.damage(battler, original.call) }
-    MGQ_MpHooks.around(Game_Battler, :item_eva, "battles_balance_pvp") { |_battler, _args, original| MGQ_MpBalancePvp.avoidance(original.call) }
-    MGQ_MpHooks.around(Game_Battler, :item_mrf, "battles_balance_pvp") { |_battler, _args, original| MGQ_MpBalancePvp.avoidance(original.call) }
-    MGQ_MpHooks.around(Game_Battler, :item_element_rate, "battles_balance_pvp") { |_battler, args, original| MGQ_MpBalancePvp.element_rate(args[1], original.call) }
-    MGQ_MpHooks.around(Game_Battler, :apply_defense_wall, "battles_balance_pvp") { |battler, args, original| MGQ_MpBalancePvp.wall(battler, args[0], original.call) }
+    MGQ_MpHooks.around(Game_Battler, :apply_guard, "battles_balance_pvp", :world => true) { |battler, _args, original| MGQ_MpBalancePvp.damage(battler, original.call) }
+    MGQ_MpHooks.around(Game_Battler, :item_eva, "battles_balance_pvp", :world => true) { |_battler, _args, original| MGQ_MpBalancePvp.avoidance(original.call) }
+    MGQ_MpHooks.around(Game_Battler, :item_mrf, "battles_balance_pvp", :world => true) { |_battler, _args, original| MGQ_MpBalancePvp.avoidance(original.call) }
+    MGQ_MpHooks.around(Game_Battler, :item_element_rate, "battles_balance_pvp", :world => true) { |_battler, args, original| MGQ_MpBalancePvp.element_rate(args[1], original.call) }
+    MGQ_MpHooks.around(Game_Battler, :apply_defense_wall, "battles_balance_pvp", :world => true) { |battler, args, original| MGQ_MpBalancePvp.wall(battler, args[0], original.call) }
   rescue => e
     log("battle hooks FAILED: #{e.class}: #{e.message}")
   end

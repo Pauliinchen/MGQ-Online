@@ -2,6 +2,7 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-09: Found the common event of a running list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Noted each read of the player, their vehicle, an event's place, the timer and the map a run's command makes as it reads, so a replay follows the opener
 #                            - Sent each write at its own value, as a frozen fight holds nothing of the shared story
@@ -1593,18 +1594,18 @@ end
 
 begin
   # Every write of the game's story, which the telling's scene and the story's requests share.
-  MGQ_MpHooks.after(Game_Switches, :[]=, "story_keys") { |id, value| MGQ_MpStoryKeys.written(self, 0, id, value) }
-  MGQ_MpHooks.after(Game_Variables, :[]=, "story_keys") { |id, value| MGQ_MpStoryKeys.written(self, 1, id, value) }
-  MGQ_MpHooks.after(Game_SelfSwitches, :[]=, "story_keys") { |key, value| MGQ_MpStoryKeys.written(self, 2, key, value) }
+  MGQ_MpHooks.after(Game_Switches, :[]=, "story_keys", :world => true) { |id, value| MGQ_MpStoryKeys.written(self, 0, id, value) }
+  MGQ_MpHooks.after(Game_Variables, :[]=, "story_keys", :world => true) { |id, value| MGQ_MpStoryKeys.written(self, 1, id, value) }
+  MGQ_MpHooks.after(Game_SelfSwitches, :[]=, "story_keys", :world => true) { |key, value| MGQ_MpStoryKeys.written(self, 2, key, value) }
 rescue => e
   MGQ_MpStoryKeys.log("write hooks FAILED: #{e.class}: #{e.message}")
 end
 
 begin
   # Which interpreter runs a command, so a write names its event.
-  MGQ_MpHooks.around(Game_Interpreter, :update, "story_keys") { |interpreter, _args, original| MGQ_MpStoryKeys.updating(interpreter) { original.call } }
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "story_keys") { MGQ_MpStoryKeys.executing(self) }
-  MGQ_MpHooks.after(Game_Interpreter, :execute_command, "story_keys") { MGQ_MpStoryKeys.executed(self) }
+  MGQ_MpHooks.around(Game_Interpreter, :update, "story_keys", :world => true, :lend => true) { |interpreter, _args, original| MGQ_MpStoryKeys.updating(interpreter) { original.call } }
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "story_keys", :world => true) { MGQ_MpStoryKeys.executing(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :execute_command, "story_keys", :world => true) { MGQ_MpStoryKeys.executed(self) }
 
 rescue => e
   MGQ_MpStoryKeys.log("interpreter hooks FAILED: #{e.class}: #{e.message}")
@@ -1616,23 +1617,23 @@ begin
 
   # Each run of the player's own game: it opens as a list is set up and closes once it ran, notes
   # the shared keys before it writes them and the keys its scripts read.
-  MGQ_MpHooks.after(Game_Interpreter, :setup, "story_keys") { |*args| MGQ_MpStoryKeys.run_set_up(self, args[0]) }
-  MGQ_MpHooks.after(Game_Interpreter, :run, "story_keys") { MGQ_MpStoryKeys.run_ended(self) }
-  MGQ_MpHooks.before(Game_Switches, :[]=, "story_keys") { |id, _value| MGQ_MpStoryKeys.before_write(self, 0, id) }
-  MGQ_MpHooks.before(Game_Variables, :[]=, "story_keys") { |id, _value| MGQ_MpStoryKeys.before_write(self, 1, id) }
-  MGQ_MpHooks.before(Game_SelfSwitches, :[]=, "story_keys") { |key, _value| MGQ_MpStoryKeys.before_write(self, 2, key) }
-  MGQ_MpHooks.after(Game_Switches, :[], "story_keys") { |id| MGQ_MpStoryKeys.script_read(0, id) }
-  MGQ_MpHooks.after(Game_Variables, :[], "story_keys") { |id| MGQ_MpStoryKeys.script_read(1, id) }
-  MGQ_MpHooks.after(Game_SelfSwitches, :[], "story_keys") { |key| MGQ_MpStoryKeys.script_read(2, key) }
+  MGQ_MpHooks.after(Game_Interpreter, :setup, "story_keys", :world => true) { |*args| MGQ_MpStoryKeys.run_set_up(self, args[0]) }
+  MGQ_MpHooks.after(Game_Interpreter, :run, "story_keys", :world => true) { MGQ_MpStoryKeys.run_ended(self) }
+  MGQ_MpHooks.before(Game_Switches, :[]=, "story_keys", :world => true) { |id, _value| MGQ_MpStoryKeys.before_write(self, 0, id) }
+  MGQ_MpHooks.before(Game_Variables, :[]=, "story_keys", :world => true) { |id, _value| MGQ_MpStoryKeys.before_write(self, 1, id) }
+  MGQ_MpHooks.before(Game_SelfSwitches, :[]=, "story_keys", :world => true) { |key, _value| MGQ_MpStoryKeys.before_write(self, 2, key) }
+  MGQ_MpHooks.after(Game_Switches, :[], "story_keys", :world => true) { |id| MGQ_MpStoryKeys.script_read(0, id) }
+  MGQ_MpHooks.after(Game_Variables, :[], "story_keys", :world => true) { |id| MGQ_MpStoryKeys.script_read(1, id) }
+  MGQ_MpHooks.after(Game_SelfSwitches, :[], "story_keys", :world => true) { |key| MGQ_MpStoryKeys.script_read(2, key) }
   if has.call(Game_Interpreter, :command_355)
-    MGQ_MpHooks.around(Game_Interpreter, :command_355, "story_keys") { |_interpreter, _args, original| MGQ_MpStoryKeys.reading_script { original.call } }
+    MGQ_MpHooks.around(Game_Interpreter, :command_355, "story_keys", :world => true) { |_interpreter, _args, original| MGQ_MpStoryKeys.reading_script { original.call } }
   end
 
   # A conditional branch: what it reads of the timer or a character before it runs, a script's
   # reads while it runs, the key it found pressed and its check of what the party holds or of the
   # event's own self switch.
   if has.call(Game_Interpreter, :command_111)
-    MGQ_MpHooks.around(Game_Interpreter, :command_111, "story_keys") do |interpreter, _args, original|
+    MGQ_MpHooks.around(Game_Interpreter, :command_111, "story_keys", :world => true, :lend => true) do |interpreter, _args, original|
       params = interpreter.instance_variable_get(:@params)
       MGQ_MpStoryKeys.note_reads(interpreter, 111, params)
       result = params[0] == 12 ? MGQ_MpStoryKeys.reading_script { original.call } : original.call
@@ -1642,8 +1643,8 @@ begin
   end
 
   # The inputs of a run's player, each noted with its command.
-  MGQ_MpHooks.before(Game_Interpreter, :command_122, "story_keys") { MGQ_MpStoryKeys.note_reads(self, 122, @params) } if has.call(Game_Interpreter, :command_122)
-  MGQ_MpHooks.after(Game_Interpreter, :command_285, "story_keys") { MGQ_MpStoryKeys.input("location", $game_variables[@params[0]]) } if has.call(Game_Interpreter, :command_285)
+  MGQ_MpHooks.before(Game_Interpreter, :command_122, "story_keys", :world => true) { MGQ_MpStoryKeys.note_reads(self, 122, @params) } if has.call(Game_Interpreter, :command_122)
+  MGQ_MpHooks.after(Game_Interpreter, :command_285, "story_keys", :world => true) { MGQ_MpStoryKeys.input("location", $game_variables[@params[0]]) } if has.call(Game_Interpreter, :command_285)
   # The reads a run's command makes of the player, an event, the timer and the map (note_read): the
   # engine reads them every frame, so a read outside every command costs one check and makes
   # nothing, which a hook of core_hooks.rbx would not. A second load keeps the first wrap.
@@ -1661,31 +1662,31 @@ begin
   end
   # A battle's handler is wrapped where the command sets it, before the command waits for the battle.
   if defined?(BattleManager) && has.call(BattleManager.singleton_class, :event_proc=)
-    MGQ_MpHooks.around(BattleManager.singleton_class, :event_proc=, "story_keys") { |_manager, args, original| original.call(MGQ_MpStoryKeys.noted_battle(args[0])) }
+    MGQ_MpHooks.around(BattleManager.singleton_class, :event_proc=, "story_keys", :world => true) { |_manager, args, original| original.call(MGQ_MpStoryKeys.noted_battle(args[0])) }
   end
   # A number or item input is noted where the message is set up to wait for it, by a text before it
   # too, and its answer once the message closes.
   if defined?(Game_Message)
-    MGQ_MpHooks.after(Game_Message, :num_input_variable_id=, "story_keys") { |id| MGQ_MpStoryKeys.message_input("number", id) } if has.call(Game_Message, :num_input_variable_id=)
-    MGQ_MpHooks.after(Game_Message, :item_choice_variable_id=, "story_keys") { |id| MGQ_MpStoryKeys.message_input("item", id) } if has.call(Game_Message, :item_choice_variable_id=)
-    MGQ_MpHooks.before(Game_Message, :clear, "story_keys") { MGQ_MpStoryKeys.message_closing(self) } if has.call(Game_Message, :clear)
+    MGQ_MpHooks.after(Game_Message, :num_input_variable_id=, "story_keys", :world => true) { |id| MGQ_MpStoryKeys.message_input("number", id) } if has.call(Game_Message, :num_input_variable_id=)
+    MGQ_MpHooks.after(Game_Message, :item_choice_variable_id=, "story_keys", :world => true) { |id| MGQ_MpStoryKeys.message_input("item", id) } if has.call(Game_Message, :item_choice_variable_id=)
+    MGQ_MpHooks.before(Game_Message, :clear, "story_keys", :world => true) { MGQ_MpStoryKeys.message_closing(self) } if has.call(Game_Message, :clear)
   end
-  MGQ_MpHooks.around(Game_Interpreter, :rand, "story_keys") do |_interpreter, _args, original|
+  MGQ_MpHooks.around(Game_Interpreter, :rand, "story_keys", :world => true, :lend => true) do |_interpreter, _args, original|
     drawn = original.call
     MGQ_MpStoryKeys.input("rand", drawn) unless MGQ_MpStoryKeys.replaying?
     drawn
   end
   if defined?(Game_Message) && has.call(Game_Message, :choice_proc=)
-    MGQ_MpHooks.around(Game_Message, :choice_proc=, "story_keys") { |_message, args, original| original.call(MGQ_MpStoryKeys.noted_choice(args[0])) }
+    MGQ_MpHooks.around(Game_Message, :choice_proc=, "story_keys", :world => true) { |_message, args, original| original.call(MGQ_MpStoryKeys.noted_choice(args[0])) }
   end
   if has.call(Game_Interpreter, :ex_choice_show) && defined?(NWConst::Var::EX_CHOICE_RESULT)
-    MGQ_MpHooks.after(Game_Interpreter, :ex_choice_show, "story_keys") { MGQ_MpStoryKeys.input("choice", $game_variables[NWConst::Var::EX_CHOICE_RESULT], MGQ_MpStoryKeys.message_place) }
+    MGQ_MpHooks.after(Game_Interpreter, :ex_choice_show, "story_keys", :world => true) { MGQ_MpStoryKeys.input("choice", $game_variables[NWConst::Var::EX_CHOICE_RESULT], MGQ_MpStoryKeys.message_place) }
   end
   if has.call(Game_Interpreter, :input_keys)
-    MGQ_MpHooks.after(Game_Interpreter, :input_keys, "story_keys") { MGQ_MpStoryKeys.keys_pressed(Array($game_temp.keys_stack)) }
+    MGQ_MpHooks.after(Game_Interpreter, :input_keys, "story_keys", :world => true) { MGQ_MpStoryKeys.keys_pressed(Array($game_temp.keys_stack)) }
   end
   if has.call(Game_Interpreter, :present_start) && defined?(Game_Temp) && has.call(Game_Temp, :choice_present_id=)
-    MGQ_MpHooks.around(Game_Interpreter, :present_start, "story_keys") do |_interpreter, _args, original|
+    MGQ_MpHooks.around(Game_Interpreter, :present_start, "story_keys", :world => true) do |_interpreter, _args, original|
       MGQ_MpStoryKeys.present_choosing(true)
       begin
         original.call
@@ -1693,31 +1694,31 @@ begin
         MGQ_MpStoryKeys.present_choosing(false)
       end
     end
-    MGQ_MpHooks.after(Game_Temp, :choice_present_id=, "story_keys") { |item_id| MGQ_MpStoryKeys.present_chosen(item_id) }
+    MGQ_MpHooks.after(Game_Temp, :choice_present_id=, "story_keys", :world => true) { |item_id| MGQ_MpStoryKeys.present_chosen(item_id) }
   end
 
   # A battle's writes join its event's run once it was won or goes on, the game's retry of a lost
   # battle drops them, and a lost raid boss fight that waits to be fought again drops the run's.
-  MGQ_MpHooks.after(BattleManager.singleton_class, :process_defeat, "story_keys") { MGQ_MpStoryKeys.battle_lost } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :process_defeat)
-  MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "story_keys") { |result| MGQ_MpStoryKeys.battle_ended(result) } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :battle_end)
+  MGQ_MpHooks.after(BattleManager.singleton_class, :process_defeat, "story_keys", :world => true) { MGQ_MpStoryKeys.battle_lost } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :process_defeat)
+  MGQ_MpHooks.after(BattleManager.singleton_class, :battle_end, "story_keys", :world => true) { |result| MGQ_MpStoryKeys.battle_ended(result) } if defined?(BattleManager) && has.call(BattleManager.singleton_class, :battle_end)
   if defined?(BattleManager) && has.call(BattleManager.singleton_class, :retry_battle)
-    MGQ_MpHooks.around(BattleManager.singleton_class, :retry_battle, "story_keys") { |_manager, _args, original| MGQ_MpStoryKeys.retrying { original.call } }
+    MGQ_MpHooks.around(BattleManager.singleton_class, :retry_battle, "story_keys", :world => true) { |_manager, _args, original| MGQ_MpStoryKeys.retrying { original.call } }
   end
 
   # The resets of a run: a range of switches or variables written at once, the self switches of maps
   # reset (script 167's reset_selfswitch_map), or made anew (see run_ended).
   if has.call(Game_Interpreter, :command_121)
-    MGQ_MpHooks.after(Game_Interpreter, :command_121, "story_keys") do
+    MGQ_MpHooks.after(Game_Interpreter, :command_121, "story_keys", :world => true) do
       MGQ_MpStoryKeys.reset(0, @params[0], @params[1], @params[2] == 0) if MGQ_MpStoryKeys.range_write?(121, @params)
     end
   end
   if has.call(Game_Interpreter, :command_122)
-    MGQ_MpHooks.after(Game_Interpreter, :command_122, "story_keys") do
+    MGQ_MpHooks.after(Game_Interpreter, :command_122, "story_keys", :world => true) do
       MGQ_MpStoryKeys.reset(1, @params[0], @params[1], $game_variables[@params[0]]) if MGQ_MpStoryKeys.range_write?(122, @params)
     end
   end
   if has.call(Game_SelfSwitches, :delete)
-    MGQ_MpHooks.before(Game_SelfSwitches, :delete, "story_keys") do |map_ids|
+    MGQ_MpHooks.before(Game_SelfSwitches, :delete, "story_keys", :world => true) do |map_ids|
       Array(map_ids).each { |map| MGQ_MpStoryKeys.reset(2, map.to_i, map.to_i, false) } if equal?($game_self_switches)
     end
   end
@@ -1727,16 +1728,16 @@ end
 
 begin
   # The frame's writes go before the frame's batch of the bridge.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "story_keys") { MGQ_MpStoryKeys.flush }
+  MGQ_MpHooks.before(Graphics.singleton_class, :update, "story_keys", :world => true) { MGQ_MpStoryKeys.flush }
   # After the map's update, the runs of the interpreters it let go close.
-  MGQ_MpHooks.after(Game_Map, :update, "story_keys") { |*_args| MGQ_MpStoryKeys.let_go }
+  MGQ_MpHooks.after(Game_Map, :update, "story_keys", :world => true) { |*_args| MGQ_MpStoryKeys.let_go }
 rescue => e
   MGQ_MpStoryKeys.log("frame hook FAILED: #{e.class}: #{e.message}")
 end
 
 begin
   # The found items a run of the player's own game gives or uses up, which hand the run over.
-  MGQ_MpHooks.around(Game_Party, :gain_item, "story_keys") do |_party, args, original|
+  MGQ_MpHooks.around(Game_Party, :gain_item, "story_keys", :world => true) do |_party, args, original|
     MGQ_MpStoryKeys.item_changing(args[0], args[1]) { original.call }
   end
 rescue => e
@@ -1749,10 +1750,10 @@ begin
   # in once every plugin is in.
   MGQ_MpHooks.before(SceneManager.singleton_class, :run, "story_keys") do
     if defined?(BattleManager) && BattleManager.respond_to?(:gain_drop_items)
-      MGQ_MpHooks.around(BattleManager.singleton_class, :gain_drop_items, "story_keys") { |_manager, _args, original| MGQ_MpStoryKeys.dropping { original.call } }
+      MGQ_MpHooks.around(BattleManager.singleton_class, :gain_drop_items, "story_keys", :world => true) { |_manager, _args, original| MGQ_MpStoryKeys.dropping { original.call } }
     end
     if defined?(Scene_Shop) && Scene_Shop.method_defined?(:do_buy)
-      MGQ_MpHooks.around(Scene_Shop, :do_buy, "story_keys") { |_shop, _args, original| MGQ_MpStoryKeys.buying { original.call } }
+      MGQ_MpHooks.around(Scene_Shop, :do_buy, "story_keys", :world => true) { |_shop, _args, original| MGQ_MpStoryKeys.buying { original.call } }
     end
   end
 rescue => e

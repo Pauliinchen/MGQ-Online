@@ -2,6 +2,7 @@
 #  overworld_sync.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Copied the player's state for the DLL only once it differs from the state handed over last
 #      Paulinchen  2026-11-08: Took the players who stand near the player from the DLL
 #      Paulinchen  2026-11-06: Asked the Mod Framework's UI.in_front? whether the game is in front
@@ -386,12 +387,16 @@ module MGQ_MpOverworldSync
 
   # Follows the frames: forgets the mirror once no world is open, lets the scripts follow, and lets
   # notices run out. Called every frame in every scene, after the bridge's drain.
+  #
+  # The hooks of an open world end here rather than as it closes, after the frame in which the
+  # scripts told the DLL of the closing.
   def self.tick
     unless in_world?
       Peers.clear unless Peers.empty?
       Me.forget_seat
       Status.forget_problem
       ask(:tick, false)
+      MGQ_MpHooks.in_world(false)
       return
     end
 
@@ -992,7 +997,7 @@ begin
   # Before every frame, hands the DLL the player's frame, which the frame's batch carries before
   # the drain; after it, follows the frames. Graphics.update runs every frame in every scene, so
   # the others hear of a battle or a menu and nothing piles up meanwhile.
-  MGQ_MpHooks.before(Graphics.singleton_class, :update, "overworld_sync") { MGQ_MpOverworldSync.before_frame }
+  MGQ_MpHooks.before(Graphics.singleton_class, :update, "overworld_sync", :world => true) { MGQ_MpOverworldSync.before_frame }
   MGQ_MpHooks.after(Graphics.singleton_class, :update, "overworld_sync") { MGQ_MpOverworldSync.tick }
 rescue => e
   MGQ_MpOverworldSync.log("Graphics hook FAILED: #{e.class}: #{e.message}")

@@ -2,6 +2,7 @@
 #  battles_pvp.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-08: Built the friend's characters through the battler factory
 #                            - Kept the faces in a row of a face file itself
 #      Paulinchen  2026-11-06: Left the order of the automatic skills by speed to the rules in C#
@@ -100,7 +101,7 @@ module MGQ_MpBattlesPvp
   # Once a skill's hits struck the whole Frontline down, such as one a Raid World's squad cut, the
   # game's message names the first target and ends the game on finding none.
   def self.install_untargeted_messages
-    MGQ_MpHooks.around(Scene_Battle, :display_use_item, "battles_pvp") do |scene, args, original|
+    MGQ_MpHooks.around(Scene_Battle, :display_use_item, "battles_pvp", :world => true) do |scene, args, original|
       MGQ_MpBattlesPvp.leave_out_message?(scene, args) ? nil : original.call
     end
   rescue => e
@@ -128,7 +129,7 @@ module MGQ_MpBattlesPvp
 
   # Leaves out an action without a target the way the game leaves out one without a skill.
   def self.install_targetless
-    MGQ_MpHooks.around(Scene_Battle, :use_item, "battles_pvp") do |scene, _args, original|
+    MGQ_MpHooks.around(Scene_Battle, :use_item, "battles_pvp", :world => true) do |scene, _args, original|
       subject = MGQ_MpGame.get(scene, :subject)
       next original.call unless Battle.running? && Battle.targetless?(subject)
 
@@ -957,7 +958,7 @@ end
 
 begin
   # The map starts again after a PvP battle, so the game is put back before the map builds from it.
-  MGQ_MpHooks.before(Scene_Map, :start, "battles_pvp") { MGQ_MpBattlesPvp::Battle.restore if MGQ_MpBattlesPvp::Battle.running? }
+  MGQ_MpHooks.before(Scene_Map, :start, "battles_pvp", :world => true) { MGQ_MpBattlesPvp::Battle.restore if MGQ_MpBattlesPvp::Battle.running? }
 rescue => e
   MGQ_MpBattlesPvp.log("map hook FAILED: #{e.class}: #{e.message}")
 end
@@ -966,15 +967,15 @@ end
 # a PvP battle, and the friend's characters cannot give them.
 begin
   [:exp_total, :class_exp_total, :gold_total].select { |name| Game_Troop.method_defined?(name) }.each do |name|
-    MGQ_MpHooks.around(Game_Troop, name, "battles_pvp") { |_troop, _args, original| MGQ_MpBattlesPvp::Battle.running? ? 0 : original.call }
+    MGQ_MpHooks.around(Game_Troop, name, "battles_pvp", :world => true) { |_troop, _args, original| MGQ_MpBattlesPvp::Battle.running? ? 0 : original.call }
   end
-  MGQ_MpHooks.around(Game_Troop, :make_drop_items, "battles_pvp") { |_troop, _args, original| MGQ_MpBattlesPvp::Battle.running? ? [] : original.call }
+  MGQ_MpHooks.around(Game_Troop, :make_drop_items, "battles_pvp", :world => true) { |_troop, _args, original| MGQ_MpBattlesPvp::Battle.running? ? [] : original.call }
 rescue => e
   MGQ_MpBattlesPvp.log("troop hooks FAILED: #{e.class}: #{e.message}")
 end
 
 begin
-  MGQ_MpHooks.around(Sprite_Battler, :update_bitmap, "battles_pvp") do |sprite, _args, original|
+  MGQ_MpHooks.around(Sprite_Battler, :update_bitmap, "battles_pvp", :world => true, :lend => true) do |sprite, _args, original|
     stand_in = MGQ_MpBattlesPvp::Pictures.stand_in_for(sprite.battler)
     next original.call unless stand_in
 
@@ -986,7 +987,7 @@ begin
   # swapped in dead. The game marks a character dead before the battle log tells of it, and every
   # sprite effect makes the picture opaque again, so the flash starts the silhouette and its opacity
   # is set every frame.
-  MGQ_MpHooks.after(Sprite_Battler, :update, "battles_pvp") do
+  MGQ_MpHooks.after(Sprite_Battler, :update, "battles_pvp", :world => true) do
     next unless @battler.is_a?(MGQ_MpBattlesPvp::Opponent)
 
     begin
@@ -1018,11 +1019,11 @@ end
 # when it closes, so a battle's end would write the battle's changes before the map puts the game
 # back.
 begin
-  MGQ_MpHooks.around(DataManager.singleton_class, :save_system, "battles_pvp") do |_manager, _args, original|
+  MGQ_MpHooks.around(DataManager.singleton_class, :save_system, "battles_pvp", :world => true) do |_manager, _args, original|
     MGQ_MpBattlesPvp::Battle.as_before_for_system { original.call }
   end
   [:save_game_without_rescue, :auto_save_game_without_rescue, :save_game_backup_without_rescue].select { |name| DataManager.singleton_class.method_defined?(name) }.each do |name|
-    MGQ_MpHooks.around(DataManager.singleton_class, name, "battles_pvp") do |_manager, _args, original|
+    MGQ_MpHooks.around(DataManager.singleton_class, name, "battles_pvp", :world => true) do |_manager, _args, original|
       MGQ_MpBattlesPvp::Battle.as_before_for_save { original.call }
     end
   end
@@ -1031,11 +1032,11 @@ rescue => e
 end
 
 begin
-  MGQ_MpHooks.around(BattleManager.singleton_class, :_auto_skill_per, "battles_pvp") do |_manager, args, original|
+  MGQ_MpHooks.around(BattleManager.singleton_class, :_auto_skill_per, "battles_pvp", :world => true, :lend => true) do |_manager, args, original|
     args[1].is_a?(MGQ_MpBattlesPvp::Opponent) ? args[1].firing_auto_skills(args[0]) : original.call
   end
 
-  MGQ_MpHooks.after(BattleManager.singleton_class, :set_auto_skill, "battles_pvp") do
+  MGQ_MpHooks.after(BattleManager.singleton_class, :set_auto_skill, "battles_pvp", :world => true) do
     @action_game_masters = MGQ_MpBattlesPvp::Battle.by_speed(@action_game_masters) if MGQ_MpBattlesPvp::Battle.running?
   end
 rescue => e

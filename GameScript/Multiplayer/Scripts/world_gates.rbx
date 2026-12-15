@@ -2,6 +2,7 @@
 #  world_gates.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-07: Asked the rules in C# which area a move enters and what the world's story still lacks
 #      Paulinchen  2026-11-05: Left what a move kept back leaves to the one guard of the game's flow
 #                            - Counted the notices' pause by the bridge's frame
@@ -235,10 +236,10 @@ end
 
 begin
   # A move into a shut area waits for the world's story.
-  MGQ_MpHooks.around(Game_Player, :reserve_transfer, "world_gates") { |_player, args, original| MGQ_MpWorldGates.reserve(args[0].to_i) { original.call } }
+  MGQ_MpHooks.around(Game_Player, :reserve_transfer, "world_gates", :world => true) { |_player, args, original| MGQ_MpWorldGates.reserve(args[0].to_i) { original.call } }
 
   # Before an event command runs, a choice leaves out what leads into a shut area.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_gates") { MGQ_MpWorldGates.before_command(self) }
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_gates", :world => true) { MGQ_MpWorldGates.before_command(self) }
 rescue => e
   MGQ_MpWorldGates.log("hooks FAILED: #{e.class}: #{e.message}")
 end

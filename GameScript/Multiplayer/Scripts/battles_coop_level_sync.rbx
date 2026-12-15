@@ -2,6 +2,7 @@
 #  battles_coop_level_sync.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Told the running battle's level
 #      Paulinchen  2026-11-06: Asked the rules in C# whether a character fights at the battle's level and what its equipment keeps
 #      Paulinchen  2026-10-30: Worked the battle's level out through the rules in C#
@@ -260,7 +261,7 @@ module MGQ_MpCoopLevelSync
     @installed = true
     install_stats
     # The rewards come with the stats back, so the victory and its level-ups show them in full.
-    MGQ_MpHooks.around(BattleManager.singleton_class, :process_victory, "battles_coop_level_sync") do |_manager, _args, original|
+    MGQ_MpHooks.around(BattleManager.singleton_class, :process_victory, "battles_coop_level_sync", :world => true) do |_manager, _args, original|
       MGQ_MpCoopLevelSync.log("victory: #{MGQ_MpCoopLevelSync.synced_count} synced characters get their own stats back before the rewards") if MGQ_MpCoopLevelSync.synced_count > 0
       finish
       original.call

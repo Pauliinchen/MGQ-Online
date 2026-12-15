@@ -2,6 +2,7 @@
 #  coop_squad.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-12: Lifted the Raid World's team cap while a story replay runs on the team
 #      Paulinchen  2026-11-11: Kept the squad read last while the DLL answers that it is unchanged
@@ -718,18 +719,18 @@ module MGQ_MpCoopSquad
   # followers, which story and defeat scenes run, swaps him there, and so does Give Up, which a Raid
   # World offers only while he leads already.
   def self.install_luka
-    MGQ_MpHooks.around(Game_Interpreter, :command_216, "coop_squad") { |_interpreter, _args, original| MGQ_MpCoopSquad.followers_command(original) }
-    MGQ_MpHooks.around(Game_Party, :swap_order, "coop_squad") { |_party, _args, original| MGQ_MpCoopSquad.holding_order? ? nil : original.call }
-    MGQ_MpHooks.around(BattleManager.singleton_class, :can_giveup?, "coop_squad") do |_manager, _args, original|
+    MGQ_MpHooks.around(Game_Interpreter, :command_216, "coop_squad", :world => true) { |_interpreter, _args, original| MGQ_MpCoopSquad.followers_command(original) }
+    MGQ_MpHooks.around(Game_Party, :swap_order, "coop_squad", :world => true) { |_party, _args, original| MGQ_MpCoopSquad.holding_order? ? nil : original.call }
+    MGQ_MpHooks.around(BattleManager.singleton_class, :can_giveup?, "coop_squad", :world => true) do |_manager, _args, original|
       MGQ_MpCoopSquad.raid? && !MGQ_MpCoopSquad.luka_leads? ? false : original.call
     end
     return unless defined?(Foo::PTEdit::Window_PartyMember)
 
-    MGQ_MpHooks.around(Foo::PTEdit::Window_PartyMember, :make_command_list, "coop_squad") do |window, _args, original|
+    MGQ_MpHooks.around(Foo::PTEdit::Window_PartyMember, :make_command_list, "coop_squad", :world => true) do |window, _args, original|
       original.call
       MGQ_MpCoopSquad.free_luka_rows(window) if MGQ_MpCoopSquad.luka_free?
     end
-    MGQ_MpHooks.around(Foo::PTEdit::Window_PartyMember, :process_move_member, "coop_squad") do |window, _args, original|
+    MGQ_MpHooks.around(Foo::PTEdit::Window_PartyMember, :process_move_member, "coop_squad", :world => true) do |window, _args, original|
       actor = MGQ_MpCoopSquad.luka_free? ? window.select_actor : nil
       actor && actor.luca? ? MGQ_MpCoopSquad.move_luka(window) : original.call
     end
@@ -739,7 +740,7 @@ module MGQ_MpCoopSquad
 
   # Caps the party's size in a Raid World, see party_member_max.
   def self.install_party_cap
-    MGQ_MpHooks.around(Game_Party, :party_member_max, "coop_squad") { |party, _args, original| MGQ_MpCoopSquad.party_member_max(party, original.call) }
+    MGQ_MpHooks.around(Game_Party, :party_member_max, "coop_squad", :world => true, :lend => true) { |party, _args, original| MGQ_MpCoopSquad.party_member_max(party, original.call) }
   rescue => e
     log("party size hook FAILED: #{e.class}: #{e.message}")
   end
@@ -752,16 +753,16 @@ module MGQ_MpCoopSquad
   # Frontline is narrowed there. The game skips hidden members when it counts, so both lists are
   # also kept to the squad's places.
   def self.install_raid_battle
-    MGQ_MpHooks.around(Game_Party, :max_battle_members, "coop_squad") do |party, _args, original|
+    MGQ_MpHooks.around(Game_Party, :max_battle_members, "coop_squad", :world => true, :lend => true) do |party, _args, original|
       MGQ_MpCoopSquad.raid_battle?(party) ? MGQ_MpCoopSquad.raid_share(party.party_member_max)[0] : original.call
     end
     [:battle_members, :bench_members].each do |name|
-      MGQ_MpHooks.around(Game_Party, name, "coop_squad") do |party, _args, original|
+      MGQ_MpHooks.around(Game_Party, name, "coop_squad", :world => true, :lend => true) do |party, _args, original|
         members = original.call
         MGQ_MpCoopSquad.raid_battle?(party) ? MGQ_MpCoopSquad.in_squad(party, members) : members
       end
     end
-    MGQ_MpHooks.around(Game_Party, :item_target_members, "coop_squad") do |party, args, original|
+    MGQ_MpHooks.around(Game_Party, :item_target_members, "coop_squad", :world => true, :lend => true) do |party, args, original|
       item = args[0]
       bench = MGQ_MpCoopSquad.raid_battle?(party) && item.respond_to?(:include_bench?) && item.include_bench?
       bench ? party.battle_members + party.bench_members : original.call

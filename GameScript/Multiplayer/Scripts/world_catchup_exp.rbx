@@ -2,6 +2,7 @@
 #  world_catchup_exp.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-10-28: Left a battle outside a Raid World's story before asking the catch-up whether a character counts
 #      Paulinchen  2026-10-23: Asked the DLL for the target, the factor and the grown experience
 #      Paulinchen  2026-10-13: Grew the experience of no story companion on a visit nor of a story's temporary party
@@ -85,7 +86,7 @@ end
 begin
   # A battle's experience, which every game gives its own characters, also after the EXP mods
   # that work out each character's share through this method.
-  MGQ_MpHooks.around(Game_Actor, :gain_exp, "world_catchup_exp") do |actor, args, original|
+  MGQ_MpHooks.around(Game_Actor, :gain_exp, "world_catchup_exp", :world => true) do |actor, args, original|
     args.size == 2 ? original.call(*MGQ_MpWorldCatchupExp.grown(actor, args[0], args[1])) : original.call
   end
 rescue => e

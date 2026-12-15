@@ -2,6 +2,7 @@
 #  battles_coop_join.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Took why the player is busy from the reason duels and trades share, before the player's own request
 #      Paulinchen  2026-11-08: Handed the DLL the tiles of the bosses and the frozen fights, which it picks within the hotkey's reach
 #      Paulinchen  2026-11-06: Turned the Join Battle hotkey off while the Mod Framework leaves it unbound
@@ -322,11 +323,11 @@ end
 begin
   # After the map's update, the prompt's battle and the hotkey; after battles_coop.rbx's, which
   # joins the battle once the host's invite came.
-  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop_join") { MGQ_MpBattlesJoin.on_map(scene_changing?) }
+  MGQ_MpHooks.after(Scene_Map, :update_scene, "battles_coop_join", :world => true) { MGQ_MpBattlesJoin.on_map(scene_changing?) }
 
   # After the map's sprites, the prompt under the player's character, never on the map behind a
   # menu.
-  MGQ_MpHooks.after(Spriteset_Map, :update, "battles_coop_join") { MGQ_MpBattlesJoin.keep_prompt if mgq_mp_hud? }
+  MGQ_MpHooks.after(Spriteset_Map, :update, "battles_coop_join", :world => true) { MGQ_MpBattlesJoin.keep_prompt if mgq_mp_hud? }
 
   # Before the title screen starts, a request a reset interrupted is forgotten.
   MGQ_MpHooks.before(Scene_Title, :start, "battles_coop_join") { MGQ_MpBattlesJoin.drop }

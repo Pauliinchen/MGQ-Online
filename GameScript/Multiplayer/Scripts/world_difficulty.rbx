@@ -2,6 +2,7 @@
 #  world_difficulty.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-12: Worked the enemies' rates out through the game's own call of their common event, which world mods hook
 #                            - Logged each boss battle's enemies with their max HP, ATK, DEF and actions per turn once its start ran
 #      Paulinchen  2026-11-07: Asked the rules in C# whether a fight has values of its own and whether the game may be put on the world's difficulty
@@ -277,10 +278,10 @@ end
 
 begin
   # After the map's update, whether the game plays on the world's difficulty.
-  MGQ_MpHooks.after(Game_Map, :update, "world_difficulty") { MGQ_MpWorldDifficulty.tick }
+  MGQ_MpHooks.after(Game_Map, :update, "world_difficulty", :world => true) { MGQ_MpWorldDifficulty.tick }
 
   # Before an event command runs, the game's own difficulty choice and change follow the world.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_difficulty") { MGQ_MpWorldDifficulty.before_command(self) }
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "world_difficulty", :world => true) { MGQ_MpWorldDifficulty.before_command(self) }
 
   # A loaded save or a new game bring their own difficulty. Not after extract_save_contents, which a
   # duel's end calls too to put the game back.

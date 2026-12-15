@@ -2,6 +2,7 @@
 #  battles_pvp_backline.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-05: Handed the DLL the other side's Frontline as values and had C# write and read the Frontline's message
 #                            - Started the other side's Backline with the troop through MGQ_MpBattlers
@@ -252,16 +253,16 @@ module MGQ_MpBattlesPvp
       return if @installed
 
       @installed = true
-      MGQ_MpHooks.around(Game_Actor, :inputable?, "battles_pvp_backline") do |actor, _args, original|
+      MGQ_MpHooks.around(Game_Actor, :inputable?, "battles_pvp_backline", :world => true, :lend => true) do |actor, _args, original|
         original.call && !MGQ_MpBattlesPvp::Backline.swapped_in?(actor)
       end
-      MGQ_MpHooks.around(Game_Actor, :make_actions, "battles_pvp_backline") do |actor, _args, original|
+      MGQ_MpHooks.around(Game_Actor, :make_actions, "battles_pvp_backline", :world => true) do |actor, _args, original|
         result = original.call
         actor.clear_actions if MGQ_MpBattlesPvp::Backline.swapped_in?(actor)
         result
       end
       # The round's Frontline must be read before the first swap changes it.
-      MGQ_MpHooks.around(Scene_Battle, :bench_member_ok, "battles_pvp_backline") do |_scene, _args, original|
+      MGQ_MpHooks.around(Scene_Battle, :bench_member_ok, "battles_pvp_backline", :world => true) do |_scene, _args, original|
         next original.call unless MGQ_MpBattlesPvp::Backline.on?
 
         MGQ_MpBattlesPvp::Backline.round_front
@@ -270,10 +271,10 @@ module MGQ_MpBattlesPvp
         MGQ_MpBattlesPvp::Backline.swapped(before)
         result
       end
-      MGQ_MpHooks.around(Game_Troop, :item_target_members, "battles_pvp_backline") do |_troop, args, original|
+      MGQ_MpHooks.around(Game_Troop, :item_target_members, "battles_pvp_backline", :world => true, :lend => true) do |_troop, args, original|
         MGQ_MpBattlesPvp::Backline.troop_targets(args[0], original.call)
       end
-      MGQ_MpHooks.after(Game_Troop, :on_battle_start, "battles_pvp_backline") do
+      MGQ_MpHooks.after(Game_Troop, :on_battle_start, "battles_pvp_backline", :world => true) do
         MGQ_MpBattlers.start_reserve(MGQ_MpBattlesPvp::Backline.reserve) if MGQ_MpBattlesPvp::Backline.on?
       end
     rescue => e

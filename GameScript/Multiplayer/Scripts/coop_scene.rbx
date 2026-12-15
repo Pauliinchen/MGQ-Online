@@ -2,6 +2,7 @@
 #  coop_scene.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-13: Laid the teller's world values over the player's as a view of the scene, which the world's story puts back once the telling ended unless the world took them
 #      Paulinchen  2026-11-05: Handed the DLL a change's arguments as values and took a message's back as values
 #                            - Put a viewer's screen back through the one guard of the game's flow in coop_flow.rbx, which follows the player's own scenes now
@@ -1059,14 +1060,14 @@ begin
   MGQ_MpHooks.after(Game_Interpreter, :update, "coop_scene") { MGQ_MpCoopScene.updated }
 
   MGQ_MpCoopScene::PICTURE_METHODS.each do |name|
-    MGQ_MpHooks.before(Game_Picture, name, "coop_scene") { |*args| MGQ_MpCoopScene.picture(self, name, args) }
+    MGQ_MpHooks.before(Game_Picture, name, "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.picture(self, name, args) }
   end
   MGQ_MpCoopScene::SCREEN_METHODS.select { |name| Game_Screen.method_defined?(name) }.each do |name|
-    MGQ_MpHooks.before(Game_Screen, name, "coop_scene") { |*args| MGQ_MpCoopScene.screen(self, name, args) }
+    MGQ_MpHooks.before(Game_Screen, name, "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.screen(self, name, args) }
   end
-  MGQ_MpHooks.after(Game_Player, :transparent=, "coop_scene") { |hidden| MGQ_MpCoopScene.transparency(self, hidden) }
+  MGQ_MpHooks.after(Game_Player, :transparent=, "coop_scene", :world => true) { |hidden| MGQ_MpCoopScene.transparency(self, hidden) }
 
-  MGQ_MpHooks.after(Game_Map, :update, "coop_scene") { MGQ_MpCoopScene.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_scene", :world => true) { MGQ_MpCoopScene.update }
 
   # A loaded save brings its own screen, so nothing of the leader's scene is put back.
   MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "coop_scene") { |_contents| MGQ_MpCoopScene.forget("a save was loaded") }
@@ -1075,22 +1076,22 @@ rescue => e
 end
 
 begin
-  MGQ_MpHooks.after(Game_Character, :force_move_route, "coop_scene") { |route| MGQ_MpCoopScene.route(self, route) }
-  MGQ_MpHooks.after(Game_CharacterBase, :animation_id=, "coop_scene") { |id| MGQ_MpCoopScene.effect(self, "animation", id) }
-  MGQ_MpHooks.after(Game_CharacterBase, :balloon_id=, "coop_scene") { |id| MGQ_MpCoopScene.effect(self, "balloon", id) }
-  MGQ_MpHooks.after(Game_Event, :erase, "coop_scene") { MGQ_MpCoopScene.erased(self) }
+  MGQ_MpHooks.after(Game_Character, :force_move_route, "coop_scene", :world => true) { |route| MGQ_MpCoopScene.route(self, route) }
+  MGQ_MpHooks.after(Game_CharacterBase, :animation_id=, "coop_scene", :world => true) { |id| MGQ_MpCoopScene.effect(self, "animation", id) }
+  MGQ_MpHooks.after(Game_CharacterBase, :balloon_id=, "coop_scene", :world => true) { |id| MGQ_MpCoopScene.effect(self, "balloon", id) }
+  MGQ_MpHooks.after(Game_Event, :erase, "coop_scene", :world => true) { MGQ_MpCoopScene.erased(self) }
 rescue => e
   MGQ_MpCoopScene.log("event hooks FAILED: #{e.class}: #{e.message}")
 end
 
 begin
-  MGQ_MpHooks.after(Game_Player, :update, "coop_scene") { MGQ_MpCoopScene.follow_camera }
-  MGQ_MpHooks.after(Game_Interpreter, :map_zoom, "coop_scene") { |*args| MGQ_MpCoopScene.zoom($game_system.zoom_mode) } if Game_Interpreter.method_defined?(:map_zoom)
+  MGQ_MpHooks.after(Game_Player, :update, "coop_scene", :world => true) { MGQ_MpCoopScene.follow_camera }
+  MGQ_MpHooks.after(Game_Interpreter, :map_zoom, "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.zoom($game_system.zoom_mode) } if Game_Interpreter.method_defined?(:map_zoom)
 
   # While a viewer's own character walks the teller's character's route, it starts nothing it
   # steps on or bumps into and meets no enemies, as the story's route in the teller's game.
-  MGQ_MpHooks.around(Game_Player, :update_nonmoving, "coop_scene") { |_player, _args, original| original.call unless MGQ_MpCoopScene.walks_player? }
-  MGQ_MpHooks.around(Game_Player, :check_event_trigger_touch, "coop_scene") { |_player, _args, original| MGQ_MpCoopScene.walks_player? ? false : original.call }
+  MGQ_MpHooks.around(Game_Player, :update_nonmoving, "coop_scene", :world => true, :lend => true) { |_player, _args, original| original.call unless MGQ_MpCoopScene.walks_player? }
+  MGQ_MpHooks.around(Game_Player, :check_event_trigger_touch, "coop_scene", :world => true, :lend => true) { |_player, _args, original| MGQ_MpCoopScene.walks_player? ? false : original.call }
 rescue => e
   MGQ_MpCoopScene.log("camera hooks FAILED: #{e.class}: #{e.message}")
 end
@@ -1098,10 +1099,10 @@ end
 begin
   # Audio itself is hooked, since the story reaches it in more than one way.
   MGQ_MpCoopScene::AUDIO_CALLS.each do |call|
-    MGQ_MpHooks.before(Audio.singleton_class, call.to_sym, "coop_scene") { |*args| MGQ_MpCoopScene.audio(call, args) }
+    MGQ_MpHooks.before(Audio.singleton_class, call.to_sym, "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.audio(call, args) }
   end
   MGQ_MpCoopScene::MAP_LOOKS.each do |look|
-    MGQ_MpHooks.before(Game_Map, :"change_#{look}", "coop_scene") { |*args| MGQ_MpCoopScene.map_look(self, look, args) }
+    MGQ_MpHooks.before(Game_Map, :"change_#{look}", "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.map_look(self, look, args) }
   end
 rescue => e
   MGQ_MpCoopScene.log("sound and map hooks FAILED: #{e.class}: #{e.message}")

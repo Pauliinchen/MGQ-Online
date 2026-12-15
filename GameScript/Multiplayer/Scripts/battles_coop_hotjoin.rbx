@@ -2,6 +2,7 @@
 #  battles_coop_hotjoin.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Synced a battle that turns live to the battle's level and sent that level to every player who joins it late
 #                            - Dropped the copy of how long the host keeps the players it took in waiting, which the DLL keeps
 #      Paulinchen  2026-11-05: Wrote the invite's flags as true or false and its enemy rates as numbers, and read them so
@@ -1198,7 +1199,7 @@ module MGQ_MpBattlesHotjoin
     return if @installed
 
     @installed = true
-    MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_coop_hotjoin") do |scene, _args, original|
+    MGQ_MpHooks.around(Scene_Battle, :start_party_command_selection, "battles_coop_hotjoin", :world => true) do |scene, _args, original|
       MGQ_MpBattlesHotjoin.before_phase(scene) unless scene.scene_changing?
       original.call
     end

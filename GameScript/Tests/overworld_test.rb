@@ -2,6 +2,7 @@
 #  overworld_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Checked that the hooks of an open world leave the game once the DLL heard that the world closed
 #      Paulinchen  2026-11-11: Checked that a state field changed in place and a Float each reach the DLL once
 #      Paulinchen  2026-11-09: Checked that an outline drawn in an earlier look is freed once no follower shows it
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
@@ -837,3 +838,16 @@ $new_game_pending = false
 SceneManager.scene = Scene_Map.new
 world_frame
 check("once the map starts the DLL is handed the state", $staged_world.last[1]["state"]["x"], $game_player.x)
+
+# The world closes: the DLL hears of it once more before the hooks of an open world leave the game.
+$world_hooked = []
+MGQ_MpHooks.in_world(true)
+MGQ_MpHooks.after(Scene_Map, :update, "overworld_test", :world => true) { $world_hooked << :map }
+SceneManager.scene.update
+$staged_world.clear
+$open = false
+world_frame
+SceneManager.scene.update
+check("the frame after the world closed tells the DLL and takes the hooks of an open world out of the game",
+      [$staged_world.map { |_, frame| frame["in_world"] }, $world_hooked], [[false], [:map]])
+$open = true

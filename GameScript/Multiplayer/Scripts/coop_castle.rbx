@@ -2,6 +2,7 @@
 #  coop_castle.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-05: Told the DLL what a page's texts tell, which decides the residents, and read the castle's maps from it
 #      Paulinchen  2026-10-12: Read the map's viewport through MGQ_MpGame
 #      Paulinchen  2026-10-09: Read the player's own variables from story_state.rbx
@@ -239,13 +240,13 @@ end
 
 begin
   # After the map's update, the leader's residents the player's game does not show.
-  MGQ_MpHooks.after(Game_Map, :update, "coop_castle") { MGQ_MpCoopCastle.update }
+  MGQ_MpHooks.after(Game_Map, :update, "coop_castle", :world => true) { MGQ_MpCoopCastle.update }
 
   # A new map has residents of its own.
-  MGQ_MpHooks.after(Game_Map, :setup, "coop_castle") { |_map_id| MGQ_MpCoopCastle.forget }
+  MGQ_MpHooks.after(Game_Map, :setup, "coop_castle", :world => true) { |_map_id| MGQ_MpCoopCastle.forget }
 
   # After the map's sprites, a sprite per ghost of a resident.
-  MGQ_MpHooks.after(Spriteset_Map, :update, "coop_castle") do
+  MGQ_MpHooks.after(Spriteset_Map, :update, "coop_castle", :world => true) do
     @mgq_mp_residents ||= {}
     ghosts = MGQ_MpCoopCastle.ghosts.values
     @mgq_mp_residents.keys.each do |ghost|
@@ -254,7 +255,7 @@ begin
     ghosts.each { |ghost| (@mgq_mp_residents[ghost] ||= Sprite_Character.new(MGQ_MpGame.get(self, :viewport1), ghost)).update }
   end
 
-  MGQ_MpHooks.before(Spriteset_Map, :dispose, "coop_castle") do
+  MGQ_MpHooks.before(Spriteset_Map, :dispose, "coop_castle", :world => true) do
     (@mgq_mp_residents || {}).each_value { |sprite| sprite.dispose }
     @mgq_mp_residents = nil
   end

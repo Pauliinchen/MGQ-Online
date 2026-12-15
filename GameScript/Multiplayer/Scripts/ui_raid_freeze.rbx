@@ -2,6 +2,7 @@
 #  ui_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Kept the frozen fight's own events alone from starting, as a fight holds no story value whose writers it would keep
 #      Paulinchen  2026-11-11: Looked at the frozen fights afresh for a start only once the world's list or the player's own records changed
 #      Paulinchen  2026-11-10: Answered at once that a character sprite hides nothing while no frozen fight shows, without making objects
@@ -664,34 +665,34 @@ end
 
 begin
   # A new map shows its own frozen fights.
-  MGQ_MpHooks.after(Game_Map, :setup, "ui_raid_freeze") { |_map_id| MGQ_MpRaidFreezeUi.forget("a map was set up") }
+  MGQ_MpHooks.after(Game_Map, :setup, "ui_raid_freeze", :world => true) { |_map_id| MGQ_MpRaidFreezeUi.forget("a map was set up") }
 
   # After the map's sprites, a sprite per stand-in.
-  MGQ_MpHooks.after(Spriteset_Map, :update, "ui_raid_freeze") do
+  MGQ_MpHooks.after(Spriteset_Map, :update, "ui_raid_freeze", :world => true) do
     @mgq_mp_raid_freeze ||= {}
     MGQ_MpRaidFreezeUi.update_sprites(self, @mgq_mp_raid_freeze)
   end
 
-  MGQ_MpHooks.before(Spriteset_Map, :dispose, "ui_raid_freeze") do
+  MGQ_MpHooks.before(Spriteset_Map, :dispose, "ui_raid_freeze", :world => true) do
     (@mgq_mp_raid_freeze || {}).each_value { |sprite| sprite.dispose }
     @mgq_mp_raid_freeze = nil
   end
 
   # The live events a frozen fight stands in for hide while it shows.
-  MGQ_MpHooks.after(Sprite_Character, :update, "ui_raid_freeze") { self.visible = false if MGQ_MpRaidFreezeUi.hidden?(character) }
+  MGQ_MpHooks.after(Sprite_Character, :update, "ui_raid_freeze", :world => true) { self.visible = false if MGQ_MpRaidFreezeUi.hidden?(character) }
 
   # The action button facing a boss's stand-in resumes its fight.
-  MGQ_MpHooks.around(Game_Player, :check_action_event, "ui_raid_freeze") do |_player, _args, original|
+  MGQ_MpHooks.around(Game_Player, :check_action_event, "ui_raid_freeze", :world => true, :lend => true) do |_player, _args, original|
     !$game_map.interpreter.running? && MGQ_MpRaidFreezeUi.press ? true : original.call
   end
 
   # An event a frozen fight keeps from starting never counts as starting, so nothing waits for it,
   # such as the fade-in of a screen left dark (see coop_events.rbx).
-  MGQ_MpHooks.around(Game_Event, :start, "ui_raid_freeze") { |event, _args, original| MGQ_MpRaidFreezeUi.refuse_start?(event) ? nil : original.call }
+  MGQ_MpHooks.around(Game_Event, :start, "ui_raid_freeze", :world => true) { |event, _args, original| MGQ_MpRaidFreezeUi.refuse_start?(event) ? nil : original.call }
 
   # Before the map starts the event that is starting, a frozen fight's own events are left out;
   # registered after coop_events.rbx's, so it runs first.
-  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "ui_raid_freeze") { MGQ_MpRaidFreezeUi.block_starts(self) }
+  MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "ui_raid_freeze", :world => true) { MGQ_MpRaidFreezeUi.block_starts(self) }
 
   MGQ_MpHooks.before(Scene_Title, :start, "ui_raid_freeze") { MGQ_MpRaidFreezeUi.forget("the title screen") }
 

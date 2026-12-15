@@ -2,6 +2,7 @@
 #  stages_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Checked that an old framework gets only the scripts that ask for its update and that the hooks hear of every change of their sleep
 #      Paulinchen  2026-11-18: Dropped the check of the Discord invite a restart carried, which no restart carries any more
 #      Paulinchen  2026-11-12: Checked that Multiplayer offers the update of a Mod Framework 0.1.0 while only the framework keeps the mod off
 #      Paulinchen  2026-11-11: Expected the Mod Framework version the mod requires, whichever it is, in the line without the framework
@@ -38,6 +39,7 @@ module MGQ_Multiplayer
   SCRIPT_EXTENSION = ".rbx"
   SCRIPTS = %w[core_hooks ui world coop battles]
   BOOT_SCRIPTS = %w[core_hooks ui]
+  UPDATE_SCRIPTS = %w[ui]
   WORLD_SCRIPTS = %w[world]
   module Log; def self.write(line); $log << line; end; def self.settle(open); $calls << [:settled, open]; end; def self.flush; end; end
   def self.start; $calls << :start; end
@@ -95,7 +97,7 @@ Dir.mktmpdir do |game|
   Dir.chdir(game) do
     folder = File.join("Patch", "Multiplayer", "Scripts")
     FileUtils.mkdir_p(folder)
-    File.write(File.join(folder, "core_hooks.rbx"), "module MGQ_MpHooks; def self.sleep_while(&asleep); $asleep = asleep; end; def self.report; end; end\n$loaded << 'core_hooks'\n")
+    File.write(File.join(folder, "core_hooks.rbx"), "module MGQ_MpHooks; def self.sleep_while(&asleep); $asleep = asleep; set_gates; end; def self.set_gates; $sleeps = $asleep.call; end; end\n$loaded << 'core_hooks'\n")
     %w[ui coop battles].each { |name| File.write(File.join(folder, "#{name}.rbx"), "$loaded << '#{name}'\n") }
     # The world screens, opened and told of a restart in $calls.
     File.write(File.join(folder, "world.rbx"), "$loaded << 'world'\n" \
@@ -129,6 +131,7 @@ Dir.mktmpdir do |game|
           def title_command(name, options = {}, &block); @commands << [name, options, block]; :command; end
           def on_enter(tag, &block); @enter_blocks << [tag, block]; end
           def entered?; @entered == true; end
+          def on_entered(tag, &block); @told = block; end
           def load_part(path)
             @parts << path
             file = File.join("Patch", "Multiplayer", path)
@@ -139,12 +142,14 @@ Dir.mktmpdir do |game|
             return false if @entered
 
             @entered = true
+            @told.call(true) if @told
             @entered_by = [reason, options]
             @enter_blocks.each { |_tag, block| block.call }
             true
           end
         end
       end
+      module Hooks; def self.loading; yield; end; end
       module Run
         @closings = []
         class << self
@@ -177,7 +182,7 @@ Dir.mktmpdir do |game|
     MGQ_Multiplayer::Stages.enter("the world W")
     check("a world enters through the framework, which loads the rest of the scripts in their order, as do the blocks that waited",
           [Mod_Framework::Mods.entered_by, $loaded.last(2), $calls], [["the world W", {}], %w[coop battles], [:loaded]])
-    check("then the hooks stay awake", $asleep.call, false)
+    check("then the hooks stay awake", [$asleep.call, $sleeps], [false, false])
     Mod_Framework::Run.closings.first.call
     check("and the framework writes how the game closes", $calls.last, [:closing, nil])
 
@@ -196,7 +201,7 @@ Dir.mktmpdir do |game|
     MGQ_Multiplayer::Stages.boot
     Mod_Framework::Mods.instance_variable_set(:@enter_blocks, [])
     Mod_Framework::Mods.enter("New Game")
-    check("a game entered without the mod loads none of its rest and its hooks sleep", [$loaded, $asleep.call], [%w[core_hooks ui], true])
+    check("a game entered without the mod loads none of its rest and its hooks sleep", [$loaded, $asleep.call, $sleeps], [%w[core_hooks ui], true, true])
 
     # A Mod Framework 0.1.0, older than the mod needs, while the mod's own DLL started and every
     # script loaded, with Mods.require as 0.1.0 has it: it asks, or waits for the mod lists.
@@ -250,6 +255,9 @@ Dir.mktmpdir do |game|
     $answer = :unavailable
     $commands = StandInCommands.new
     Mod_Framework::Mods.restarts["multiplayer.open"].call(nil)
+    Mod_Framework::Mods.entered = false
+    Mod_Framework::Mods.enter("New Game")
+    check("an old framework, whose hooks have no gates, gets only the scripts that ask for its update, entering the game included", $loaded, %w[ui])
     check("the restart after an update of only MGQ Online asks the same instead of opening the world screen",
           [asked.length, asked.last[0], $calls.any? { |call| call.is_a?(Array) && call[0] == :world_screen }, $commands.active], [3, "mod-framework", false, true])
     Mod_Framework.send(:remove_const, :VERSION)
@@ -271,7 +279,7 @@ Dir.mktmpdir do |game|
     Mod_Framework::Mods.restarts["multiplayer.rejoin"].call("w7")
     reached = $calls.select { |call| call == :loaded || (call.is_a?(Array) && [:world_screen, :restarted_for].include?(call[0])) }
     check("a script that did not load keeps the mod off for the game session: its hooks sleep, and nothing that waited for every script nor any world screen runs",
-          [$asleep.call, reached], [true, []])
+          [$sleeps, reached], [true, []])
     check("the log names the script that did not load once and the player sees one notice that the mod did not load",
           [$log.last(2), $calls.select { |call| call.is_a?(Array) && call[0] == :toast }],
           [["loaded 2 of 3 scripts, not world", "Monster Girl Quest! Online is off for this game session, since some of its scripts did not load"],
