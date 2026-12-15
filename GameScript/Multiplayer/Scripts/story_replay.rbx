@@ -2,6 +2,7 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Took how many runs the DLL gave up from its answer of the run due too, so the catch-up's next look pays a run given up without its replay
 #                            - Counted no moment quiet while the own half of the world's route waits to play
 #      Paulinchen  2026-11-14: Ended a silent replay once it moved its key items, and stopped one still running after a quarter of a second
@@ -1846,7 +1847,7 @@ module MGQ_MpStoryReplay
     def site_of(list)
       return @site if list.equal?(@list)
 
-      common = $data_common_events.index { |event| event && event.list.equal?(list) }
+      common = Mod_Framework::UI::Game.common_event_of(list)
       common ? ["ce", common] : ["list"]
     end
 

@@ -2,6 +2,9 @@
 #  world_data_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
+#      Paulinchen  2026-12-09: Read the fingerprint's common events packed, as the Mod Framework keeps them, and held a common event's list as the game does
+#                            - Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-11: Dropped the checks of the game data comparison, the installed scripts and the picker's set, which no script calls
 #      Paulinchen  2026-11-06: Acted on the world screen as its window of the UI layer hands over what the player does, leaving the list box and the mod picker's look to the in-game suite
 #      Paulinchen  2026-11-05: Answered the mods text, the mod keys and the scripts in Patch with fixed values and checked what goes to the DLL instead of the rules
@@ -106,8 +109,6 @@ class Window_Command < Window_Selectable; end
 class Color; def initialize(*); end; end
 # The game's sprite, which draws nothing.
 class Sprite; def initialize(*); end; end
-# The game's rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # The game's title screen, which does nothing.
 class Scene_Title; def start; end; def create_command_window; end; def update; end; def terminate; end; end
 # The game's system sounds: each one played is added to $sounds.
@@ -204,8 +205,14 @@ end
 # A troop of the game's database.
 Troop = Struct.new(:members)
 
-# A common event of the game's database.
-Common = Struct.new(:list)
+# A common event of the game's database that runs when called, its list held in @list as the game's
+# own holds it.
+module RPG; class CommonEvent; attr_accessor :list, :trigger; def initialize(list); @list = list; @trigger = 0; end; end; end
+
+# The database's read of the common events, after which the Mod Framework packs their commands in its
+# frames as in the game; game_data runs those frames at once.
+DataManager.define_singleton_method(:load_database) { $data_common_events = [nil, RPG::CommonEvent.new([1, 2]), RPG::CommonEvent.new([0])] }
+Mod_Framework::Packing::CommonEvents.install
 
 # The game's map lists: the main one and one per further map folder.
 class MapInfos
@@ -231,7 +238,8 @@ def game_data(skills, maps, more_maps = [1])
   $data_enemies = entries.call(%w[Slime])
   $data_states = entries.call(%w[Death])
   $data_troops = [nil, Troop.new([1]), Troop.new([])]
-  $data_common_events = [nil, Common.new([1, 2]), Common.new([0])]
+  DataManager.load_database
+  Mod_Framework::Packing::CommonEvents.pack(Mod_Framework::Packing::NO_END)
   lists = [maps, more_maps].map { |ids| Hash[ids.map { |id| [id, true] }] }
   $data_mapinfos = MapInfos.new(lists)
   MGQ_MpWorld::GameData.instance_variable_set(:@fingerprint, nil)
@@ -244,8 +252,9 @@ measured = lambda { Marshal.load($world_bridge.calls.reverse.find { |topic, _| t
 game_data([DataUsable.new("Slash", "<power 2>"), DataUsable.new(""), DataUsable.new("Fire", "", [], [:damage])], [2, 1])
 plain = MGQ_MpWorld::GameData.fingerprint
 untranslated = measured.call
-check("the fingerprint is the DLL's of the ids in use of each part, an entry holding a note, features or effects, the maps sorted",
-      [plain, untranslated.values_at(0, 2, 8, 9, 10)], [$world_bridge.instance_variable_get(:@handlers)["worlds.fingerprint"].call(untranslated), [[1, 2], [1, 3], [1], [1], [1, 2, 1001]]])
+check("the fingerprint is the DLL's of the ids in use of each part, an entry holding a note, features or effects, the maps sorted, the common events counted packed",
+      [plain, untranslated.values_at(0, 2, 8, 9, 10), $data_common_events.compact.map { |event| event.instance_variable_get(:@list).class }],
+      [$world_bridge.instance_variable_get(:@handlers)["worlds.fingerprint"].call(untranslated), [[1, 2], [1, 3], [1], [1], [1, 2, 1001]], [String, String]])
 $locals.clear
 measuring = $world_bridge.instance_variable_get(:@handlers)["worlds.fingerprint"]
 $world_bridge.answer("worlds.fingerprint") { nil }

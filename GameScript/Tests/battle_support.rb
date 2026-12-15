@@ -2,6 +2,7 @@
 #  battle_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-18: Told the most actions a battler may take, one unless a case sets more
 #                            - Told whether a feature keeps a battler from acting
 #      Paulinchen  2026-11-11: Stood in for the gold a co-op turn sends, which none of the battle tests use
@@ -440,8 +441,6 @@ WAIT_LIMIT = 10_000
 # Stands in for the screen, its frame count kept in $frames.
 module Graphics; def self.width; 640; end; def self.height; 480; end; def self.update; end; end
 clock_from { $frames }
-# Stands in for the game's rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the game's sprite.
 class Sprite; def initialize(*); end; end
 # A window's contents: the texts drawn by line, each line's drawings counted, in a font the Mod

@@ -2,6 +2,9 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
+#      Paulinchen  2026-12-09: Held a common event's list as the game does and read the common events again after adding one, as the Mod Framework finds a list's common event
+#                            - Checked that finding the common event of a running list leaves the other common events packed
 #      Paulinchen  2026-11-18: Checked that a member who takes the leader's affection has it where the game reads it
 #                            - Expected the skipped pages' line to say the member reads behind
 #                            - Gave the world's story stand-in the route's own half, which waits for none
@@ -241,8 +244,8 @@ module RPG
   class Armor < EquipItem; end
   # An event command.
   EventCommand = Struct.new(:code, :indent, :parameters)
-  # A common event, its list alone.
-  CommonEvent = Struct.new(:list)
+  # A common event that runs when called, its list held in @list as the game's own holds it.
+  class CommonEvent; attr_accessor :list, :trigger; def initialize(list); @list = list; @trigger = 0; end; end
   # An event page, its list alone.
   Page = Struct.new(:list)
 end
@@ -907,7 +910,7 @@ check("a common event, set up with its list alone, gathers the party for its sto
 $sent.clear
 $own_commons = [114]
 $data_common_events[114] = RPG::CommonEvent.new([c(101, "", 0, 0, 2), c(121, 60, 60, 0)])
-MGQ_MpCoopEvents.instance_variable_set(:@common_ids, nil)
+$data_common_events = $data_common_events.dup
 $game_map.interpreter.setup($data_common_events[114].list)
 check("a common event the DLL's decision names the player's own, as the game's transfer process, gathers nobody", [$sent, MGQ_MpCoopEvents.telling?], [[], false])
 $data_common_events[114] = nil
@@ -1143,7 +1146,7 @@ story_common = $data_common_events[4]
 own_transfer = RPG::CommonEvent.new([c(101, "", 0, 0, 2), c(121, 60, 60, 0)])
 own_transfer.switch_id = 70
 $data_common_events[4], $data_common_events[114] = nil, own_transfer
-MGQ_MpCoopEvents.instance_variable_set(:@common_ids, nil)
+$data_common_events = $data_common_events.dup
 $own_commons = [114]
 check("but the game's transfer process runs in the member's own game", $game_map.setup_autorun_common_event, own_transfer)
 $own_commons = []
@@ -1784,7 +1787,7 @@ interpreter.busy = false
 $game_map.update
 transfer_process = RPG::CommonEvent.new([c(121, 20, 20, 0)])
 $data_common_events[114] = transfer_process
-MGQ_MpCoopEvents.instance_variable_set(:@common_ids, nil)
+$data_common_events = $data_common_events.dup
 $own_commons = [114]
 interpreter.setup(transfer_process.list)
 interpreter.busy = true
@@ -1984,3 +1987,21 @@ check("every caller asks the DLL's one decision",
       [["events.sort"], ["events.sort"], ["events.sort"], ["events.sort"], ["story.moves"], ["story.moves"]])
 $await_world = false
 $game_map.events.delete(13)
+
+# The Mod Framework keeps the commands of every common event no list ran packed, so each garbage
+# collection walks fewer objects; finding the common event of a running list, for the DLL's sort and
+# for the story's writes, unpacks none of the others. The framework follows the database's read and
+# packs in its frames as in the game, which the test runs here.
+DataManager.define_singleton_method(:load_database) do
+  $data_common_events = [nil] + (1..8).map { |id| RPG::CommonEvent.new([c(101, "", 0, 0, 2), c(121, 60 + id, 60 + id, 0)]) }
+end
+Mod_Framework::Packing::CommonEvents.install
+DataManager.load_database
+Mod_Framework::Packing::CommonEvents.pack(Mod_Framework::Packing::NO_END)
+running = $data_common_events[6].list
+writer = Game_Interpreter.new
+MGQ_MpGame.set(writer, :list, running)
+check("the common event of a running list is found for the DLL's sort and for the story's writes, the others staying packed",
+      [MGQ_MpCoopEvents.request_for(running, nil)["common"], MGQ_MpStoryKeys.site_of(writer),
+       (1..8).reject { |id| $data_common_events[id].instance_variable_get(:@list).is_a?(String) }],
+      [6, ["ce", 6], [6]])

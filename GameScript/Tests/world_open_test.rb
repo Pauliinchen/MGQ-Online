@@ -2,6 +2,7 @@
 #  world_open_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-18: Dropped the checks of the Discord invite carried through the restart on the way back to the title
 #      Paulinchen  2026-11-11: Dropped the checks of the entry's members no script calls
 #                            - Opened the screen's own question of deleting a world before a refusal of this version, in place of the DLL's confirmation step
@@ -106,8 +107,6 @@ class Window_Command < Window_Selectable; end
 class Color; def initialize(*); end; end
 # Stands in for a sprite, which draws nothing.
 class Sprite; def initialize(*); end; end
-# A rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the title screen, whose steps do nothing.
 class Scene_Title; def start; end; def create_command_window; end; def close_command_window; end; def update; end; def terminate; end; end
 # Stands in for the sounds: each one played goes into $sounds.

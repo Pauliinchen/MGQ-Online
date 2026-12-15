@@ -2,6 +2,7 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Found the common event of a running list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Noted each read of the player, their vehicle, an event's place, the timer and the map a run's command makes as it reads, so a replay follows the opener
 #                            - Sent each write at its own value, as a frozen fight holds nothing of the shared story
 #                            - Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
@@ -655,7 +656,7 @@ module MGQ_MpStoryKeys
     return @origin || ["game"] unless interpreter
 
     list = MGQ_MpGame.get(interpreter, :list)
-    common = common_event_of(list)
+    common = Mod_Framework::UI::Game.common_event_of(list)
     return ["ce", common] if common
 
     event_id = MGQ_MpGame.get(interpreter, :event_id).to_i
@@ -666,22 +667,6 @@ module MGQ_MpStoryKeys
     ["map", map_id, event_id, page_of(map_id, event_id, list)]
   rescue
     ["game"]
-  end
-
-  # Finds the common event whose commands a list is.
-  #
-  # @param list [Array, nil] The commands.
-  # @return [Integer, nil] The common event, nil for another list.
-  def self.common_event_of(list)
-    return nil unless list && $data_common_events
-
-    unless @common_lists && @common_lists_of.equal?($data_common_events)
-      lists = {}
-      $data_common_events.each_with_index { |event, id| lists[event.list.object_id] = id if event && event.list }
-      @common_lists_of = $data_common_events
-      @common_lists = lists
-    end
-    @common_lists[list.object_id]
   end
 
   # Finds the page of a map event whose commands a list is, counted from 1.

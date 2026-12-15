@@ -2,6 +2,7 @@
 #  save_export_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-06: Left the game menu's command to the in-game suite, since the UI layer draws it
 #      Paulinchen  2026-11-05: Answered the world's latest save with the one each check names instead of a copy of the DLL's search
 #      Paulinchen  2026-11-01: Checked Copy to my game in the game's menu through the Mod Framework and its message
@@ -48,8 +49,6 @@ class Window_MenuCommand < Window_Command; end
 class Color; def initialize(*); end; end
 # Stands in for the game's sprites.
 class Sprite; def initialize(*); end; end
-# Stands in for the game's rectangles.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the game's title screen.
 class Scene_Title; def start; end; def create_command_window; end; def update; end; def terminate; end; end
 # Stands in for the game's sounds, which play nothing.

@@ -2,6 +2,7 @@
 #  start_choice_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-06: Handed the DLL a choice through the screen's answer, as its menu does
 #      Paulinchen  2026-11-05: Left the new world's form to the DLL's tests and took the world on this PC from the DLL's answers
 #                            - Read the directory's list and the player's id through the DLL's topics
@@ -70,8 +71,6 @@ class Window_Command < Window_Selectable; end
 class Color; def initialize(*); end; end
 # The game's sprite, which draws nothing.
 class Sprite; def initialize(*); end; end
-# The game's rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # The game's title screen, which does nothing.
 class Scene_Title; def start; end; def create_command_window; end; def update; end; def terminate; end; end
 # The game's system sounds: each one played is added to $sounds.

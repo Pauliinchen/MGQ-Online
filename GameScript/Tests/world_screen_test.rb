@@ -2,6 +2,7 @@
 #  world_screen_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-14: Checked that the squad's last small line has 1 px of plate below it
 #                            - Checked that a World panel without a note heads its box with the same row as a Raid World's
 #                            - Checked that the Game data lines lie on 24 px plates 4 px apart
@@ -58,8 +59,6 @@ class Window_Command < Window_Selectable; end
 class Color; def initialize(*); end; end
 # Stands in for a sprite, which draws nothing.
 class Sprite; def initialize(*); end; end
-# A rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the title screen, whose steps do nothing.
 class Scene_Title; def start; end; def create_command_window; end; def close_command_window; end; def update; end; def terminate; end; end
 # Stands in for the title's commands, which list none.

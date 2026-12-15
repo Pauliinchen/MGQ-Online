@@ -2,6 +2,7 @@
 #  world.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Counted the commands of each common event for the fingerprint through the Mod Framework, which leaves them packed
 #      Paulinchen  2026-11-18: Left a Discord invite taken during a game to the title, which the way back no longer restarts
 #      Paulinchen  2026-11-11: Dropped the entry's, the game data's, the installed scripts' and the mod picker's members no script calls
 #      Paulinchen  2026-11-09: Read whether a field's caption is narrow in place of its width
@@ -1054,7 +1055,7 @@ module MGQ_MpWorld
       used = [$data_actors, $data_classes, $data_skills, $data_items, $data_weapons, $data_armors, $data_enemies, $data_states].map do |entries|
         existing(entries) { |entry| used?(entry) }
       end
-      used + [existing($data_troops) { |troop| !troop.members.empty? }, existing($data_common_events) { |event| event.list.size > 1 }, map_ids]
+      used + [existing($data_troops) { |troop| !troop.members.empty? }, existing($data_common_events) { |_event, id| Mod_Framework::UI::Game.common_event_size(id).to_i > 1 }, map_ids]
     end
 
     # Tells whether an entry of the database holds anything: a note, features or effects.
@@ -1085,10 +1086,11 @@ module MGQ_MpWorld
     #
     # @param entries [Array] A part of the database, by id.
     # @yieldparam entry [Object] An entry.
+    # @yieldparam id [Integer] Its id.
     # @yieldreturn [Boolean] Whether it is in use.
     # @return [Array<Integer>] The ids.
     def self.existing(entries)
-      (0...entries.size).select { |id| entries[id] && yield(entries[id]) }
+      (0...entries.size).select { |id| entries[id] && yield(entries[id], id) }
     end
   end
 

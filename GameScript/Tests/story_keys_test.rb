@@ -2,6 +2,7 @@
 #  story_keys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
 #      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
 #                            - Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
 #      Paulinchen  2026-11-13: Checked that a key item bought in a shop goes to the DLL with it alone, its entry on to the world's story, and a plain item's purchase hands nothing
@@ -96,15 +97,15 @@ class Scene_Novel; end
 # Stands in for the shop: a purchase runs the block in $buy.
 class Scene_Shop; def do_buy(_number); $buy.call; end; end
 # Stands in for the frame counter.
-# A common event of the database.
-CommonEvent = Struct.new(:id, :list)
+# A common event of the database, its list held in @list as the game's own holds it.
+module RPG; class CommonEvent; attr_accessor :id, :list; def initialize(id, list); @id = id; @list = list; end; end; end
 # The game's system data, with the names of the switches and variables.
 System = Struct.new(:switches, :variables)
 $data_system = System.new(Array.new(8000, ""), Array.new(4000, ""))
 $data_actors = Array.new(600)
 $data_common_events = []
-$data_common_events[1] = CommonEvent.new(1, [:ce1])
-$data_common_events[154] = CommonEvent.new(154, [:ce154])
+$data_common_events[1] = RPG::CommonEvent.new(1, [:ce1])
+$data_common_events[154] = RPG::CommonEvent.new(154, [:ce154])
 
 load_script "story_state"
 fake = open_rules_bridge

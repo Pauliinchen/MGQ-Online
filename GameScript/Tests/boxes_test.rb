@@ -2,6 +2,7 @@
 #  boxes_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-06: Dropped the stand-ins of the keys, the mouse and the held buttons, which no check reads
 #                            - Reached the Mod Framework's engine under its own name
 #                            - Compared a player's color with the color the UI layer reads now
@@ -41,8 +42,6 @@ module MGQ_Multiplayer
 end
 # Mod Config with its Return row alone.
 module NWConst; module Config; MOD_CONTENTS = [{ :key => :return }]; end; end
-# The game's rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # A font that keeps one color of its own, as RGSS does: color hands out that color and color=
 # copies a color's values into it.
 class Font < Struct.new(:size, :color, :bold, :outline, :out_color)

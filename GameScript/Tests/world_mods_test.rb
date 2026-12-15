@@ -2,6 +2,7 @@
 #  world_mods_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-11: Dropped the check of the details text of a world's settings, which the DLL writes for the world screen
 #      Paulinchen  2026-11-08: Named no other mod in a check
 #                            - Covered the installed mods handed to the DLL as the Mod Framework lists them, again while it fetches the website
@@ -97,8 +98,6 @@ class Color; def initialize(*); end; end
 class Sprite; def initialize(*); end; end
 # The game's screen, whose frames pass at once.
 module Graphics; def self.update; end; end
-# The game's rectangle.
-Rect = Struct.new(:x, :y, :width, :height)
 # The game's pictures, which the framework's windows measure their texts on: half the font's size a
 # character.
 class Bitmap

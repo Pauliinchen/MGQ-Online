@@ -6,6 +6,7 @@
 #      Paulinchen  2026-12-21: Named the framework's folders of scripts as its loader names them
 #      Paulinchen  2026-12-14: Named the framework's copy as its folder, whose files its look without the DLL reads
 #                            - Stood in for the game's window base, which the framework's windows ask what they show against
+#      Paulinchen  2026-12-09: Stood in for the game's rectangle, which the Mod Framework's drawing makes as it loads
 #      Paulinchen  2026-11-11: Stood in for the Mod Framework at the version MGQ Online requires
 #      Paulinchen  2026-11-07: Named the cancel keys that leave a text field, as the Mod Framework asks the DLL
 #      Paulinchen  2026-11-06: Judged every key one a hotkey may take, as the Mod Framework asks the DLL
@@ -35,6 +36,9 @@ FRAMEWORK_VERSION = File.read(File.expand_path("../Multiplayer.rb", __dir__), :e
 
 # The lines the framework's log took, which its tests read.
 $framework_log = []
+
+# The game's rectangle, which the framework's drawing makes as it loads.
+Rect = Struct.new(:x, :y, :width, :height) unless defined?(Rect)
 
 # The game's color, which the framework's style makes its colors of as it loads; a test may bring
 # its own after.

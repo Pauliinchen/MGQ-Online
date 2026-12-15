@@ -2,6 +2,7 @@
 #  raid_difficulty_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-12: Ran events in a stand-in of the game's interpreter with its fiber and called common events through its command_117
 #                            - Checked that a world mod hooking the call of the enemy rates' common event sets the rates on load, new game and the opening
 #                            - Checked the line a boss battle's enemies are logged with
@@ -63,8 +64,6 @@ class Window_Command < Window_Selectable; end
 class Color; def initialize(*); end; end
 # Stands in for the game's sprites.
 class Sprite; def initialize(*); end; end
-# Stands in for the game's rectangles.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the game's title screen.
 class Scene_Title; def start; end; def create_command_window; end; def close_command_window; end; def update; end; def terminate; end; end
 # Stands in for the game's sounds, which play nothing.

@@ -2,6 +2,8 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-15: Asked the Mod Framework which common event starts by itself now, in place of a search through all of them every frame
+#      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Said that a member reads behind the leader where pages the leader moved past are skipped
 #                            - Held story while the own half of the world's route waits to play
 #                            - Ran a list set up as the player's own repair as their own, never told to the party nor taking a telling
@@ -371,7 +373,7 @@ module MGQ_MpCoopEvents
   # @return [Hash] The request.
   def self.request_for(list, event)
     page = event && $game_map ? event.mgq_mp_pages.index { |candidate| candidate.list.equal?(list) } : nil
-    id = page ? nil : common_id(list)
+    id = page ? nil : Mod_Framework::UI::Game.common_event_of(list)
     request = if page
                 { "map" => $game_map.map_id, "event" => event.id, "page" => page }.merge(size_and_shape(list))
               elsif id
@@ -394,7 +396,7 @@ module MGQ_MpCoopEvents
   # @return [Hash] The request.
   def self.inline_request(list, event)
     request = running(event).merge("list" => rows_of(list), "trigger" => event && list.equal?(event.list) ? event.trigger : nil)
-    id = common_id(list)
+    id = Mod_Framework::UI::Game.common_event_of(list)
     request["common"] = id if id
     request
   end
@@ -459,21 +461,6 @@ module MGQ_MpCoopEvents
     return [:common, request["common"]] if request["common"]
 
     [:list, list.object_id]
-  end
-
-  # Finds a common event by its commands, as the game sets one up with its list alone.
-  #
-  # @param list [Array<RPG::EventCommand>] The commands.
-  # @return [Integer, nil] The common event, nil for none.
-  def self.common_id(list)
-    return nil unless $data_common_events
-
-    unless @common_ids && @common_ids_of.equal?($data_common_events)
-      @common_ids_of = $data_common_events
-      @common_ids = {}.compare_by_identity
-      $data_common_events.each_with_index { |common, id| @common_ids[common.list] = id if common && common.list }
-    end
-    @common_ids[list]
   end
 
   # Asks a topic of the sorter, handing over the values it names it needs until it has them all,
@@ -1010,7 +997,7 @@ module MGQ_MpCoopEvents
   # @param list [Array<RPG::EventCommand>, nil] A common event's commands, nil for a map event.
   # @param own [String, nil] Why it runs in the player's own game alone, nil when it does not.
   def self.log_start(event, sorted, hold, list = nil, own = nil)
-    common = event || list.nil? ? nil : common_id(list)
+    common = event || list.nil? ? nil : Mod_Framework::UI::Game.common_event_of(list)
     what = event ? "event #{event.id} (page #{event.mgq_mp_page + 1})" : (common ? "common event #{common}" : "a common event")
     what += " on map #{$game_map.map_id}"
     notes = []
@@ -1977,10 +1964,10 @@ begin
 
   # A common event that runs by itself starts, unless it is story the leader's game plays.
   MGQ_MpHooks.around(Game_Map, :setup_autorun_common_event, "coop_events") do |_map, _args, original|
-    common = $data_common_events.find { |c| c && c.autorun? && $game_switches[c.switch_id] }
-    next original.call unless common && MGQ_MpCoopEvents.leave_to_leader?(common)
+    due = Mod_Framework::UI::Game.common_event_due
+    next original.call unless due && MGQ_MpCoopEvents.leave_to_leader?($data_common_events[due])
 
-    MGQ_MpFlowGuard.skipped(common.list, "common event #{$data_common_events.index(common)}") if defined?(MGQ_MpFlowGuard)
+    MGQ_MpFlowGuard.skipped($data_common_events[due].list, "common event #{due}") if defined?(MGQ_MpFlowGuard)
     nil
   end
 rescue => e

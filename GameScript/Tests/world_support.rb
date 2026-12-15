@@ -2,6 +2,7 @@
 #  world_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-06: Held a key while it is pressed and triggered it the same all frame, as the Mod Framework's keys do
 #                            - Dropped the stand-ins of the mouse and the held buttons, which no check reads
 #                            - Reached the Mod Framework's engine under its own name
@@ -65,8 +66,6 @@ class Spriteset_Map; def update; end; def dispose; end; def mgq_mp_hud?; true; e
 class Scene_Base; def update; end; def update_basic; end; def start; end; def terminate; end; end
 # Stands in for the title screen.
 class Scene_Title < Scene_Base; end
-# A rectangle, as the game's Rect holds one.
-Rect = Struct.new(:x, :y, :width, :height)
 # Stands in for the game's map: its id, its interpreter and the name it shows.
 class Game_Map
   attr_accessor :map_id, :interpreter, :display_name

@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
 #      Paulinchen  2026-11-18: Checked that a read outside every command makes no object
 #                            - Checked that the opener notes the vehicle they ride and the place they stand, so the replay of Galda's landing takes its step for a receiver on foot
 #      Paulinchen  2026-11-14: Checked that the history's silent runs end on the game's question menus once they moved their item, or stop within their own time limit
@@ -81,7 +82,8 @@ module RPG
   Page = Struct.new(:list)
   Event = Struct.new(:pages)
   Map = Struct.new(:events)
-  CommonEvent = Struct.new(:list)
+  # A common event, its list held in @list as the game's own holds it.
+  class CommonEvent; attr_accessor :list; def initialize(list); @list = list; end; end
   # Music, which plays through Audio.
   class BGM; def initialize(name); @name = name; end; def play; Audio.bgm_play(@name); end; end
 end
