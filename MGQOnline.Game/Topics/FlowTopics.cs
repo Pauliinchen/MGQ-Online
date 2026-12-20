@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-20: Read what a watched scene shows and the state beneath it for whether the player's own scene stands, and answered whether a cut restored that state
+//                            - Answered whether the player's own scene keeps their character or followers hidden
 //                            - Answered what goes back beneath a watched scene that still plays
 //      Paulinchen  2026-11-18: Read whether a watched telling reached its end and what it set last
 //      Paulinchen  2026-11-05: Created
@@ -56,6 +57,12 @@ public static class FlowTopics
     public const string StandsTopic = "flow.stands";
 
     /// <summary>
+    /// Tells whether the player's own scene keeps their character or followers hidden (see
+    /// <see cref="FlowGuard.Hides"/>): <c>start</c> and <c>now</c> (states) in, true or false out.
+    /// </summary>
+    public const string HidesTopic = "flow.hides";
+
+    /// <summary>
     /// The cuts by the names the scripts give them.
     /// </summary>
     private static readonly (string Name, FlowCut Cut)[] Cuts =
@@ -80,6 +87,7 @@ public static class FlowTopics
         ArgumentNullException.ThrowIfNull(context);
         context.Register(PlanTopic, (_, request) => PlanOf(request.AsHash()));
         context.Register(StandsTopic, (_, request) => StandsOf(request.AsHash()));
+        context.Register(HidesTopic, (_, request) => FlowGuard.Hides(StateOf(request.AsHash()["start"]), StateOf(request.AsHash()["now"])));
     }
 
     /// <summary>

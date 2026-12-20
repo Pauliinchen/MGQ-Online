@@ -2,6 +2,7 @@
 #  coop_gather.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Told whether the player is busy inside a scene of their own, which a story's call and the leader's story wait for
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Logged a call during a PvP battle once, without the frame in its key
 #      Paulinchen  2026-11-05: Logged only what a forget dropped, never a false entry
@@ -56,9 +57,10 @@
 
 # Gathering a party for the leader's story scenes. A story scene the leader starts waits until every
 # member who follows the leader's story (see MGQ_MpCoopStory.follows_leader?) stands near them,
-# thirty seconds at most: members get five seconds to finish what they do, then are brought over once
-# free, and stand still while the scene plays. It starts without those who did not come, who play
-# on; a member who plays their own story is never called. The story scenes themselves are sorted
+# thirty seconds at most once no missing member is inside a scene of their own, such as the first
+# camp until its tent: members get five seconds to finish what they do, then are brought over once
+# free and out of such a scene, and stand still while the scene plays. It starts without those who
+# did not come, who play on; a member who plays their own story is never called. The story scenes themselves are sorted
 # and told by coop_events.rbx, which hands this script its messages. A teleport to another member,
 # see coop_teleport.rbx, brings the player over here too. A Raid World gathers nobody, since
 # whoever is on the map watches, but a story that moves its teller elsewhere calls everyone on the
@@ -86,6 +88,9 @@ module MGQ_MpCoopGather
   DECLINE_TOPIC = "gather.decline"
   FORGET_TOPIC = "gather.forget"
   FORGET_OFFERS_TOPIC = "gather.forget_offers"
+
+  # The field of the player's state that tells whether a scene of their own stands, see own_scene?.
+  OWN_SCENE_FIELD = "oscene"
 
   # Tiles a member may stand away from the leader, on the leader's map, to count as gathered.
   GATHER_TILES = 3
@@ -153,7 +158,7 @@ module MGQ_MpCoopGather
     return @state[1] if @state && @state[0] == frame
 
     missing = @hold && MGQ_MpCoop.party_leading? ? self.missing : []
-    answer = MGQ_Multiplayer::Bridge.call(FRAME_TOPIC, "settled" => settled?, "leading" => MGQ_MpCoop.party_leading?, "missing" => missing) || NO_STATE
+    answer = MGQ_Multiplayer::Bridge.call(FRAME_TOPIC, "settled" => settled?, "own" => own_scene?, "leading" => MGQ_MpCoop.party_leading?, "missing" => missing) || NO_STATE
     @state = [frame, answer]
     @active = false if answer["idle"]
     if answer["notice"]
@@ -428,7 +433,7 @@ module MGQ_MpCoopGather
     return false unless @hold && @hold.equal?(interpreter)
 
     names = missing
-    answer = MGQ_Multiplayer::Bridge.call(HOLDING_TOPIC, "leading" => MGQ_MpCoopEvents.leading_story?, "gathered" => gathered?, "missing" => names)
+    answer = MGQ_Multiplayer::Bridge.call(HOLDING_TOPIC, "leading" => MGQ_MpCoopEvents.leading_story?, "gathered" => gathered?, "missing" => names, "busy" => busy)
     refresh
     return @hold = nil unless answer
 
@@ -468,6 +473,23 @@ module MGQ_MpCoopGather
   def self.missing
     here = [$game_map.map_id, $game_player.x, $game_player.y]
     followers.reject { |peer| near_place?(peer.state, here) }.map { |peer| peer.state["name"].to_s }
+  end
+
+  # Names the party members who follow the player's story, do not stand near the player yet and are
+  # inside a scene of their own, as their state tells it (see own_scene?).
+  #
+  # @return [Array<String>] Their names.
+  def self.busy
+    here = [$game_map.map_id, $game_player.x, $game_player.y]
+    followers.select { |peer| peer.state[OWN_SCENE_FIELD] == true && !near_place?(peer.state, here) }.map { |peer| peer.state["name"].to_s }
+  end
+
+  # Reports whether the player is busy inside a scene of their own, as the one guard of the game's
+  # flow tells it (see MGQ_MpFlowGuard.busy?).
+  #
+  # @return [Boolean] Whether they are.
+  def self.own_scene?
+    defined?(MGQ_MpFlowGuard) && MGQ_MpFlowGuard.busy? ? true : false
   end
 
   # Reports whether a player stands near a place.
@@ -924,9 +946,11 @@ rescue => e
   MGQ_MpCoopGather.log("actions FAILED: #{e.class}: #{e.message}")
 end
 
-# The calls, the hold and where the story was told go once the world closes, through overworld_sync.rbx.
+# The calls, the hold and where the story was told go once the world closes, and the player's state
+# tells whether a scene of their own stands, through overworld_sync.rbx.
 
 begin
+  MGQ_MpOverworldSync.state_fields(MGQ_MpCoopGather::OWN_SCENE_FIELD) { [MGQ_MpCoopGather.own_scene?] }
   MGQ_MpOverworldSync.on_tick do |in_world|
     unless in_world
       MGQ_MpCoopGather.forget

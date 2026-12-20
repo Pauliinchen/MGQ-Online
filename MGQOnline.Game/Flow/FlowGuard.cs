@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-12-21: Laid nothing beneath a watched scene from a cut of an event whose start the guard never read
 //      Paulinchen  2026-12-20: Judged the character of the player's own scene as a watched scene that hid or showed it leaves it, and told whether its cut restored the state before it
+//                            - Told whether the player's own scene keeps their character or followers hidden
 //                            - Named what the player's screen and character go back to beneath a watched scene that still plays
 //      Paulinchen  2026-11-18: Kept the tint and the character as a watched telling that reached its end set them last
 //      Paulinchen  2026-11-05: Created
@@ -164,8 +165,22 @@ public static class FlowGuard
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(now);
-        return (now.TempParty && !start.TempParty) || (now.Hidden && !start.Hidden) || (!now.Followers && start.Followers)
-            || now.Pictures.Any(number => !start.Pictures.Contains(number));
+        FlowState own = watch is { Hidden: true } && beneath is not null ? now with { Hidden = HiddenAfter(beneath, now, watch) ?? now.Hidden } : now;
+        return (own.TempParty && !start.TempParty) || Hides(start, own) || own.Pictures.Any(number => !start.Pictures.Contains(number));
+    }
+
+    /// <summary>
+    /// Tells whether the player's own scene keeps their character or their followers hidden, each
+    /// that was not so as it began, as the first camp keeps the followers until its tent.
+    /// </summary>
+    /// <param name="start">The state the scene began from.</param>
+    /// <param name="now">The state now.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool Hides(FlowState start, FlowState now)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(now);
+        return (now.Hidden && !start.Hidden) || (!now.Followers && start.Followers);
     }
 
     /// <summary>

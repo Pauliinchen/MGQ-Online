@@ -139,6 +139,7 @@ public static class MessageFields
         ["sm"] = MessageFieldKind.Numbers,
         ["ssoffer"] = MessageFieldKind.Value,
         ["telling"] = MessageFieldKind.Flag,
+        ["oscene"] = MessageFieldKind.Flag,
         ["moves"] = MessageFieldKind.Flag,
         ["z"] = MessageFieldKind.Packed,
         ["part"] = MessageFieldKind.Flag,

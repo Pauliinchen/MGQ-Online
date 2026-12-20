@@ -2,6 +2,7 @@
 #  telling_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Answered whether the player's own scene keeps them hidden
 #      Paulinchen  2026-11-18: Named each outcome of the Great Decision by its label, as the DLL's table does
 #      Paulinchen  2026-11-06: Wrote the choices' table out instead of reading a recorded one
 #      Paulinchen  2026-11-05: Answered the topics of the story's telling, choices, calls, pages, scene and flow guard with the values each test sets instead of a copy of the C# rules
@@ -37,7 +38,7 @@ class TellingAnswers
               pages.show pages.passed pages.flush pages.telling_starts pages.hear pages.done pages.forget pages.next pages.over pages.ended
               scene.change scene.flush scene.clear scene.take scene.check
               telling.start telling.command telling.end telling.moving telling.arrived
-              flow.plan flow.stands).freeze
+              flow.plan flow.stands flow.hides).freeze
 
   # The choices' table as the DLL answers it: the story's branches, the values their choices read,
   # the Great Decision's step and routes, and how long an offer stands.
@@ -64,7 +65,7 @@ class TellingAnswers
   # What a topic answers unless a test sets it; a topic not listed answers nil.
   DEFAULTS = { "choices.passed" => [], "choices.prompts" => [], "choices.missed" => [], "choices.lapsed" => [], "choices.endings" => false,
                "choices.table" => TABLE, "gather.ban" => false, "gather.calling_battle" => false, "gather.drop_hold" => false,
-               "scene.change" => true, "flow.stands" => false }.freeze
+               "scene.change" => true, "flow.stands" => false, "flow.hides" => false }.freeze
 
   # @return [FakeBridge] The bridge answered on.
   attr_reader :fake

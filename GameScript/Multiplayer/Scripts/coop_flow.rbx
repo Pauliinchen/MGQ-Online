@@ -5,6 +5,7 @@
 #      Paulinchen  2026-12-20: Put back what an event the crash guard ended in a world would have
 #                            - Numbered the states the player's own scene began from, so only one older than a watched scene goes beneath it
 #                            - Judged whether the player's own scene stands with the character beneath a watched scene, kept the tint and character of a state older than a watched scene its cut restored, and numbered a resumed scene
+#                            - Told whether the player is busy inside their own scene, which a story of the party waits for
 #                            - Laid what the guard puts back beneath a watched scene that still plays over the state before it
 #      Paulinchen  2026-11-07: Erased the pictures a loaded world save shows at once while no event runs
 #      Paulinchen  2026-11-05: Created
@@ -34,6 +35,10 @@ module MGQ_MpFlowGuard
   # The DLL's topic of whether the player's own scene still stands, see FlowTopics.StandsTopic.
   STANDS_TOPIC = "flow.stands"
 
+  # The DLL's topic of whether the player's own scene keeps their character or followers hidden,
+  # see FlowTopics.HidesTopic.
+  HIDES_TOPIC = "flow.hides"
+
   # How often a plan hands over the common events the DLL names it needs, at most: one they call
   # may call more.
   MAX_ROUNDS = 8
@@ -60,7 +65,8 @@ module MGQ_MpFlowGuard
   # state_now; :run, the state as its latest event began; :start_stamp and :run_stamp, their
   # numbers, see stamp; :owned, the numbers of the pictures its
   # running event showed and has not erased; :stood, what the DLL last answered of whether it
-  # stands, with the parts of the state it was asked for, see stands?.
+  # stands, with the parts of the state it was asked for, see stands?; :hid, the same of whether
+  # it keeps the player's character or followers hidden, see busy?.
   @scene = nil
 
   # Whether a save was loaded whose scene the guard has not taken yet, see settle_load.
@@ -227,6 +233,26 @@ module MGQ_MpFlowGuard
     @scene ? true : false
   end
 
+  # Reports whether the player is busy inside their own scene, which a story of the party waits for:
+  # an event of theirs runs, or the scene keeps their character or followers hidden, such as the
+  # first camp until its tent. A temporary party or a picture it left does not hold them.
+  #
+  # @return [Boolean] Whether they are.
+  def self.busy?
+    return false unless @scene
+    return true if $game_map.interpreter.running?
+
+    key = [$game_player.transparent ? true : false, $game_player.followers.visible ? true : false]
+    return @scene[:hid][1] if @scene[:hid] && @scene[:hid][0] == key
+
+    answer = MGQ_Multiplayer::Bridge.call(HIDES_TOPIC, "start" => @scene[:start], "now" => state_now) == true
+    @scene[:hid] = [key, answer]
+    answer
+  rescue => e
+    log_once(:busy, "telling whether the player is busy inside their own scene failed: #{e.class}: #{e.message}")
+    false
+  end
+
   # Puts back what an event of the player's own the mod ends early would have put back itself, from
   # the state it began from and its commands from where it ends. The scene stays open, as what came
   # before that event still stands.
@@ -344,6 +370,7 @@ module MGQ_MpFlowGuard
       @scene[part] = @scene[part].merge(older ? music : values.merge(music))
     end
     @scene[:stood] = nil
+    @scene[:hid] = nil
   end
 
   # Puts back what a move the mod keeps the player from leaves, such as the dark screen the event

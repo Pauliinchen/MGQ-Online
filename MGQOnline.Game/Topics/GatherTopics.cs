@@ -2,6 +2,7 @@
 //  GatherTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Read whether a scene of the player's own stands and which missing members are inside one
 //      Paulinchen  2026-10-31: Stopped carrying the warp ban along with a call, a follow or an offer
 //      Paulinchen  2026-10-28: Created
 //
@@ -46,9 +47,9 @@ public static class GatherTopics
     public const string Ban = "gather.ban";
 
     /// <summary>
-    /// Reads the call as the frame stands: <c>settled</c>, <c>leading</c> (whether the player leads
-    /// the party) and <c>missing</c> (the names of those not near while the player holds a scene)
-    /// in; <c>coming</c>, <c>pending</c> ({<c>name</c>, <c>id</c>, <c>place</c>, <c>since</c>,
+    /// Reads the call as the frame stands: <c>settled</c>, <c>own</c> (whether a scene of the
+    /// player's own stands), <c>leading</c> (whether the player leads the party) and <c>missing</c>
+    /// (the names of those not near while the player holds a scene) in; <c>coming</c>, <c>pending</c> ({<c>name</c>, <c>id</c>, <c>place</c>, <c>since</c>,
     /// <c>follow</c>, <c>asked</c>} or nil), <c>notice</c> (what the player reads
     /// once the call lapsed, or nil), <c>come</c> (the place to come to, or nil), <c>waited</c>
     /// (whether the player waited the frames a call gives them), <c>follow</c> ({<c>id</c>,
@@ -85,8 +86,8 @@ public static class GatherTopics
     public const string DropHold = "gather.drop_hold";
 
     /// <summary>
-    /// Tells whether the scene held still waits before a command: <c>leading</c>, <c>gathered</c>
-    /// and <c>missing</c> in; <c>wait</c>, <c>call_again</c>, <c>notice</c> and <c>released</c> out.
+    /// Tells whether the scene held still waits before a command: <c>leading</c>, <c>gathered</c>,
+    /// <c>missing</c> and <c>busy</c> (those missing who are inside a scene of their own) in; <c>wait</c>, <c>call_again</c>, <c>notice</c> and <c>released</c> out.
     /// </summary>
     public const string Holding = "gather.holding";
 
@@ -218,7 +219,7 @@ public static class GatherTopics
                     { "follow", pending.Follow }, { "asked", pending.Asked },
                 } },
             { "notice", notice is null ? RubyNil.Value : notice },
-            { "come", calls.Come(frame, fields["settled"].AsBool()) is { } place ? PlaceNode(place) : RubyNil.Value },
+            { "come", calls.Come(frame, fields["settled"].AsBool(), fields["own"].AsBool()) is { } place ? PlaceNode(place) : RubyNil.Value },
             { "waited", calls.Waited(frame) },
             { "follow", follow is null ? RubyNil.Value : new RubyHash { { "id", follow.Id }, { "name", follow.Name }, { "place", PlaceNode(follow.Place) } } },
             { "holding", calls.HoldingStory },
@@ -258,7 +259,7 @@ public static class GatherTopics
     /// <returns>What the scene does.</returns>
     private static RubyHash HoldingOf(GatherCalls calls, RubyHash fields, long frame)
     {
-        HoldStep step = calls.Holding(fields["leading"].AsBool(), fields["gathered"].AsBool(), Texts(fields["missing"]), frame);
+        HoldStep step = calls.Holding(fields["leading"].AsBool(), fields["gathered"].AsBool(), Texts(fields["missing"]), Texts(fields["busy"]), frame);
         return new RubyHash
         {
             { "wait", step.Wait }, { "call_again", step.CallAgain }, { "notice", step.Notice is null ? RubyNil.Value : step.Notice }, { "released", step.Released is null ? RubyNil.Value : step.Released },

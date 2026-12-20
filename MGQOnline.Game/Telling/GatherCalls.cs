@@ -2,6 +2,8 @@
 //  GatherCalls.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Held the leader's story while a missing member is inside a scene of their own, which the call no longer pulls them out of
+//                            - Started the story without such a member after five minutes
 //      Paulinchen  2026-10-31: Stopped carrying the warp ban along with a call, a follow or an offer
 //      Paulinchen  2026-10-28: Created
 //
@@ -54,8 +56,8 @@ public sealed record GatherFollow(string Id, string Name, GatherPlace Place);
 /// </summary>
 /// <param name="Wait">Whether the scene still waits.</param>
 /// <param name="CallAgain">Whether the party is called again.</param>
-/// <param name="Notice">What the leader reads as the hold ends, <see langword="null"/> for nothing.</param>
-/// <param name="Released">Why the hold ended, <see langword="null"/> while it holds.</param>
+/// <param name="Notice">What the leader reads as the hold ends or starts to wait for a member's own scene, <see langword="null"/> for nothing.</param>
+/// <param name="Released">What the log says of the step: why the hold ended, or for whose own scene it waits; <see langword="null"/> for nothing.</param>
 public sealed record HoldStep(bool Wait, bool CallAgain, string? Notice, string? Released);
 
 /// <summary>
@@ -99,6 +101,12 @@ public sealed class GatherCalls
     public const int HoldFrames = 1800;
 
     /// <summary>
+    /// Frames the leader's story scene waits at most for members inside a scene of their own, five
+    /// minutes.
+    /// </summary>
+    public const int OwnSceneHoldFrames = 18000;
+
+    /// <summary>
     /// Frames without a call after which a member's call lapses, two calls missed.
     /// </summary>
     public const int CallLapseFrames = CallFrames * 2;
@@ -135,9 +143,11 @@ public sealed class GatherCalls
     private (GatherFollow Follow, long Since)? taken;
 
     /// <summary>
-    /// The story scene the leader holds: the frame it started and the frame the party was last called.
+    /// The story scene the leader holds: the frame it started, or the last a missing member was inside
+    /// a scene of their own; the frame the party was last called; the names of the members it waits
+    /// for in their own scenes, as the leader was told them, empty for none; and the frame it started.
     /// </summary>
-    private (long Since, long CalledAt)? hold;
+    private (long Since, long CalledAt, string Busy, long Started)? hold;
 
     /// <summary>
     /// The offers to follow a Raid World's teller, by the teller's id.
@@ -269,15 +279,18 @@ public sealed class GatherCalls
 
     /// <summary>
     /// Tells where the player comes to for a story's call, once <see cref="GatherFrames"/> passed
-    /// and the map settled.
+    /// and the map settled; a story's call, unlike a teleport the player asked for, waits while a
+    /// scene of the player's own stands, such as the first camp until its tent, which the leader's
+    /// story waits for (see <see cref="Holding"/>).
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <param name="settled">Whether the map settled enough to take the player elsewhere.</param>
+    /// <param name="ownScene">Whether a scene of the player's own stands, as the flow guard keeps it.</param>
     /// <returns>The place, <see langword="null"/> while none or not yet.</returns>
-    public GatherPlace? Come(long frame, bool settled)
+    public GatherPlace? Come(long frame, bool settled, bool ownScene)
     {
         GatherCall? pending = Pending(frame, out _);
-        return pending is not null && !Within(pending.Since, GatherFrames, frame) && settled ? pending.Place : null;
+        return pending is not null && !Within(pending.Since, GatherFrames, frame) && settled && (pending.Asked || !ownScene) ? pending.Place : null;
     }
 
     /// <summary>
@@ -364,7 +377,7 @@ public sealed class GatherCalls
         {
             int more = missing.Count - NamedMissing;
             string text = missing.Count == 0 ? "Gathering the party" : $"Gathering: {string.Join(", ", missing.Take(NamedMissing))}{(more > 0 ? $" +{more}" : string.Empty)}";
-            return new GatherDoing(text, held.Since + HoldFrames - frame);
+            return new GatherDoing(text, held.Busy.Length > 0 ? held.Started + OwnSceneHoldFrames - frame : held.Since + HoldFrames - frame);
         }
 
         if (Pending(frame, out _) is not { } pending)
@@ -388,7 +401,7 @@ public sealed class GatherCalls
     /// Holds a story scene the leader starts until the party stands near.
     /// </summary>
     /// <param name="frame">The frame.</param>
-    public void Hold(long frame) => hold = (frame, frame);
+    public void Hold(long frame) => hold = (frame, frame, string.Empty, frame);
 
     /// <summary>
     /// Forgets the story scene the leader held, as when another event starts.
@@ -404,15 +417,19 @@ public sealed class GatherCalls
     /// <summary>
     /// Tells whether the leader's story scene still waits for the party before a command: it starts
     /// once everyone is near or the leader leads nobody, without those still away after
-    /// <see cref="HoldFrames"/>, and calls the party again every <see cref="CallFrames"/>.
+    /// <see cref="HoldFrames"/>, which run only once no missing member is inside a scene of their
+    /// own, or after <see cref="OwnSceneHoldFrames"/> while one still is, and calls the party again
+    /// every <see cref="CallFrames"/>.
     /// </summary>
     /// <param name="leading">Whether the player leads a story others follow.</param>
     /// <param name="gathered">Whether everyone who follows the story stands near.</param>
     /// <param name="missing">The names of those not near yet.</param>
+    /// <param name="busy">The names of those not near yet who are inside a scene of their own.</param>
     /// <param name="frame">The frame.</param>
     /// <returns>What the scene does.</returns>
-    public HoldStep Holding(bool leading, bool gathered, IReadOnlyList<string> missing, long frame)
+    public HoldStep Holding(bool leading, bool gathered, IReadOnlyList<string> missing, IReadOnlyList<string> busy, long frame)
     {
+        ArgumentNullException.ThrowIfNull(busy);
         if (hold is not { } held)
         {
             return new HoldStep(false, false, null, null);
@@ -421,23 +438,50 @@ public sealed class GatherCalls
         if (!leading || gathered)
         {
             hold = null;
-            return new HoldStep(false, false, leading ? "The party is here." : null, leading ? $"the party is here after {(frame - held.Since) / 60} s: the story starts" : "no member follows the player's story");
+            return new HoldStep(false, false, leading ? "The party is here." : null, leading ? $"the party is here after {(frame - held.Started) / 60} s: the story starts" : "no member follows the player's story");
         }
 
+        bool callAgain = !Within(held.CalledAt, CallFrames, frame);
+        if (busy.Count > 0)
+        {
+            string waited = string.Join(", ", busy);
+            if (!Within(held.Started, OwnSceneHoldFrames, frame))
+            {
+                return StartWithout(missing, $"{waited} stayed inside a scene of their own for {OwnSceneHoldFrames / 60} s");
+            }
+
+            hold = (frame, callAgain ? frame : held.CalledAt, waited, held.Started);
+            return waited == held.Busy
+                ? new HoldStep(true, callAgain, null, null)
+                : new HoldStep(true, callAgain, $"Waiting for {waited} to finish a scene of their own.", $"waiting for {waited}: inside a scene of their own, which the story waits for");
+        }
+
+        hold = held with { Busy = string.Empty };
         if (!Within(held.Since, HoldFrames, frame))
         {
-            hold = null;
-            string names = string.Join(", ", missing);
-            return new HoldStep(false, false, $"The story starts without {names}.", $"the story starts without {names}");
+            return StartWithout(missing, null);
         }
 
-        if (!Within(held.CalledAt, CallFrames, frame))
+        if (callAgain)
         {
-            hold = (held.Since, frame);
+            hold = held with { CalledAt = frame, Busy = string.Empty };
             return new HoldStep(true, true, null, null);
         }
 
         return new HoldStep(true, false, null, null);
+    }
+
+    /// <summary>
+    /// Ends the hold of the leader's story scene, which starts without the members still away.
+    /// </summary>
+    /// <param name="missing">The names of those not near yet.</param>
+    /// <param name="why">Why it waits no longer, for the log; <see langword="null"/> when its time ran out.</param>
+    /// <returns>What the scene does.</returns>
+    private HoldStep StartWithout(IReadOnlyList<string> missing, string? why)
+    {
+        hold = null;
+        string names = string.Join(", ", missing);
+        return new HoldStep(false, false, $"The story starts without {names}.", $"the story starts without {names}{(why is null ? string.Empty : $": {why}")}");
     }
 
     /// <summary>

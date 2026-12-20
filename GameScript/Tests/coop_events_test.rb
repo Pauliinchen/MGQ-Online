@@ -2,6 +2,7 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Stood in for whether a scene of the player's own stands
 #      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
 #      Paulinchen  2026-12-09: Held a common event's list as the game does and read the common events again after adding one, as the Mod Framework finds a list's common event
@@ -506,6 +507,7 @@ module MGQ_MpFlowGuard
   def self.cut(list, index, reason); ($flow ||= []) << [:cut, list.size, index, reason]; end
   def self.skipped(list, what); ($flow ||= []) << [:skipped, list.size, what]; end
   def self.leave(reason, whole = false, elsewhere = false); ($flow ||= []) << [:leave, reason, whole, elsewhere]; end
+  def self.busy?; false; end
 end
 
 # The DLL's answers of how a Classic party's member plays the leader's story (ClassicStory), as
@@ -1013,7 +1015,7 @@ interpreter.busy = true
 $tells.set("gather.holding", "wait" => true, "call_again" => false, "notice" => nil, "released" => nil)
 check("and waits while the DLL holds it, asked with the member away, telling no story meanwhile",
       [MGQ_MpCoopGather.holding?(interpreter), $tells.asked("gather.holding").last, MGQ_MpCoopGather.own_doing, MGQ_MpCoopEvents.state_fields[0]],
-      [true, { "leading" => true, "gathered" => false, "missing" => ["Friend"] }, ["Gathering: Friend", 30.0], false])
+      [true, { "leading" => true, "gathered" => false, "missing" => ["Friend"], "busy" => [] }, ["Gathering: Friend", 30.0], false])
 check("the leader only waits for the party then, so the chat may open", MGQ_MpCoopGather.waiting?, true)
 $sent.clear
 $tells.set("gather.holding", "wait" => true, "call_again" => true, "notice" => nil, "released" => nil)

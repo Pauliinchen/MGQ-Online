@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Checked that the guard asks whether the own scene stands with the state beneath a watched telling, and keeps its start through the telling's cut
+#                            - Checked that the player is busy inside their own scene while the DLL finds it keeps them hidden
 #      Paulinchen  2026-11-07: Checked that a loaded world save's picture goes at once while no event runs
 #      Paulinchen  2026-11-05: Answered the guard's topics with fixed plans and checked what the guard hands the DLL and how it puts a plan back
 #                            - Created
@@ -181,6 +182,12 @@ stands = $tells.asked("flow.stands")
 check("an ending the DLL finds still stands keeps the player's own scene under way, asked once while nothing changes, with the state it began from",
       [guard.open?, stands.size, stands[0]["start"].values_at("temp_party", "hidden"), stands[0]["now"].values_at("temp_party", "hidden")],
       [true, 1, [false, false], [true, true]])
+$tells.set("flow.hides", true)
+busy = [guard.busy?, guard.busy?]
+hides = $tells.asked("flow.hides")
+check("on that walk the player is busy inside their own scene while the DLL finds it keeps them hidden, asked once while nothing changes",
+      [busy, hides.size, hides[0]["start"]["hidden"], hides[0]["now"]["hidden"]], [[true, true], 1, false, true])
+$tells.set("flow.hides", nil)
 villager = [command.call(101, "", 0, 0, 2), command.call(0)]
 run.call(villager) { pictures[6].show("villager") }
 plan.call("erase" => [6])

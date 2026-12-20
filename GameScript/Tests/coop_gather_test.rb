@@ -2,6 +2,7 @@
 #  coop_gather_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Checked that the player's state tells a scene of their own, and that the hold names the missing members inside one
 #      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-05: Checked that forgetting a call logs no false entry for a story it did not hold
 #                            - Answered the calls, the hold and the offers with fixed values and checked what goes to the DLL and what the player gets of its answers
@@ -96,6 +97,7 @@ module MGQ_MpOverworldSync
   module Peers; Peer = Struct.new(:seat, :state); end
   def self.on_tick(&block); $tick = block; end
   def self.on_frame(*); end
+  def self.state_fields(*names, &block); $state_fields = [names, block]; end
   def self.notice(text); ($notices ||= []) << text; end
 end
 # Stands in for the party, led by $leader, whose one member is $member.
@@ -116,7 +118,10 @@ module MGQ_MpCoopEvents
 end
 
 # Stands in for the one guard of the game's flow (coop_flow.rbx), noting each move away in $flow_leaves.
-module MGQ_MpFlowGuard; def self.leave(reason, whole = false, elsewhere = false); ($flow_leaves ||= []) << [reason, whole, elsewhere]; end; end
+module MGQ_MpFlowGuard
+  def self.leave(reason, whole = false, elsewhere = false); ($flow_leaves ||= []) << [reason, whole, elsewhere]; end
+  def self.busy?; $own_scene; end
+end
 load_script "coop_scope"
 load_script "coop_gather"
 open_rules_bridge
@@ -146,7 +151,7 @@ check("a leader's call hands the DLL who calls and where, that the player stands
 check("then the calls tell that the player is coming, and the line above their head counts the frames left down in seconds",
       [gather.coming?, gather.own_doing], [true, ["Joining Leader", 5.0]])
 check("read once per frame, with whether the map settled and the player leads", [frames_asked.call, $tells.asked("gather.frame").last],
-      [1, { "settled" => true, "leading" => false, "missing" => [] }])
+      [1, { "settled" => true, "own" => false, "leading" => false, "missing" => [] }])
 calls.call("notice" => "Leader's story started without you.", "idle" => true)
 $frame_count += 1
 gather.coming?
@@ -199,13 +204,22 @@ end
 gather.refresh
 gather.own_doing
 check("the calls are read with the names of the members still missing", $tells.asked("gather.frame").last,
-      { "settled" => true, "leading" => true, "missing" => ["Player 1", "Player 2", "Player 3", "Player 4"] })
+      { "settled" => true, "own" => false, "leading" => true, "missing" => ["Player 1", "Player 2", "Player 3", "Player 4"] })
 # The party of the one member again.
 module MGQ_MpCoop::Party; def self.members; [$member]; end; end
 $sent.clear
 $tells.set("gather.holding", "wait" => true, "call_again" => true, "notice" => nil, "released" => nil)
 check("before each command the held scene asks the DLL with who is missing, and calls the party again when it says so",
-      [gather.holding?(held), $tells.asked("gather.holding").last, $sent], [true, { "leading" => true, "gathered" => false, "missing" => ["Leader"] }, [[-1, "gather"]]])
+      [gather.holding?(held), $tells.asked("gather.holding").last, $sent], [true, { "leading" => true, "gathered" => false, "missing" => ["Leader"], "busy" => [] }, [[-1, "gather"]]])
+$own_scene = true
+check("the player's state tells whether a scene of their own stands, as the guard of the game's flow keeps it",
+      [$state_fields[0], $state_fields[1].call], [["oscene"], [true]])
+$own_scene = nil
+$member.state["oscene"] = true
+gather.holding?(held)
+check("and names the missing members whose state tells they are inside a scene of their own, which the story waits for",
+      $tells.asked("gather.holding").last["busy"], ["Leader"])
+$member.state.delete("oscene")
 $tells.set("gather.holding", "wait" => false, "call_again" => false, "notice" => "The story starts without Leader.", "released" => "the story starts without Leader")
 check("and lets the story start once the DLL says so, with its notice", [gather.holding?(held), gather.holding_story?, $notices.last],
       [false, false, "The story starts without Leader."])
