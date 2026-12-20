@@ -2,6 +2,8 @@
 #  story_keys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Checked that an event the crash guard ended drops its held writes
+#                            - Checked that a defeat the crash guard finished counts as lost
 #      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
 #      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
 #                            - Checked that a lost fight whose undo runs but which waits for no rematch, as the Queen's Cup final, sends its run's writes
@@ -396,8 +398,9 @@ end
 #
 # @param undo [Boolean] Whether the defeat's undo runs.
 # @param waits [Boolean] Whether its raid boss fight waits to be fought again.
+# @param guarded [Boolean] Whether a script error stops the defeat and the crash guard finishes it.
 # @return [Integer] The run's number.
-lose = lambda do |undo, waits|
+lose = lambda do |undo, waits, guarded = false|
   $story_staged.clear
   story = Game_Interpreter.new
   $game_map.interpreter = story
@@ -407,8 +410,14 @@ lose = lambda do |undo, waits|
   $game_troop.interpreter.frame = lambda { |interpreter| interpreter.run { $game_variables[3005] = 41 } }
   $game_troop.interpreter.update
   $in_battle = false
-  $defeat = lambda { story.clear; $holding = undo; $waits = waits }
-  BattleManager.process_defeat
+  $defeat = lambda { $holding = undo; $waits = waits; guarded ? raise(IOError, "the defeat scene failed") : story.clear }
+  if guarded
+    begin; BattleManager.process_defeat; rescue IOError; end
+    story.clear
+    keys.rescued(Struct.new(:ended, :ending).new([story], :defeat))
+  else
+    BattleManager.process_defeat
+  end
   keys.flush
   MGQ_Multiplayer::Bridge.frame
   $holding = $waits = false
@@ -429,6 +438,23 @@ number = lose.call(true, true)
 check("a lost raid boss fight that waits to be fought again drops them but the whole world's", [staged("story.run_lost"), staged("story.run_end")], [[number], []])
 number = lose.call(true, false)
 check("a lost fight whose undo runs but that waits for no rematch, as the Queen's Cup final (F68), sends them", [staged("story.run_end"), staged("story.run_lost")], [[number], []])
+number = lose.call(true, true, true)
+check("a defeat the crash guard finished after a script error counts as lost, as the game's defeat does", [staged("story.run_lost"), staged("story.run_end")], [[number], []])
+
+# An event the Mod Framework's crash guard ended after a script error: the writes it held never go,
+# also once the map's interpreter is set up again.
+$story_staged.clear
+story = Game_Interpreter.new
+$game_map.interpreter = story
+story.setup(pages[0], 39)
+step.call(story) { $game_switches[7096] = true }
+keys.rescued(Struct.new(:ended, :ending).new([story], nil))
+story.setup([:post_defeat], 0)
+keys.flush
+MGQ_Multiplayer::Bridge.frame
+number = staged("story.run_hold").first["run"]
+check("an event the crash guard ended drops its held writes and sends no end of its run",
+      [staged("story.run_hold").map { |held| held["run"] }, staged("story.run_drop"), staged("story.run_end"), staged("story.run_lost")], [[number], [number], [], []])
 
 # The game's retry rebuilds the game as the battle started, the self switches anew: the run goes on
 # with them and drops the lost attempt's battle writes, while the won attempt's join the run.

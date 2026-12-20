@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
+//      Paulinchen  2026-12-20: Dropped the writes of a run the crash guard ended
 //      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
@@ -130,6 +131,12 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// fought again, see <see cref="StoryTrack.LoseRun"/>.
     /// </summary>
     public const string RunLostTopic = "story.run_lost";
+
+    /// <summary>
+    /// The topic the scripts stage the number of a run with that the game's crash guard ended, whose
+    /// writes never go, see <see cref="StoryTrack.DropRun(long)"/>.
+    /// </summary>
+    public const string RunDropTopic = "story.run_drop";
 
     /// <summary>
     /// The topic that hands the player's story the relay asked for: its keys' rows, see <see cref="StoryPlain"/>.
@@ -598,6 +605,11 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         context.Register(RunLostTopic, (_, request) =>
         {
             topics._track.LoseRun(request.AsLong(), topics.WholeWorld);
+            return null;
+        });
+        context.Register(RunDropTopic, (_, request) =>
+        {
+            topics._track.DropRun(request.AsLong());
             return null;
         });
 

@@ -2,6 +2,10 @@
 #  battle_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Told whether the battle can be fled, as the game judges it
+#                            - Told that the party has not fallen
+#                            - Stood in for the battle screen's first step of its end
+#                            - Stood in for the battle's information window
 #      Paulinchen  2026-12-15: Ran what the scripts tell the DLL before a frame
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-18: Told the most actions a battler may take, one unless a case sets more
@@ -279,6 +283,7 @@ class Game_Party
   def all_members; @own; end
   def members; @in_battle ? battle_members : all_members; end
   def on_battle_start; members.each(&:on_battle_start); @in_battle = true; end
+  def all_dead?; false; end
   def max_battle_members; 4; end
   def battle_members; @own.first(max_battle_members); end
   def bench_members; @own[max_battle_members..-1] || []; end
@@ -369,6 +374,7 @@ module BattleManager
   def self.clear_actor; $actor_cleared = true; end
   def self.shift_change?; $shift; end
   def self.bind?; false; end
+  def self.can_escape?; !$cannot_flee; end
   def self.battle_start; $battle_started = true; $game_party.on_battle_start; $game_troop.on_battle_start; end
   def self.battle_end?; $ending ? true : false; end
   def self.battle_end(_result); $game_party.battle_members.each { |actor| $game_library.count_up_actor_data(actor.id, :battle) }; end
@@ -410,8 +416,12 @@ def popups_on(scene)
   scene.instance_variable_set(:@log_window, StubBattleLog.new(StubPopups.new))
 end
 
+# The battle's information window, which leaving a live battle hides; like RGSS's Viewport it has
+# no disposed?.
+InfoViewport = Struct.new(:visible)
 # Stands in for the battle scene.
 class Scene_Battle
+  def pre_terminate; end
   def terminate; end
   def refresh_status; $refreshed = true; end
   def start_party_command_selection; $commands_phase = true; end

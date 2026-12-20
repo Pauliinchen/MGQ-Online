@@ -2,6 +2,7 @@
 //  StoryTrack.Held.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Dropped every write of a run the crash guard ended
 //      Paulinchen  2026-11-13: Held the writes of a run's battle apart until it is won or goes on, and dropped them as the game's retry puts the battle back
 //                            - Logged a lost run as a raid boss fight that waits to be fought again, the one loss whose writes it drops
 //                            - Created
@@ -138,20 +139,37 @@ public sealed partial class StoryTrack
     public void LoseRun(long run, Func<StoryKey, bool> wholeWorld)
     {
         ArgumentNullException.ThrowIfNull(wholeWorld);
-        if (!held.Remove(run, out HeldRun? lost))
+        DropRun(run, write => StoryKey.TryParse(write.Key, out StoryKey key) && wholeWorld(key), "a run whose lost raid boss fight waits to be fought again");
+    }
+
+    /// <summary>
+    /// Ends a run the game's crash guard ended after a script error: none of its writes ever go to
+    /// the relay.
+    /// </summary>
+    /// <param name="run">The run's number.</param>
+    public void DropRun(long run) => DropRun(run, _ => false, "a run the crash guard ended");
+
+    /// <summary>
+    /// Ends a run whose writes go to the relay only where a rule keeps them.
+    /// </summary>
+    /// <param name="run">The run's number.</param>
+    /// <param name="kept">Whether a write still goes.</param>
+    /// <param name="what">The run, for the log.</param>
+    private void DropRun(long run, Func<StoryWrite, bool> kept, string what)
+    {
+        if (!held.Remove(run, out HeldRun? ended))
         {
             return;
         }
 
-        bool Kept(StoryWrite write) => StoryKey.TryParse(write.Key, out StoryKey key) && wholeWorld(key);
-        List<StoryWrite> kept = [.. lost.Writes.Where(Kept)];
-        List<StoryWrite> dropped = [.. lost.Writes.Where(write => !Kept(write))];
+        List<StoryWrite> sent = [.. ended.Writes.Where(kept)];
+        List<StoryWrite> dropped = [.. ended.Writes.Where(write => !kept(write))];
         dropped.ForEach(write => Release(write.Key));
-        host.Log($"story track: dropped the {dropped.Count} write(s) of a run whose lost raid boss fight waits to be fought again{(dropped.Count > 0 ? $" ({Short(string.Join(", ", dropped.Select(write => write.Key).Distinct()))})" : string.Empty)}, " +
-            $"sending the {kept.Count} the whole world keeps");
-        if (kept.Count > 0)
+        host.Log($"story track: dropped the {dropped.Count} write(s) of {what}{(dropped.Count > 0 ? $" ({Short(string.Join(", ", dropped.Select(write => write.Key).Distinct()))})" : string.Empty)}" +
+            (sent.Count > 0 ? $", sending the {sent.Count} the whole world keeps" : string.Empty));
+        if (sent.Count > 0)
         {
-            Queue(kept);
+            Queue(sent);
         }
     }
 

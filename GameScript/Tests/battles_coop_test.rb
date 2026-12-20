@@ -2,6 +2,8 @@
 #  battles_coop_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Took the battle's information window from battle_support.rb, which tells whether it was disposed
+#                            - Checked that leaving a co-op battle the game says cannot be fled loses it for the player alone
 #      Paulinchen  2026-12-15: Read the player's facts and the battle that is ready through the frame's exchange
 #      Paulinchen  2026-11-18: Checked that a guest's characters act as often as their owner's game rolled, up to their most actions
 #      Paulinchen  2026-11-08: Checked the looks the status window's rows take through the Mod Framework's row patch
@@ -609,8 +611,8 @@ MGQ_MpBattlesSync::Live.escaped(scene)
 check("one whose escape failed stays", $sent.size, 0)
 check("in co-op every player tries to escape as in any battle", MGQ_MpBattlesSync::Live.escape_leaves?, false)
 
-# Leaving a story's battle without escape loses it for the player alone, since its event has no
-# branch for an escape; any other battle is left as an escape.
+# Leaving a battle the game says cannot be fled loses it for the player alone; any other battle is
+# left as an escape.
 # The defeat scene the battle picked and its enemy.
 class Game_Temp; attr_accessor :lose_event_id, :lose_event_enemy_id; end
 # An enemy whose defeat scene is 6000 plus its id.
@@ -621,24 +623,22 @@ $data_common_events[6031] = $data_common_events[6032] = $data_common_events[6099
 $game_temp.lose_event_id = 6031
 # Notes the defeat in $defeated.
 def BattleManager.process_defeat; $defeated = true; end
-scene.instance_variable_set(:@info_viewport, Struct.new(:visible).new(true))
-leave = lambda do |event_proc, can_escape|
-  MGQ_MpGame.set(BattleManager, :event_proc, event_proc)
-  MGQ_MpGame.set(BattleManager, :can_escape, can_escape)
+scene.instance_variable_set(:@info_viewport, InfoViewport.new(true))
+leave = lambda do |can_flee|
+  $cannot_flee = !can_flee
   $sent.clear
   $aborted = $defeated = false
   offer = MGQ_MpBattlesSync::Live.leaving_loses?
   MGQ_MpBattlesSync::Live.forfeit(scene)
   [offer, $aborted, $defeated, $sent.map { |_, message| message["battle"] }]
 end
-check("leaving a story's battle without escape loses it here, the others told the player left",
-      leave.call(proc {}, false), [true, false, true, ["leave"]])
-check("leaving one the party may escape, or a battle no event started, is an escape",
-      [leave.call(proc {}, true), leave.call(nil, false)], [[false, true, false, ["leave"]], [false, true, false, ["leave"]]])
+check("leaving a battle the game says cannot be fled loses it here, the others told the player left",
+      leave.call(false), [true, false, true, ["leave"]])
+check("leaving one the party may flee is an escape", leave.call(true), [false, true, false, ["leave"]])
 picked = [nil, 9999, 6099].map do |stale|
   $game_temp.lose_event_id = stale
   $game_temp.lose_event_enemy_id = nil
-  left = leave.call(proc {}, false)
+  left = leave.call(false)
   [left[2], [6031, 6032].include?($game_temp.lose_event_id), $game_temp.lose_event_enemy_id == $game_temp.lose_event_id - 6000]
 end
 check("a guest leaving it takes a defeat scene of this battle's enemies, whether it had none or a former battle's",
@@ -646,15 +646,15 @@ check("a guest leaving it takes a defeat scene of this battle's enemies, whether
 $data_common_events[6031] = $data_common_events[6032] = nil
 $game_temp.lose_event_id = nil
 $log.clear
-check("and leaves it as an escape when none of them has a scene this game knows", [leave.call(proc {}, false)[1, 2], $log.grep(/leaves it as an escape/).size], [[true, false], 1])
+check("and leaves it as an escape when none of them has a scene this game knows", [leave.call(false)[1, 2], $log.grep(/leaves it as an escape/).size], [[true, false], 1])
 $data_common_events[6031] = $data_common_events[6032] = :scene
 role = MGQ_MpBattlesSync.instance_variable_get(:@role)
 MGQ_MpBattlesSync.instance_variable_set(:@role, :host)
 $game_temp.lose_event_id = 6031
 $game_temp.lose_event_enemy_id = 31
-check("a host leaving it keeps the defeat scene its battle picked", [leave.call(proc {}, false)[2], $game_temp.lose_event_id, $game_temp.lose_event_enemy_id], [true, 6031, 31])
+check("a host leaving it keeps the defeat scene its battle picked", [leave.call(false)[2], $game_temp.lose_event_id, $game_temp.lose_event_enemy_id], [true, 6031, 31])
 MGQ_MpBattlesSync.instance_variable_set(:@role, role)
-MGQ_MpGame.set(BattleManager, :event_proc, nil)
+$cannot_flee = false
 
 $turn_ends = 0
 $commands_phase = false

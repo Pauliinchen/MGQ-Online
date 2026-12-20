@@ -1614,8 +1614,8 @@ module MGQ_MpBattlesSync
     # What the box says once it offers to leave, the cancel key as the player bound it filled in.
     LEAVE_TEXT = "Press %s to leave the battle."
 
-    # What the box says once it offers to leave a story's battle, which the player then loses, the
-    # cancel key filled in.
+    # What the box says once it offers to leave a battle the game says cannot be fled, which the
+    # player then loses (see Live.leaving_loses?), the cancel key filled in.
     LEAVE_LOSES_TEXT = "Press %s to leave and lose the battle."
 
     # What the box says once it offers to leave while the host waits for the commands, where cancel
@@ -1625,7 +1625,7 @@ module MGQ_MpBattlesSync
     # What the player is asked before they leave the battle.
     LEAVE_QUESTION = "Leave the battle?"
 
-    # What the player is asked before they leave a story's battle, which they then lose.
+    # What the player is asked before they leave a battle that cannot be fled, which they then lose.
     LEAVE_LOSES_QUESTION = "Leave the battle? You lose it, and the others fight on."
 
     # The answer to the leave question that leaves.

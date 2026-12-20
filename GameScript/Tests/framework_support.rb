@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-23: Stood in for the game's window base before the framework loads, whose speech bubbles measure with it
 #      Paulinchen  2026-12-21: Named the framework's folders of scripts as its loader names them
+#      Paulinchen  2026-12-20: Kept the Mod Framework's log and crash reports out of the checkout
 #      Paulinchen  2026-12-14: Named the framework's copy as its folder, whose files its look without the DLL reads
 #                            - Stood in for the game's window base, which the framework's windows ask what they show against
 #      Paulinchen  2026-12-09: Stood in for the game's rectangle, which the Mod Framework's drawing makes as it loads
@@ -122,6 +123,9 @@ def load_framework
   names = loader[/SCRIPTS = %w\[(.*?)\]/m, 1].split
   names.each { |name| load File.join(FRAMEWORK_DIR, "Scripts", "#{name}.rbx") }
   Mod_Framework::Log.define_singleton_method(:write) { |line| $framework_log << line.to_s; nil }
+  # The log and a crash report stay in the test, never written into the checkout.
+  Mod_Framework::Log.define_singleton_method(:flush) { nil }
+  Mod_Framework::Log.define_singleton_method(:write_crash) { |_lines| nil }
   record_layout_registrations
   # The look the game's start puts to use, before any mod's screen draws.
   Mod_Framework::UI::Engine::Theme.load

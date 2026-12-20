@@ -2,6 +2,8 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Dropped the held writes of an event the crash guard ended
+#                            - Counted a defeat the crash guard finished as lost, as the game's defeat counts it
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-09: Found the common event of a running list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Noted each read of the player, their vehicle, an event's place, the timer and the map a run's command makes as it reads, so a replay follows the opener
@@ -107,11 +109,13 @@ module MGQ_MpStoryKeys
 
   # The topics of a Raid World's run still going, see StoryTrack.Held.cs in the DLL: a frame's
   # writes it holds, its end, which sends them, the end of one whose lost raid boss fight waits to
-  # be fought again, which drops them but the whole world's, and its battle won or going on, or put
-  # back by the game's retry, which drops the battle's writes.
+  # be fought again, which drops them but the whole world's, the end of one the crash guard ended,
+  # which drops them all, and its battle won or going on, or put back by the game's retry, which
+  # drops the battle's writes.
   HOLD_TOPIC = "story.run_hold"
   RUN_END_TOPIC = "story.run_end"
   RUN_LOST_TOPIC = "story.run_lost"
+  RUN_DROP_TOPIC = "story.run_drop"
   BATTLE_ON_TOPIC = "story.run_battle_on"
   BATTLE_RETRY_TOPIC = "story.run_battle_retry"
 
@@ -1248,6 +1252,34 @@ module MGQ_MpStoryKeys
     log("the raid boss fight of #{run.site.inspect} was lost and waits to be fought again: its story writes never reach the world, but the whole world's") if run.lost
   end
 
+  # Follows a rescue of the Mod Framework's crash guard: a defeat it finished counts as lost as the
+  # game's own defeat counts it (see battle_lost), the map's event that defeat stopped included, and
+  # the other events it ended drop their runs.
+  #
+  # @param rescued [Mod_Framework::CrashGuard::Rescue] The rescue.
+  def self.rescued(rescued)
+    lost = rescued.ending == :defeat ? $game_map.interpreter : nil
+    battle_lost if lost
+    rescued.ended.each { |interpreter| guard_ended(interpreter) unless interpreter.equal?(lost) }
+  end
+
+  # Drops the run of an event the Mod Framework's crash guard ended after a script error: the writes
+  # it held never go, and what its commands left of the stack of running interpreters goes too. The
+  # writes of this frame made outside the run go as every frame's do.
+  #
+  # @param interpreter [Game_Interpreter] The event's interpreter.
+  def self.guard_ended(interpreter)
+    @stacks.delete(interpreter.object_id)
+    run = @runs.delete(interpreter.object_id)
+    return unless run
+
+    flush
+    MGQ_Multiplayer::Bridge.stage(RUN_DROP_TOPIC, run.number)
+    log("the crash guard ended the event of #{run.site.inspect}: its story writes never reach the world")
+  rescue => e
+    log_once([:guard_ended, e.class], "dropping the run of an event the crash guard ended failed: #{e.class}: #{e.message}")
+  end
+
   # Notes a lost battle that cut off the event of the map's own interpreter, as the game's defeat
   # clears it unless the event goes on after a defeat, and whose raid boss fight waits to be fought
   # again (MGQ_MpRaidFreeze.fight_waits?): that run's writes never go but the whole world's, once it
@@ -1619,6 +1651,7 @@ begin
   # the shared keys before it writes them and the keys its scripts read.
   MGQ_MpHooks.after(Game_Interpreter, :setup, "story_keys", :world => true) { |*args| MGQ_MpStoryKeys.run_set_up(self, args[0]) }
   MGQ_MpHooks.after(Game_Interpreter, :run, "story_keys", :world => true) { MGQ_MpStoryKeys.run_ended(self) }
+  MGQ_MpHooks.on_rescue("story_keys", :world => true) { |rescued| MGQ_MpStoryKeys.rescued(rescued) }
   MGQ_MpHooks.before(Game_Switches, :[]=, "story_keys", :world => true) { |id, _value| MGQ_MpStoryKeys.before_write(self, 0, id) }
   MGQ_MpHooks.before(Game_Variables, :[]=, "story_keys", :world => true) { |id, _value| MGQ_MpStoryKeys.before_write(self, 1, id) }
   MGQ_MpHooks.before(Game_SelfSwitches, :[]=, "story_keys", :world => true) { |key, _value| MGQ_MpStoryKeys.before_write(self, 2, key) }

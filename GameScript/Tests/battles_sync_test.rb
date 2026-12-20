@@ -2,6 +2,10 @@
 #  battles_sync_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Checked that a live battle the crash guard ends is left as fleeing leaves it
+#                            - Checked that a co-op battle the party cannot flee counts as lost for the player the guard rescues
+#                            - Checked that the guard's dialog names how leaving it ended
+#                            - Checked that a co-op guest whose escape the guard finishes tells the host they left
 #      Paulinchen  2026-11-14: Checked that a call of the host's whose action result names no battler of this battle plays with the result's own battler
 #      Paulinchen  2026-11-13: Checked that a call naming a character outside the battle is recorded as what it does
 #      Paulinchen  2026-11-11: Dropped the check of the items used up, which only checked the party's stand-in
@@ -223,6 +227,74 @@ playback.sprite_effect(monster, :collapse)
 check("a PvP opponent stays as a silhouette", monster.sprite_effect_type, :whiten)
 check("and no player of the other side is offered as a recruit", $game_troop.dead_enemies, [monster])
 sync.finish
+
+# A script error the Mod Framework's crash guard rescues the player from ends a live battle as
+# fleeing it does: a co-op guest leaves and the host fights on, a duel's player forfeits it.
+# Takes the screen the guard goes to as the scene that runs.
+def SceneManager.goto(scene_class); $scene_now = scene_class.new; end
+# Forgets the screens called before, which this stand-in keeps none of.
+def SceneManager.clear; end
+# Ends the battle at its end, as the game's end does, which the guard checks after a rescue.
+module BattleManager
+  class << self; alias_method :battle_end_counted, :battle_end; end
+  def self.battle_end(result); battle_end_counted(result); $ending = true; end
+end
+# Notes an escape in $aborted and a defeat in $defeated, each ending the battle as the game's does.
+def BattleManager.process_abort; $aborted = true; battle_end(1); end
+def BattleManager.process_defeat; $defeated = true; battle_end(2); end
+# The guard follows the battle's ends as the game runs, so the end fleeing begins is the one it finishes.
+# Stands in for the game's scene loop and events, which the guard follows too.
+class Scene_Base; def main; end; def post_start; end unless method_defined?(:post_start); end
+class Game_Interpreter; def create_fiber; end; end
+Mod_Framework::CrashGuard.install
+guarded = lambda do |mode, cannot_flee = false, ending = nil|
+  $cannot_flee = cannot_flee
+  $ending = nil
+  $game_party.own ||= []
+  $my_seat = 2
+  MGQ_MpOverworldSync::Peers.all.replace([MGQ_MpOverworldSync::Peers::Peer.new(0, { "name" => "Host" }, nil, false)])
+  sync.join_world(:guest, "g#{mode}", [0], "Host", mode)
+  sync.battle_started
+  failed = Scene_Battle.new
+  failed.instance_variable_set(:@info_viewport, InfoViewport.new(true))
+  $scene_now = failed
+  MGQ_MpGame.set(BattleManager, :event_proc, nil)
+  # The map came back after the rescue before, and the guard's window for a second error is over.
+  Mod_Framework::CrashGuard.instance_variable_set(:@returning, false)
+  Mod_Framework::CrashGuard.instance_variable_set(:@back_at, nil)
+  $sent.clear
+  $aborted = $defeated = false
+  error = begin; nil.hp; rescue NoMethodError => e; e; end
+  rescued = nil
+  Mod_Framework::CrashGuard.ending_began(ending)
+  left = logged_lines { rescued = Mod_Framework::CrashGuard.rescue_from(failed, error) }.grep(/leaves the live battle/).map { |line| line[/: ([^:]*)\z/, 1] }
+  $cannot_flee = false
+  $ending = nil
+  sync.finish
+  went = $scene_now.class
+  $scene_now = scene
+  $my_seat = 0
+  MGQ_MpOverworldSync::Peers.all.clear
+  told = Mod_Framework::CrashGuard.instance_variable_get(:@telling)
+  [rescued, $sent.map { |seat, message| [seat, message["battle"]] }, $aborted, went, told && told[0][/stopped (.+?)\. /, 1], left, $defeated]
+end
+check("a co-op battle the crash guard ends is left as fleeing leaves it, the host told that alone, the dialog naming it left",
+      guarded.call(:coop), [true, [[0, "leave"]], true, Scene_Map, "the battle, which you left while the others fight on",
+                         ["the others fight on"], false])
+check("a duel the crash guard ends is forfeited as fleeing forfeits it, the dialog naming it forfeited",
+      guarded.call(:pvp), [true, [[0, "forfeit"]], true, Scene_Map, "the duel, which you forfeited", ["the battle is lost"], false])
+# The defeat scene this game knows for the battle's enemies, which a player who cannot flee loses with.
+class Game_Temp; attr_accessor :lose_event_id, :lose_event_enemy_id; end
+class Game_Enemy; def lose_event_id; 6040; end; def id; @enemy_id; end; end
+known_events = $data_common_events
+$data_common_events = []
+$data_common_events[6040] = :scene
+check("a co-op battle the party cannot flee is lost for the player the crash guard rescues, as dying in it is, the host told they left",
+      guarded.call(:coop, true), [true, [[0, "leave"]], false, Scene_Map, "the battle, which you left and which counts as lost for you alone",
+                                  ["the others fight on, it counts as lost here"], true])
+$data_common_events = known_events
+check("a co-op guest whose escape got away, its abort stopped by a script error, tells the host they left",
+      guarded.call(:coop, false, :abort).first(4), [true, [[0, "leave"]], false, Scene_Map])
 
 # Takes events through the DLL's intake of the host's stream, as one send.
 #

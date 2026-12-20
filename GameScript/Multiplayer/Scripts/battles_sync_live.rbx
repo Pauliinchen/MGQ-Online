@@ -2,6 +2,12 @@
 #  battles_sync_live.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Read the rule of fleeing from the Mod Framework's crash guard, the game's Escape rule without it
+#      Paulinchen  2026-12-20: Left the live battle the crash guard ends as fleeing it does
+#                            - Told how leaving a live battle ended, which the crash guard's dialog names
+#                            - Left a live battle once only, and as lost for this player when the game says it cannot be fled
+#                            - Lost a co-op battle the game says cannot be fled for the player who leaves it, bound or in a challenge too
+#                            - Told the host that a guest left whose escape the crash guard finished
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-14: Read the held message skip from the Mod Framework's Skip Messages hotkey
 #      Paulinchen  2026-11-11: Handed every change of the gold and items of another player's character in a co-op battle to its owner's bag
@@ -327,6 +333,8 @@ module MGQ_MpBattlesSync
       MGQ_MpHooks.around(BattleManager.singleton_class, :judge_win_loss, "battles_sync_live live", :world => true) do |_manager, _args, original|
         MGQ_MpBattlesSync.guest? ? false : original.call
       end
+
+      MGQ_MpHooks.on_rescue("battles_sync_live live", :world => true) { |rescued| Live.rescued(rescued) if rescued.screen == :battle }
     end
 
     # Hooks the calls whose lines each game writes in its own language: the host records them as
@@ -576,6 +584,16 @@ module MGQ_MpBattlesSync
     # The game's message_skip_mode of the Instant skip, which passes a message at once while the
     # skip is held.
     INSTANT_SKIP = 3
+
+    # What the crash guard's dialog names as stopped, by how leaving the live battle ended (see
+    # forfeit).
+    RESCUED = { :left => "the battle, which you left while the others fight on",
+                :lost => "the battle, which you left and which counts as lost for you alone",
+                :forfeited => "the duel, which you forfeited" }
+
+    # The live battle this player left and how (see forfeit), [battle, outcome], so leaving it is
+    # never posted twice; nil before the first.
+    @forfeited = nil
 
     # Frames a battle message waits before the window's message_pause_input counts, as the game's
     # own message pause waits that long before it reads the buttons.
@@ -1185,50 +1203,90 @@ module MGQ_MpBattlesSync
     end
 
     # Leaves a live battle at once: a PvP battle is lost, without the chance of failing; a co-op
-    # player leaves the battle, which the others fight on, and loses a story's battle they cannot
-    # escape (see story_battle?) with a defeat scene of its enemies, or leaves it as an escape when
-    # none of them has one this game knows.
+    # player leaves the battle, which the others fight on, and loses one the game says cannot be fled
+    # (see leaving_loses?) with a defeat scene of its enemies, or leaves it as an escape when none of
+    # them has one this game knows.
     #
     # @param scene [Scene_Battle] The battle.
+    # @return [Symbol] How it ended: :left (the others fight on), :lost (left and lost for this
+    #   player alone) or :forfeited.
     def self.forfeit(scene)
-      MGQ_MpGame.get(scene, :info_viewport).visible = false
+      lost = leaving_loses?
+      # A battle whose screen failed as it started has no viewport, and one under a screen it opened
+      # has it disposed.
+      viewport = MGQ_MpGame.get(scene, :info_viewport)
+      viewport.visible = false if viewport && !::Mod_Framework::UI.freed?(viewport)
       # A team duel's guest leaves it, and another player of their side takes their characters over.
       kind = MGQ_MpBattlesSync.coop? || (MGQ_MpBattlesSync.team? && MGQ_MpBattlesSync.guest?) ? "leave" : "forfeit"
-      lost = leaving_loses?
-      outcome = kind == "leave" ? "the others fight on#{lost ? ', the story counts it as lost here' : ''}" : "the battle is lost"
+      outcome = kind == "leave" ? "the others fight on#{lost ? ', it counts as lost here' : ''}" : "the battle is lost"
       MGQ_MpBattlesSync.log("this player leaves the live battle in turn #{MGQ_MpBattlesSync.turn}: #{outcome}")
+      @forfeited = [scene, kind == "leave" ? :left : :forfeited]
       Channel.post(kind)
-      return BattleManager.process_abort unless lost
+      if lost && lose_alone
+        @forfeited[1] = :lost
+        BattleManager.process_defeat
+        return :lost
+      end
 
-      # The guests fight on, so the stream ends as an abort for them; the defeat is this game's alone.
+      BattleManager.process_abort
+      @forfeited[1]
+    end
+
+    # Readies a defeat of this game's alone as a co-op player leaves a battle that cannot be fled:
+    # the guests fight on, so the stream ends as an abort for them, and a defeat scene this game
+    # knows is picked.
+    #
+    # @return [Boolean] Whether the defeat can play; false to leave as an escape, as no enemy of the
+    #   battle has a defeat scene here.
+    def self.lose_alone
       if Recorder.active?
         Recorder.event("end", "process_abort", $game_temp.lose_event_id, $game_temp.lose_event_enemy_id)
         Recorder.finish(1)
       end
-      unless pick_defeat_scene(!MGQ_MpBattlesSync.guest?)
-        MGQ_MpBattlesSync.log("no enemy of the battle has a defeat scene here: the player leaves it as an escape")
-        return BattleManager.process_abort
-      end
+      return true if pick_defeat_scene(!MGQ_MpBattlesSync.guest?)
 
-      BattleManager.process_defeat
+      MGQ_MpBattlesSync.log("no enemy of the battle has a defeat scene here: the player leaves it as an escape")
+      false
     end
 
-    # Reports whether the battle is one a story event started and the player cannot escape.
+    # Leaves the live battle the Mod Framework's crash guard rescues this player from as fleeing it
+    # does, see forfeit; the guard's dialog names how it ended. A battle this player left already is
+    # not left again, and an end the game had begun is the guard's to finish, where a co-op guest's
+    # escape that got away tells the others still.
     #
-    # Ended by an abort, the game counts it as an escape, which such an event has no branch for, so
-    # the story would play on as if the battle was won.
-    #
-    # @return [Boolean] Whether it is.
-    def self.story_battle?
-      !MGQ_MpGame.get(BattleManager, :event_proc).nil? && !MGQ_MpGame.get(BattleManager, :can_escape)
+    # @param rescued [Mod_Framework::CrashGuard::Rescue] The rescue, of the battle.
+    def self.rescued(rescued)
+      battle = rescued.battle
+      return unless battle && MGQ_MpBattlesSync.live?
+
+      if @forfeited && @forfeited[0].equal?(battle)
+        MGQ_MpBattlesSync.log("the crash guard rescues this player after they left the live battle, which stays left")
+        return rescued.outcome = RESCUED[@forfeited[1]]
+      end
+      if rescued.ending
+        MGQ_MpBattlesSync.log("the battle's #{rescued.ending} was under way, which the crash guard finishes")
+        got_away if rescued.ending == :abort
+        return
+      end
+
+      MGQ_MpBattlesSync.log("the crash guard ends the live battle for this player as fleeing it does")
+      rescued.outcome = RESCUED[forfeit(battle)]
     end
 
     # Reports whether leaving the live battle now loses it for the player though the others fight
-    # on, see forfeit.
+    # on, see forfeit: a co-op battle that cannot be fled by the Mod Framework's rule of fleeing
+    # (CrashGuard.fleeable?: the game's Escape command, which counts a bound party and a challenge,
+    # and a party that has not fallen); with a framework that has no crash guard, by the game's
+    # Escape command alone.
     #
+    # @remarks Ended by an abort, the game counts it as an escape, which a story event that forbids
+    #   escaping has no branch for, so the story would play on as if the battle was won.
     # @return [Boolean] Whether it does.
     def self.leaving_loses?
-      MGQ_MpBattlesSync.coop? && story_battle?
+      return false unless MGQ_MpBattlesSync.coop?
+
+      guarded = defined?(::Mod_Framework::CrashGuard) && ::Mod_Framework::CrashGuard.respond_to?(:fleeable?)
+      !(guarded ? ::Mod_Framework::CrashGuard.fleeable? : BattleManager.can_escape?)
     end
 
     # Reports whether Escape leaves the live battle at once: in a PvP battle. In a co-op battle each
@@ -1248,7 +1306,12 @@ module MGQ_MpBattlesSync
 
       away = scene.scene_changing?
       MGQ_MpBattlesSync.log("tried to escape as #{MGQ_MpBattlesSync.role} in turn #{MGQ_MpBattlesSync.turn}: #{away ? 'got away' : 'failed'}")
-      Channel.post("leave") if MGQ_MpBattlesSync.coop? && MGQ_MpBattlesSync.guest? && away
+      got_away if away
+    end
+
+    # Tells the host that this co-op guest got away, so the others fight on without them.
+    def self.got_away
+      Channel.post("leave") if MGQ_MpBattlesSync.coop? && MGQ_MpBattlesSync.guest?
     end
   end
 end

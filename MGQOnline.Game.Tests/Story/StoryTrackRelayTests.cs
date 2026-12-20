@@ -2,6 +2,7 @@
 //  StoryTrackRelayTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Checked that none of the writes of an event the crash guard ended reach another game
 //      Paulinchen  2026-11-18: Expected a frozen fight to reach the other game without the story values its earlier release's record held
 //      Paulinchen  2026-11-13: Checked that a watcher keeps the story values a won telling's scene showed and puts back those of a lost boss fight but its affection
 //                            - Checked that the game's retry of a lost battle drops the lost attempt's battle writes and sends the won attempt's
@@ -309,6 +310,28 @@ public sealed class StoryTrackRelayTests : IDisposable
         Pump();
 
         Assert.Equal([new("v3005", "n40")], bob.Take()!.Keys);
+        Assert.Equal((0, 0), (alice.Held, alice.Unanswered));
+    }
+
+    /// <summary>
+    /// Asserts that none of the writes of an event the crash guard ended after a script error reach
+    /// another game, while the next event's do.
+    /// </summary>
+    [Fact]
+    public void AnEventTheCrashGuardEnded_SendsNoneOfItsWrites()
+    {
+        Assert.SkipWhen(relay is null, "Node is not installed.");
+        StoryTrack alice = Join("a1", 0, true, new Dictionary<string, string> { ["v1001"] = "n5" });
+        StoryTrack bob = Join("b2", 1, false, new Dictionary<string, string> { ["v1001"] = "n5" });
+        bob.Take();
+
+        alice.Hold(1, false, 10, [new StoryWrite("v1062", "n7", "map:7:39:1"), new StoryWrite("s7096", "1", "map:7:39:1")]);
+        alice.DropRun(1);
+        alice.Hold(2, false, 12, [new StoryWrite("v1001", "n6", "map:7:40:1")]);
+        alice.EndRun(2);
+        Pump();
+
+        Assert.Equal([new("v1001", "n6")], bob.Take()!.Keys);
         Assert.Equal((0, 0), (alice.Held, alice.Unanswered));
     }
 

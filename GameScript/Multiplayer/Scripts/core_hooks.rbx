@@ -2,6 +2,7 @@
 #  core_hooks.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Ran a script's block as the Mod Framework's crash guard rescues the game
 #      Paulinchen  2026-12-15: Handed every hook to the Mod Framework's hooks, which take one whose gate is off out of the game's method
 #                            - Added the gate of the hooks that do nothing while no world is open
 #                            - Dropped skip and report, which the Mod Framework's lending wraps and its log replace
@@ -119,6 +120,19 @@ module MGQ_MpHooks
   def self.around(owner, name, script, options = {}, &body)
     Mod_Framework::Hooks.around(owner, name, script, self, gated(options).merge(:lend => options[:lend] == true), &body)
     keep_plain(owner, name, script)
+  end
+
+  # Runs a block as the Mod Framework's crash guard rescues the game, before it ends a battle or an
+  # event, see Mod_Framework::CrashGuard.on_rescue; nothing with a Mod Framework that has no guard.
+  #
+  # @param script [String] Who registers.
+  # @param options [Hash] :world (true for a block that does nothing while no world is open).
+  # @yieldparam rescued [Mod_Framework::CrashGuard::Rescue] The rescue.
+  def self.on_rescue(script, options = {}, &block)
+    return log("#{script}: the Mod Framework has no crash guard") unless defined?(::Mod_Framework::CrashGuard)
+
+    gate = gated(options)[:gate]
+    ::Mod_Framework::CrashGuard.on_rescue(script, :log => self) { |rescued| block.call(rescued) if ::Mod_Framework::Hooks.gate_on?(gate) }
   end
 
   # Names the gate a hook runs behind as the Mod Framework's hooks take it.

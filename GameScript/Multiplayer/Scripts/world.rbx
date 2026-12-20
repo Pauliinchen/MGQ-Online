@@ -2,6 +2,7 @@
 #  world.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Told the crash report of a rescue the open world's mode and this player's part in it
 #      Paulinchen  2026-12-15: Put the hooks of an open world into the game's methods as it opens
 #      Paulinchen  2026-12-09: Counted the commands of each common event for the fingerprint through the Mod Framework, which leaves them packed
 #      Paulinchen  2026-11-18: Left a Discord invite taken during a game to the title, which the way back no longer restarts
@@ -248,6 +249,19 @@ module MGQ_MpWorld
 
   # What starts this script's lines in the log.
   LOG_TAG = "world"
+
+  # Adds the open world's mode and this player's part in it to the crash report of a rescue,
+  # nothing that names a player, an address or a world; a part that cannot be read says so, since a
+  # failing on_rescue block would close the game.
+  #
+  # @param rescued [Mod_Framework::CrashGuard::Rescue] The rescue.
+  def self.note_crash(rescued)
+    part = MGQ_MpCoopStory.follows_leader? ? "follows the leader's story" : "plays their own story"
+    live = MGQ_MpBattlesSync.live? ? ", in a live #{MGQ_MpBattlesSync.coop? ? 'co-op battle' : 'duel'} as #{MGQ_MpBattlesSync.host? ? 'host' : 'guest'}" : ""
+    rescued.note("MGQ Online", "#{raid? ? 'Raid World' : 'Classic world'}, #{part}#{live}")
+  rescue => e
+    rescued.note("MGQ Online", "(could not be read: #{e.class})")
+  end
 
   # Reports whether a world is open, which the game's saves then belong to.
   #
@@ -2249,6 +2263,9 @@ begin
 
   # A world's new game that asked something first has started once the game sets it up.
   MGQ_MpHooks.before(DataManager.singleton_class, :setup_new_game, "world") { MGQ_MpWorld.new_game_started }
+
+  # A rescue of the Mod Framework's crash guard notes the world in its crash report.
+  MGQ_MpHooks.on_rescue("world", :world => true) { |rescued| MGQ_MpWorld.note_crash(rescued) }
 rescue => e
   MGQ_MpWorld.log("title hooks FAILED: #{e.class}: #{e.message}")
 end

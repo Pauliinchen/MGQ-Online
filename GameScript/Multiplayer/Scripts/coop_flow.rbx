@@ -2,6 +2,7 @@
 #  coop_flow.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Put back what an event the crash guard ended in a world would have
 #      Paulinchen  2026-11-07: Erased the pictures a loaded world save shows at once while no event runs
 #      Paulinchen  2026-11-05: Created
 #
@@ -220,6 +221,17 @@ module MGQ_MpFlowGuard
     log("put back what the player's own event would have, since #{reason}: #{done.empty? ? 'nothing' : done.join(', ')}")
   rescue => e
     log("putting back what the player's own event would have failed: #{e.class}: #{e.message}")
+  end
+
+  # Puts back what an event of the map's interpreter that the Mod Framework's crash guard ends would
+  # have put back itself, from its failed command on, see cut.
+  #
+  # @param interpreter [Game_Interpreter] The event's interpreter.
+  def self.guard_ended(interpreter)
+    return unless $game_map && interpreter.equal?($game_map.interpreter)
+
+    list = MGQ_MpGame.get(interpreter, :list)
+    cut(list, MGQ_MpGame.get(interpreter, :index).to_i, "the crash guard ended it after a script error") if list
   end
 
   # Puts back what an event the mod keeps from starting would have, such as the light of a screen
@@ -606,6 +618,7 @@ begin
     MGQ_MpHooks.after(Game_Picture, name, "coop_flow") { |*_args| MGQ_MpFlowGuard.picture(self, name) }
   end
   MGQ_MpHooks.after(Game_Map, :update, "coop_flow") { MGQ_MpFlowGuard.update }
+  MGQ_MpHooks.on_rescue("coop_flow", :world => true) { |rescued| rescued.ended.each { |interpreter| MGQ_MpFlowGuard.guard_ended(interpreter) } }
 
   # A loaded save and a new game bring their own state, so nothing of the player's own scene is put
   # back; a loaded save's own scene is taken once the game runs on from it.
