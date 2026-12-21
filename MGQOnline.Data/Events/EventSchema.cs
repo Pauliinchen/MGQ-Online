@@ -2,6 +2,7 @@
 //  EventSchema.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Added the table of the maps the game's split party plays on, as version 4
 //      Paulinchen  2026-11-01: Keyed the branches of a choice by their first command too, since an extended choice's answer may run several
 //      Paulinchen  2026-10-31: Added the table of the pairs the one-time repair of stuck saves completes, as version 2
 //                            - Added the tables of the lists that give and of the branches of each choice, as version 3
@@ -26,7 +27,7 @@ public static class EventSchema
     /// <summary>
     /// The version of the tables, which a store reads only when the file holds the same.
     /// </summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>
     /// Where a game folder holds the file the mod ships.
@@ -174,6 +175,7 @@ public static class EventSchema
         CREATE TABLE repair_pairs(map_id INTEGER NOT NULL, event_id INTEGER NOT NULL, page_no INTEGER NOT NULL, letter TEXT NOT NULL,
             switch_id INTEGER NOT NULL, PRIMARY KEY(map_id, event_id, page_no, letter, switch_id)) WITHOUT ROWID;
         CREATE TABLE gives(list_id INTEGER PRIMARY KEY);
+        CREATE TABLE split_party_maps(map_id INTEGER PRIMARY KEY);
         CREATE TABLE choice_branches(list_id INTEGER NOT NULL, idx INTEGER NOT NULL, branch INTEGER NOT NULL, first_idx INTEGER NOT NULL,
             last_idx INTEGER NOT NULL, holdings TEXT NOT NULL, PRIMARY KEY(list_id, idx, branch, first_idx)) WITHOUT ROWID;
 

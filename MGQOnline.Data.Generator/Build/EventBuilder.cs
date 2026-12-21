@@ -2,6 +2,7 @@
 //  EventBuilder.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Derived the maps the game's split party plays on, as version 6
 //      Paulinchen  2026-11-05: Read the game's extended choices as choices, by the variable the game's scripts name for their answers, as version 5
 //      Paulinchen  2026-10-31: Failed the build on a command or script root the story replay does not class
 //                            - Wrote the pairs the one-time repair of stuck saves completes, as version 3
@@ -51,7 +52,7 @@ internal static class EventBuilder
     /// <summary>
     /// The generator's version, which grows with each change of what it writes.
     /// </summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     /// <summary>
     /// The command that marks a common event, which the game puts first in every common event's list.

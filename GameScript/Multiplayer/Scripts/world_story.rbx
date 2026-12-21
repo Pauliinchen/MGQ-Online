@@ -2,6 +2,7 @@
 #  world_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Told whether the player stands on a map of the collab scenario and read its chapters from the story ids
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote the relay's switches through the story's one writer past the game's setters
@@ -194,9 +195,6 @@ module MGQ_MpWorldStory
   # The game's switch that refuses every recruit ("Ally Rejection"), on from the new game until Lime
   # joins and while the Pocket Castle's collab scenario runs, each player's own in a Raid World.
   ALLY_REJECTION = 3
-
-  # The collab scenario's chapters (Collab:C1 to C12), all 0 before it starts.
-  COLLAB_VARIABLES = 1201..1212
 
   # The first chapter's step once the White Rabbit arrived in the Pocket Castle, whose arrival plays
   # on its own while the chapter is below it.
@@ -843,10 +841,27 @@ module MGQ_MpWorldStory
   # @param event [Game_Event] The event that starts.
   # @return [Boolean] Whether it refused it.
   def self.collab_refused?(event)
-    return false unless active? && $game_map.map_id == COLLAB_START[0] && event.id == COLLAB_START[1] && $game_variables[COLLAB_VARIABLES.first].to_i < COLLAB_STARTED
+    first = collab_variables.first
+    return false unless first && active? && $game_map.map_id == COLLAB_START[0] && event.id == COLLAB_START[1] && $game_variables[first].to_i < COLLAB_STARTED
 
     MGQ_MpOverworldSync.notice("The collab scenario is turned off in Raid Worlds.")
     true
+  end
+
+  # Lists the variables of the collab scenario's chapters (Collab:C1 to C12), all 0 before it
+  # starts, from the story ids.
+  #
+  # @return [Array<Integer>] Their ids, empty while the DLL hands no story ids.
+  def self.collab_variables
+    first, last = MGQ_MpStoryIds.collab_variables
+    first && last ? (first..last).to_a : []
+  end
+
+  # Reports whether the player stands on a map of the collab scenario.
+  #
+  # @return [Boolean] Whether they do.
+  def self.on_collab_map?
+    COLLAB_MAPS.any? { |maps| maps === $game_map.map_id }
   end
 
   # Ends the Pocket Castle's collab scenario for a player still on its maps once the world's story
@@ -856,8 +871,10 @@ module MGQ_MpWorldStory
   #
   # @return [Boolean] Whether it ended it.
   def self.leave_cleared_collab
-    return false unless COLLAB_MAPS.any? { |maps| maps === $game_map.map_id }
-    return false unless COLLAB_VARIABLES.all? { |id| $game_variables[id].to_i <= (id == COLLAB_VARIABLES.first ? COLLAB_ARRIVED : 0) }
+    return false unless on_collab_map?
+    chapters = collab_variables
+    return false if chapters.empty?
+    return false unless chapters.all? { |id| $game_variables[id].to_i <= (id == chapters.first ? COLLAB_ARRIVED : 0) }
 
     interpreter = $game_map.interpreter
     interpreter.release_temp_actors if $game_party.respond_to?(:temp_actors_use?) && $game_party.temp_actors_use?

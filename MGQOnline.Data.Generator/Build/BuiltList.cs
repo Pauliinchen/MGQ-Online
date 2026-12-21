@@ -2,6 +2,7 @@
 //  BuiltList.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Carried the maps its scripts start the split party on
 //      Paulinchen  2026-11-01: Carried its extended choices
 //      Paulinchen  2026-10-31: Carried the roots of its scripts for the story replay's gate
 //                            - Carried its scripts that touch what a player holds
@@ -67,6 +68,7 @@ internal sealed record ScriptSelfSwitches(IReadOnlyList<ScriptSelfSwitch> Turned
 /// <param name="SelfSwitchScripts">What its scripts do to self switches.</param>
 /// <param name="HoldingScripts">Its scripts that add to or take from what a player holds.</param>
 /// <param name="ExChoices">Its extended choices.</param>
+/// <param name="SplitPartyStarts">The maps its scripts start the split party's parties on.</param>
 internal sealed record BuiltList(
     ListRow Site,
     EventCommand[] Commands,
@@ -75,7 +77,8 @@ internal sealed record BuiltList(
     IReadOnlyList<string> ScriptRoots,
     ScriptSelfSwitches SelfSwitchScripts,
     IReadOnlyList<HoldingScript> HoldingScripts,
-    IReadOnlyList<ExChoice> ExChoices);
+    IReadOnlyList<ExChoice> ExChoices,
+    IReadOnlyList<int> SplitPartyStarts);
 
 /// <summary>
 /// Reads what a list's script lines tell by their texts.
@@ -122,6 +125,18 @@ internal static partial class ScriptTexts
 
         return (transfers, switches);
     }
+
+    /// <summary>
+    /// Reads the maps a list's scripts start the split party's parties on: the first of each four
+    /// numbers of a <c>start_multiparty</c> call (map, x, y and direction per party), each script whole.
+    /// </summary>
+    /// <param name="list">The commands as read.</param>
+    /// <returns>The maps, each once, in their order.</returns>
+    public static IReadOnlyList<int> SplitPartyStartsOf(IReadOnlyList<RawCommand> list) =>
+        [.. ScriptsOf(list).SelectMany(script => SplitPartyStart().Matches(script))
+            .SelectMany(call => call.Groups[1].Value.Split(',').Select(number => number.Trim()).Where((_, index) => index % 4 == 0))
+            .Select(number => int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int map) ? map : 0)
+            .Where(map => map > 0).Distinct()];
 
     /// <summary>
     /// Reads what a list's scripts do to self switches: each script whole, the lines of a script
@@ -255,6 +270,13 @@ internal static partial class ScriptTexts
     /// <returns>The number.</returns>
     private static int NumberOf(Group group) =>
         int.TryParse(group.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int number) ? number : int.MaxValue;
+
+    /// <summary>
+    /// A script that starts the split party: its numbers.
+    /// </summary>
+    /// <returns>The pattern.</returns>
+    [GeneratedRegex(@"start_multiparty\(([0-9,\s]*)\)", RegexOptions.CultureInvariant)]
+    private static partial Regex SplitPartyStart();
 
     /// <summary>
     /// A script that moves the player at once, as the game's post-defeat processing does: map, x and y.

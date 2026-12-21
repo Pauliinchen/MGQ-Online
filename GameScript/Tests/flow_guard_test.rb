@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Checked that the guard asks whether the own scene stands with the state beneath a watched telling, and keeps its start through the telling's cut
+#                            - Checked that a warp in a world ends the split party, naming the map it goes to
 #                            - Checked that the player is busy inside their own scene while the DLL finds it keeps them hidden
 #      Paulinchen  2026-11-07: Checked that a loaded world save's picture goes at once while no event runs
 #      Paulinchen  2026-11-05: Answered the guard's topics with fixed plans and checked what the guard hands the DLL and how it puts a plan back
@@ -12,7 +13,7 @@
 
 # Covers coop_flow.rbx, the one guard of the game's flow, with fixed plans of the DLL
 # (telling_support.rb): what it hands the DLL where the mod ends an event early, keeps one from
-# starting, moves the player away, ends a watched scene, resumes a frozen fight's scene or puts the
+# starting, moves the player away, a warp too, ends a watched scene, resumes a frozen fight's scene or puts the
 # game back after a duel, the player's own scene it keeps for that, from a loaded save too, a screen
 # left dark that no such place saw, and how it puts back what a plan names. What a plan holds for
 # each case is FlowGuardTests' to cover.
@@ -79,10 +80,13 @@ class Game_Player
   def restore_move_route; $route_given_back = true; end
   def transfer?; $transferring ? true : false; end
 end
-# Stands in for the party, which plays a story's temporary party while $temp_party is set.
+# Stands in for the party, which plays a story's temporary party while $temp_party is set and a
+# split party while $split_party is.
 class Game_Party
   def temp_actors_use?; $temp_party ? true : false; end
   def release_temp_actors; $temp_party = false; end
+  def multi_party?; $split_party ? true : false; end
+  def end_multiparty; $split_party = false; end
 end
 # Stands in for the game's system and its bans.
 class Game_System; attr_accessor :menu_disabled, :save_disabled, :encounter_disabled, :formation_disabled; end
@@ -90,6 +94,11 @@ class Game_System; attr_accessor :menu_disabled, :save_disabled, :encounter_disa
 class Game_Message; def busy?; false; end; end
 # Stands in for the map's scene, the one the scene manager shows.
 class Scene_Map; end
+# Stands in for the warp menu, which notes a warp in $warped.
+class Scene_Warp
+  def initialize; @select_place_window = Struct.new(:current_ext).new({ :map_id => 1002 }); end
+  def confirm_ok; $warped = true; end
+end
 module SceneManager; def self.scene; Scene_Map.new; end; end
 # Stands in for the game's saves, whose loading the guard hooks.
 module DataManager; def self.extract_save_contents(_contents); end; def self.setup_new_game; end; end
@@ -380,3 +389,14 @@ check("then asks the DLL and fades in, logged with the map and the event that ra
 $game_map.screen.start_fadeout(30)
 lines = logged_lines { idle.call }
 check("again, logged once per map and event", [fades.call, lines.grep(/screen stood dark/).size], [counted + 2, 0])
+
+# The report of issue #98: a player warped out of the Chaos Domain in a world; its split party stayed
+# on, and the domain's entrance looped, since the game starts no split party while one is on.
+$world_open = true
+$split_party = true
+plan.call("end_split_party" => true)
+scene_open = guard.open?
+Scene_Warp.new.confirm_ok
+check("a warp in a world asks for the warp alone, naming the map it goes to, and ends the split party as the plan names before the warp, leaving the player's own scene as it was",
+      [asked.call["cut"], asked.call["to"], asked.call["now"]["split_party"], $split_party, $warped, guard.open?], ["warp", 1002, true, false, true, scene_open])
+$world_open = false

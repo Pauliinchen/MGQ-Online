@@ -2,6 +2,9 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Repaired the collab's temporary party and the split party of a save in a world alone
+//      Paulinchen  2026-12-20: Ended in the save repair the split party a save holds off the maps it plays on, waiting while the player stands on one
+//                            - Released in the save repair the collab's temporary party a save holds past the collab's end
 //      Paulinchen  2026-12-15: Told the scripts once a run waits to be taken instead of being asked every frame
 //      Paulinchen  2026-11-18: Gave up at once a run that stops or waits with nothing of the player's own that can change, logged the waits of an older save judged again, and answered the count of runs given up with the run due
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already, so a look whose runs all wait hands out none
@@ -112,10 +115,14 @@ internal sealed partial class StoryTopics
     public const string ReplayKeyChestsTopic = "story.replay_key_chests";
 
     /// <summary>
-    /// The topic of the one-time repair of a save the 0.6.9.2 chest path left stuck: {"world" (whether
-    /// a world is open), "raid", "values" (the rows of the things asked for, see <see cref="StoryPlain"/>)}; answers {"needs"=>[[kind, key], ...]},
-    /// {"switches"=>[id, ...]} to turn on, or {"unknown"=>true} before a world's list came or without
-    /// an events database.
+    /// The topic of the one-time repair of a save (see <see cref="SaveRepair"/>): {"world" (whether
+    /// a world is open), "raid", "party" (the companions of the temporary party), "collab_map"
+    /// (whether the player stands on a map of the collab), "split_party" (whether the game's split
+    /// party is on), "map" (the map the player stands on), "values" (the rows of the things asked
+    /// for, see <see cref="StoryPlain"/>)}; answers {"needs"=>[[kind, key], ...]},
+    /// {"switches"=>[id, ...] to turn on, "release_party"=>whether the temporary party goes,
+    /// "end_split_party"=>whether the split party ends}, or
+    /// {"unknown"=>true} before a world's list came or without an events database.
     /// </summary>
     public const string RepairTopic = "story.repair";
 
@@ -388,15 +395,21 @@ internal sealed partial class StoryTopics
 
     /// <summary>
     /// Answers <see cref="RepairTopic"/> by <see cref="SaveRepair"/>, over the events database's pairs:
-    /// in a world the player's own keys alone, by who keeps each key.
+    /// in a world the player's own keys alone, by who keeps each key. The collab's temporary party and
+    /// the split party are repaired in a world alone.
     /// </summary>
+    /// <remarks>
+    /// Only a world's flow left those parties stuck, so a save played without one stays as the game
+    /// left it (lead decision 2026-12-21).
+    /// </remarks>
     /// <param name="request">{"world", "raid", "values"}.</param>
     /// <returns>The answer.</returns>
     private RubyHash Repair(RubyHash request)
     {
         EventStore store = Events().Store;
         Func<StoryKey, bool> own = _ => true;
-        if (request["world"] is RubyBool { Flag: true })
+        bool world = request["world"] is RubyBool { Flag: true };
+        if (world)
         {
             if (ScopesOf(request["raid"] is not RubyBool { Flag: true }) is not { } scopes)
             {
@@ -413,15 +426,27 @@ internal sealed partial class StoryTopics
 
         IReadOnlyList<RepairPairRow> pairs = store.RepairPairs();
         Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
-        string[] lacking = [.. SaveRepair.Keys(pairs, own).Select(key => key.ToString()).Where(name => !values.ContainsKey(name))];
+        string[] lacking = [.. SaveRepair.Keys(pairs, own).Append(SaveRepair.CollabStep).Select(key => key.ToString()).Where(name => !values.ContainsKey(name))];
         if (lacking.Length > 0)
         {
             return NeedsOf(lacking);
         }
 
         IReadOnlyList<int> switches = SaveRepair.Switches(pairs, own, key => values.GetValueOrDefault(key.ToString()) == StoryPlain.OnText);
-        Log.Write($"repair: {pairs.Count} pairs read, {(switches.Count == 0 ? "the save holds none shut without its switch" : $"the save gets the switches {string.Join(", ", switches)}")}");
-        return new RubyHash { { "switches", new RubyArray(switches.Select(id => (RubyValue)id)) } };
+        int collabStep = StoryPlain.ValueOf(SaveRepair.CollabStep, values[SaveRepair.CollabStep.ToString()]) is RubyInteger step ? (int)step.Value : 0;
+        int[] party = [.. request["party"] is RubyArray companions ? companions.Select(id => id.AsInt()) : []];
+        bool collabMap = request["collab_map"] is RubyBool { Flag: true };
+        bool release = world && SaveRepair.ReleasesCollabParty(collabStep, party, collabMap);
+        int map = request["map"] is RubyInteger at ? (int)at.Value : 0;
+        bool splitParty = request["split_party"] is RubyBool { Flag: true };
+        bool splitPartyMap = store.SplitPartyMaps().Contains(map);
+        bool split = world && SaveRepair.EndsSplitParty(splitParty, splitPartyMap);
+        bool waits = world && SaveRepair.Waits(collabStep, party, collabMap, splitParty, splitPartyMap);
+        Log.Write($"repair: {pairs.Count} pairs read, {(switches.Count == 0 ? "the save holds none shut without its switch" : $"the save gets the switches {string.Join(", ", switches)}")}"
+            + (release ? $"; the save holds the collab's temporary party ({string.Join(", ", party)}) past the collab's end {SaveRepair.CollabStep}={collabStep}, which goes" : string.Empty)
+            + (split ? $"; the save holds the split party on map {map}, where it never plays, which ends" : string.Empty)
+            + (waits ? $"; the save holds a party on map {map}, which may still play it, so the repair waits until the player leaves it" : string.Empty));
+        return new RubyHash { { "switches", new RubyArray(switches.Select(id => (RubyValue)id)) }, { "release_party", release }, { "end_split_party", split }, { "later", waits } };
     }
 
     /// <summary>

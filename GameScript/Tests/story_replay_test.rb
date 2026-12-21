@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Checked that a replay starts no split party in the receiver's game
 #      Paulinchen  2026-12-15: Took a run once the DLL tells one waits
 #      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
 #      Paulinchen  2026-11-18: Checked that a read outside every command makes no object
@@ -309,6 +310,8 @@ class Game_Interpreter
   def unlock_level; $game_party.unlock_level; end
   def forced_get_on_airship; $game_map.airship.set_location($game_map.map_id, $game_player.x, $game_player.y); $boarded = true; end
   def set_airship_bgm(name); $game_map.airship.bgm = name; end
+  def start_multiparty(*_args); $split_party = true; end
+  def end_multiparty; $split_party = false; end
   def gain_medal(id); $game_library.gain_medal(id); end
   def add_actor_ex(id); $game_party.persona_change(id); $game_party.add_actor(id) unless $game_party.exist_party_actor_id?(id); end
   def delete_actor_ex(id); $game_party.remove_actor(id); end
@@ -464,6 +467,15 @@ check("a move route's switch still turns on, and the medal goes to the notice in
 check("a battle with no record counts as won", [$game_party.item_number(3317), $game_party.item_number(1)], [1, 0])
 replay(["map", 1502, 30, 1], "inputs" => [[[["map", 1502, 30, 1], 301, 0], 0, "battle", 2]])
 check("a recorded loss takes the loss's branch", $game_party.item_number(1), 1)
+
+# The Chaos Domain's entrance (1836:3) ends a split party where its party edit was cancelled and
+# starts one after it: the end is the receiver's state, the start the opener's play, so a replay
+# never turns a split party on in the receiver's game (#98).
+new_game
+$split_party = nil
+page(1836, 3, [c(355, "edit_multiparty(3,6)"), c(355, "start_multiparty(1751,74,7,2,"), c(655, "1751,22,16,2,1751,126,16,2)"), c(121, 3444, 3444, 0)])
+done = replay(["map", 1836, 3, 1])
+check("a replay of the Chaos Domain's entrance starts no split party in the receiver's game", [done.state, $split_party, $game_switches[3444]], [:done, nil, true])
 
 # Galda's event (645:33) sends the player to the field and boards them on Galda there: the replay
 # parks Galda where the event leaves it, with the music the event gives it, as the receiver's own

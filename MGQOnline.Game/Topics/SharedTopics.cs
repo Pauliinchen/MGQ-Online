@@ -2,6 +2,7 @@
 //  SharedTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Took what tells the maps the game's split party plays on to the guard of the game's flow
 //      Paulinchen  2026-11-06: Registered the topics of a PvP battle's balance and turn order
 //      Paulinchen  2026-11-05: Took a roster of the troops' sizes a host shares with its other topics
 //                            - Registered the topics of the raid bosses' rules
@@ -76,7 +77,8 @@ public static class SharedTopics
     /// <param name="context">The context the handshake opened.</param>
     /// <param name="pools">The host's way to the raid pools.</param>
     /// <param name="roster">The troops' sizes the raid bosses' rules read, null for one of the context's own.</param>
-    public static void Register(BridgeContext context, IRaidRelay pools, RaidRoster? roster = null)
+    /// <param name="splitPartyMap">Tells whether the game's split party plays on a map, null for a host without the game's events.</param>
+    public static void Register(BridgeContext context, IRaidRelay pools, RaidRoster? roster = null, Func<int, bool>? splitPartyMap = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         Random random = new();
@@ -86,7 +88,7 @@ public static class SharedTopics
         ChoiceTopics.Register(context);
         GatherTopics.Register(context);
         SceneTopics.Register(context);
-        FlowTopics.Register(context);
+        FlowTopics.Register(context, splitPartyMap);
         BattlerTopics.Register(context);
         PvpTopics.Register(context, random);
         PageTopics.Register(context, random);

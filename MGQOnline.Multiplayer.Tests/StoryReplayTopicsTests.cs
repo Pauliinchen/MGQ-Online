@@ -2,6 +2,8 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Covered the split party a save holds off its maps ending in a world alone
+//      Paulinchen  2026-12-20: Gave the save repair the collab's last step it reads
 //      Paulinchen  2026-12-15: Took whether a run waits as an event
 //      Paulinchen  2026-11-18: Covered a run that stopped with nothing of the player's own that can change being given up at once, and such a wait of an older save judged again
 //      Paulinchen  2026-11-14: Covered the catch-up's look being told that a page of the history waiting in the log was derived already
@@ -565,17 +567,21 @@ public sealed class StoryReplayTopicsTests
     /// <summary>
     /// Asserts that the repair asks for the save's values of the chest and its switch, turns on 2045
     /// of a save whose chest is shut without it, and leaves a save the plain game made alone, in a
-    /// Classic world too, whose chest keys are the player's own.
+    /// Classic world too, whose chest keys are the player's own. The split party a save holds off its
+    /// maps ends in a world alone (lead decision 2026-12-21).
     /// </summary>
     [Fact]
     public void Repair_TurnsOnTheSwitchOfAChestLeftShutWithoutIt()
     {
-        RubyHash Ask(bool world, RubyArray values) => Call(StoryTopics.RepairTopic, new RubyHash { { "world", world }, { "raid", false }, { "values", values } }).AsHash();
+        RubyHash Ask(bool world, RubyArray values, bool split = false) =>
+            Call(StoryTopics.RepairTopic, new RubyHash { { "world", world }, { "raid", false }, { "values", values }, { "split_party", split }, { "map", 1 } }).AsHash();
+        RubyArray done = [Row(Self(1, 7, "A"), true), Row(Switch(2045), true), Row(Variable(1212), 0)];
 
-        Assert.Equal(new RubyHash { { "needs", new RubyArray { Self(1, 7, "A"), Switch(2045) } } }, Ask(false, []));
-        Assert.Equal(new RubyArray { 2045 }, Ask(false, [Row(Self(1, 7, "A"), true), Row(Switch(2045), false)])["switches"]);
-        Assert.Equal(new RubyArray(), Ask(false, [Row(Self(1, 7, "A"), true), Row(Switch(2045), true)])["switches"]);
-        Assert.Equal(new RubyArray { 2045 }, Ask(true, [Row(Self(1, 7, "A"), true), Row(Switch(2045), false)])["switches"]);
+        Assert.Equal(new RubyHash { { "needs", new RubyArray { Self(1, 7, "A"), Switch(2045), Variable(1212) } } }, Ask(false, []));
+        Assert.Equal(new RubyArray { 2045 }, Ask(false, [Row(Self(1, 7, "A"), true), Row(Switch(2045), false), Row(Variable(1212), 0)])["switches"]);
+        Assert.Equal(new RubyArray(), Ask(false, done)["switches"]);
+        Assert.Equal(new RubyArray { 2045 }, Ask(true, [Row(Self(1, 7, "A"), true), Row(Switch(2045), false), Row(Variable(1212), 0)])["switches"]);
+        Assert.Equal((false, true), (Ask(false, done, split: true)["end_split_party"].AsBool(), Ask(true, done, split: true)["end_split_party"].AsBool()));
     }
 
     /// <summary>

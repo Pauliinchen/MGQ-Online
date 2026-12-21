@@ -2,6 +2,7 @@
 //  GameBridge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Handed the guard of the game's flow the maps the game's split party plays on
 //      Paulinchen  2026-11-18: Registered the count of slow frames
 //                            - Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
@@ -171,7 +172,7 @@ internal static unsafe class GameBridge
         SettingsTopics.Register(context, services.Player);
         RuleTopics.Register(context);
         var roster = new RaidRoster();
-        SharedTopics.Register(context, RaidBosses.Current, roster);
+        SharedTopics.Register(context, RaidBosses.Current, roster, map => GameEvents.Current.Store is { IsUsable: true } store && store.SplitPartyMaps().Contains(map));
         FrozenFights fights = FreezeTopics.Register(context, () => RaidBosses.Current.Ledger, roster, () => GameEvents.Current);
         ModTopics.Register(context);
         EventTopics.Register(context, () => GameEvents.Current);

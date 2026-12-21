@@ -2,6 +2,7 @@
 //  StoryIds.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Held the collab scenario's chapters, its end and its companions
 //      Paulinchen  2026-11-11: Held the switches of the Great Decision's third way and where its two route maps take the player
 //      Paulinchen  2026-11-08: Held the transfer map, the warp ban and the story ids of the catch-up rules
 //      Paulinchen  2026-11-05: Created
@@ -207,6 +208,23 @@ public static class StoryIds
     public static readonly IReadOnlyList<int> PlaceVariables = [11, 21, 22, 23, 28, 53, 54, TransferMap, GameOverReturn];
 
     /// <summary>
+    /// The variables of the collab scenario's chapters (Collab:C1 to C12), the first and the last,
+    /// all 0 before it starts.
+    /// </summary>
+    public static readonly IReadOnlyList<int> CollabVariables = [1201, 1212];
+
+    /// <summary>
+    /// The step of the collab's last chapter its last event sets as it releases the collab's
+    /// temporary party.
+    /// </summary>
+    public const int CollabEnd = 8;
+
+    /// <summary>
+    /// The first and the last companion of the collab scenario, whom its temporary party holds.
+    /// </summary>
+    public static readonly IReadOnlyList<int> CollabCompanions = [801, 825];
+
+    /// <summary>
     /// Lists the table by the names the scripts and the relay read it by, in a fixed order: each
     /// value a whole number or a list of whole numbers or names.
     /// </summary>
@@ -246,5 +264,6 @@ public static class StoryIds
         new("place_variables", PlaceVariables),
         new("transfer_map", TransferMap),
         new("warp_ban", WarpBan),
+        new("collab_variables", CollabVariables),
     ];
 }

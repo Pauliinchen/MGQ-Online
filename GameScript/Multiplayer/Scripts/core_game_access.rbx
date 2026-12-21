@@ -2,6 +2,7 @@
 #  core_game_access.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Named the warp's list of places
 #      Paulinchen  2026-12-14: Dropped the map spriteset's parallax, its name and its picture sprites, which the Mod Framework looks after
 #      Paulinchen  2026-11-14: Named the battler of an action result
 #      Paulinchen  2026-11-11: Named the map spriteset's parallax, its name and its picture sprites
@@ -179,6 +180,9 @@ module MGQ_MpGame
 
     # Game_Character: whether a forced move route moves the character instead of its own.
     :move_route_forcing => :@move_route_forcing,
+
+    # Scene_Warp: its list of places, whose chosen place the warp takes the player to.
+    :warp_places => :@select_place_window,
 
     # Game_Screen: the frames left of a fade in.
     :fadein_duration => :@fadein_duration,

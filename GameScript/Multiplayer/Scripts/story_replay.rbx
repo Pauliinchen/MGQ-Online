@@ -2,6 +2,7 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Left the start of the split party out of a replay, the opener's play as the party edit before it
 #      Paulinchen  2026-12-15: Asked the DLL for a run only while it tells one waits
 #      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Took how many runs the DLL gave up from its answer of the run due too, so the catch-up's next look pays a run given up without its replay
@@ -204,11 +205,11 @@ module MGQ_MpStoryReplay
 
   # The interpreter's script functions the replay leaves out, those the gate classes as the
   # presentation or the opener's play alone: battle graphics and skill names, music, the title
-  # screen, zoom, the scenes they open, and the developer's text export. A call that also changes
+  # screen, zoom, the scenes they open, the split party's start, and the developer's text export. A call that also changes
   # the receiver's state runs that part alone, see BOARDINGS.
   CLOSED_FUNCTIONS = %w[battler_graphic_hide battler_graphic_show display_skill_name clear_skill_name play_base_bgm
                         set_title_bg set_title_bgm map_zoom call_party_edit call_synthesize call_slot_scene
-                        call_poker_scene call_casino_prize start_poker edit_multiparty retry_battle battle_memory
+                        call_poker_scene call_casino_prize start_poker edit_multiparty start_multiparty retry_battle battle_memory
                         common_data_to_text common_text_to_data].map { |name| name.to_sym }.freeze
 
   # The script functions that board the player on a vehicle, by the vehicle: the replay parks the

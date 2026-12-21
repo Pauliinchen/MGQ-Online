@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-12-21: Checked that a cut outside every scene of the player's own lays nothing beneath a watched scene
 //      Paulinchen  2026-12-20: Checked that the player's own scene stands beneath a watched telling that shows the character, and that a cut telling says it restored the state before it
+//                            - Checked that a move to a map the split party does not play on ends it, and that the warp ends nothing else
 //                            - Checked that a watched scene cut after the player left their own scene keeps the character the guard showed
 //      Paulinchen  2026-11-18: Checked that a watched telling that reached its end keeps what its scene set last
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
@@ -13,6 +14,7 @@
 //----------------------------------------------------------------
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Topics;
@@ -27,6 +29,11 @@ namespace MGQOnline.Game.Tests.Flow;
 public sealed class FlowGuardTests
 {
     /// <summary>
+    /// The maps the split party plays on in these tests: two of the Chaos Domain.
+    /// </summary>
+    private static readonly HashSet<int> SplitPartyMaps = [1751, 1942];
+
+    /// <summary>
     /// The context the topics answer on.
     /// </summary>
     private readonly TopicContext _topics = new();
@@ -36,7 +43,7 @@ public sealed class FlowGuardTests
     /// </summary>
     public FlowGuardTests()
     {
-        FlowTopics.Register(_topics.Context);
+        FlowTopics.Register(_topics.Context, SplitPartyMaps.Contains);
     }
 
     /// <summary>
@@ -209,6 +216,39 @@ public sealed class FlowGuardTests
     }
 
     /// <summary>
+    /// Asserts that the split party ends as the player moves to a map it does not play on (#98: a warp
+    /// left it on, and the Chaos Domain's entrance looped), and stays on a move on the same map or to
+    /// another map of the Chaos Domain, as a teleport to a member inside it.
+    /// </summary>
+    [Fact]
+    public void Leave_ToAnotherMap_EndsTheSplitParty()
+    {
+        RubyHash split = With(State(hidden: false, tempParty: false), ("split_party", true));
+
+        Assert.True(Plan(Ask("leave", split, null, elsewhere: true))["end_split_party"].AsBool());
+        Assert.True(Plan(Ask("leave", split, null, elsewhere: true, to: 1002))["end_split_party"].AsBool());
+        Assert.False(Plan(Ask("leave", split, null, elsewhere: true, to: 1942))["end_split_party"].AsBool());
+        Assert.False(Plan(Ask("leave", split, null, elsewhere: false))["end_split_party"].AsBool());
+    }
+
+    /// <summary>
+    /// Asserts that the game's warp off the Chaos Domain ends the split party and leaves the rest as the
+    /// game has it, a temporary party and a hidden character too (#98: the user decided only the
+    /// split party ends on leaving).
+    /// </summary>
+    [Fact]
+    public void Warp_EndsTheSplitPartyAlone()
+    {
+        RubyHash held = With(State(hidden: true, tempParty: true), ("split_party", true));
+
+        RubyHash plan = Plan(Ask("warp", held, held, to: 1002));
+        RubyHash inside = Plan(Ask("warp", held, held, to: 1942));
+
+        Assert.Equal((true, false, true), (plan["end_split_party"].AsBool(), plan["release_party"].AsBool(), plan["hidden"].IsNil));
+        Assert.False(inside["end_split_party"].AsBool());
+    }
+
+    /// <summary>
     /// Asserts that an event kept from starting lifts the bans its commands would lift, the escape
     /// spell's switch among them, and none they would set.
     /// </summary>
@@ -266,13 +306,14 @@ public sealed class FlowGuardTests
     /// <param name="whole">Whether every scene of the player's own goes.</param>
     /// <param name="elsewhere">Whether the player goes to another map.</param>
     /// <param name="watch">What a watched scene shows, <see langword="null"/> for none.</param>
+    /// <param name="to">The map a move lands on, <see langword="null"/> when unknown.</param>
     /// <returns>The request.</returns>
     private static RubyHash Ask(string cut, RubyHash now, RubyHash? before, int[]? owned = null, RubyArray[]? rest = null, bool whole = false, bool elsewhere = false,
-                                RubyHash? watch = null) => new()
+                                RubyHash? watch = null, int? to = null) => new()
     {
         { "cut", cut }, { "now", now }, { "before", before is null ? RubyNil.Value : before },
         { "owned", new RubyArray((owned ?? []).Select(number => (RubyValue)number)) }, { "rest", new RubyArray(rest ?? []) },
-        { "whole", whole }, { "elsewhere", elsewhere }, { "watch", watch is null ? RubyNil.Value : watch },
+        { "whole", whole }, { "elsewhere", elsewhere }, { "to", to is { } map ? (RubyValue)map : RubyNil.Value }, { "watch", watch is null ? RubyNil.Value : watch },
     };
 
     /// <summary>

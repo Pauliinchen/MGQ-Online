@@ -2,6 +2,7 @@
 //  FlowState.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Read whether the game's split party plays
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -27,9 +28,10 @@ namespace MGQOnline.Game.Flow;
 /// <param name="Bans">The bans on now, by their names in <see cref="FlowBans"/>.</param>
 /// <param name="Route">Whether a forced move route moves the player's character.</param>
 /// <param name="Pictures">The numbers of the pictures the map's screen shows.</param>
+/// <param name="SplitParty">Whether the game's split party plays, as in the Chaos Domain.</param>
 public sealed record FlowState(
     int Map, int Brightness, bool FadingIn, FlowTone Tone, bool Hidden, bool Followers, bool TempParty, FlowMusic? Music,
-    IReadOnlySet<string> Bans, bool Route, IReadOnlySet<int> Pictures)
+    IReadOnlySet<string> Bans, bool Route, IReadOnlySet<int> Pictures, bool SplitParty = false)
 {
     /// <summary>
     /// The brightness of a screen nothing dims.

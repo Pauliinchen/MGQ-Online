@@ -2,6 +2,7 @@
 //  EventStore.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Listed the maps the game's split party plays on
 //      Paulinchen  2026-11-14: Listed the value a variable holds as an event gives a weapon or an armor
 //      Paulinchen  2026-11-11: Listed the items that unlock a job or a race
 //      Paulinchen  2026-11-05: Listed the items, weapons and armors an event takes away
@@ -472,6 +473,12 @@ public sealed class EventStore : IDisposable
     /// </summary>
     /// <returns>The pairs by site, letter and switch.</returns>
     public IReadOnlyList<RepairPairRow> RepairPairs() => Select(EventTables.RepairPairs, "ORDER BY map_id, event_id, page_no, letter, switch_id");
+
+    /// <summary>
+    /// Reads the maps the game's split party plays on, see <see cref="SplitPartyMapRow"/>.
+    /// </summary>
+    /// <returns>The maps; none for a foreign store.</returns>
+    public IReadOnlySet<int> SplitPartyMaps() => Select(EventTables.SplitPartyMaps, "ORDER BY map_id").Select(row => row.MapId).ToHashSet();
 
     /// <summary>
     /// Tells whether a map page or common event, with the common events it calls, adds to what a

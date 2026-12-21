@@ -2,6 +2,8 @@
 //  SaveRepairTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Covered the wait while the player stands where the party the repair releases may still play
+//                            - Covered the release of the collab party past the collab's end
 //      Paulinchen  2026-10-31: Created
 //
 //----------------------------------------------------------------
@@ -44,6 +46,34 @@ public sealed class SaveRepairTests
         Assert.Empty(SaveRepair.Switches(Pairs, _ => true, On("ss215.23.A", "s2045", "s2750")));
         Assert.Empty(SaveRepair.Switches(Pairs, _ => true, On("s2750")));
         Assert.Empty(SaveRepair.Switches([], _ => true, On("ss1649.14.A")));
+    }
+
+    /// <summary>
+    /// Asserts that a save holding the collab's temporary party past the collab's end, off its maps,
+    /// gets it released (#101, #102: Lest stayed in the party at the Pocket Castle), while the
+    /// collab's own maps, a party of other companions and a collab not yet ended keep theirs.
+    /// </summary>
+    [Fact]
+    public void ReleasesCollabParty_PastTheCollabsEndOffItsMaps()
+    {
+        Assert.True(SaveRepair.ReleasesCollabParty(8, [814, 824, 819], onCollabMap: false));
+        Assert.False(SaveRepair.ReleasesCollabParty(8, [814, 824, 819], onCollabMap: true));
+        Assert.False(SaveRepair.ReleasesCollabParty(8, [1], onCollabMap: false));
+        Assert.False(SaveRepair.ReleasesCollabParty(7, [819], onCollabMap: false));
+    }
+
+    /// <summary>
+    /// Asserts that the repair waits while the player stands where the party it would release or end
+    /// may still play, so a save loaded there is not marked repaired with the party kept, and goes
+    /// on once they stand elsewhere.
+    /// </summary>
+    [Fact]
+    public void Waits_WhileThePlayerStandsWhereThePartyMayStillPlay()
+    {
+        Assert.True(SaveRepair.Waits(8, [819], onCollabMap: true, splitParty: false, onSplitPartyMap: false));
+        Assert.True(SaveRepair.Waits(0, [], onCollabMap: false, splitParty: true, onSplitPartyMap: true));
+        Assert.False(SaveRepair.Waits(8, [819], onCollabMap: false, splitParty: true, onSplitPartyMap: false));
+        Assert.False(SaveRepair.Waits(7, [819], onCollabMap: true, splitParty: false, onSplitPartyMap: false));
     }
 
     /// <summary>

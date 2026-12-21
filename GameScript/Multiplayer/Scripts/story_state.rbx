@@ -2,6 +2,11 @@
 #  story_state.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Repaired a save played without a world again at its next load, as the parties are repaired in a world alone
+#                            - Repaired a save at a quiet moment alone, so a split party an event just started never ends before its move
+#      Paulinchen  2026-12-20: Ended in the save repair the split party a save holds off the maps it plays on
+#                            - Waited with the repair while the player stands where the party it would release or end may still play
+#                            - Released in the save repair the collab's temporary party a save holds past the collab's end
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote every story value of the multiplayer in one place, which does what the game's setters do
 #      Paulinchen  2026-11-14: Carried out the skills, classes and races the story gives the roster a slice each quiet frame, kept in the save, logged in one line
@@ -122,8 +127,14 @@ module MGQ_MpStoryState
   # save (note_other_start).
   OTHER_START_FIELD = :@mgq_mp_other_start
 
-  # The field of $game_system that tells the save was repaired, or needs no repair.
+  # The field of $game_system that tells the round of the repair the save had, or true for the
+  # first; a new game needs none.
   REPAIRED_FIELD = :@mgq_mp_repaired
+
+  # The round of the repair this build makes: the second releases the collab's temporary party a
+  # save holds past the collab's end (#101, #102) and ends the split party it holds off the maps it
+  # plays on (#98), so a save the first round repaired gets them too.
+  REPAIR_ROUND = 2
 
   # Frames between two tries of the repair while the DLL cannot decide it yet, a second.
   REPAIR_FRAMES = 60
@@ -1213,18 +1224,31 @@ module MGQ_MpStoryState
     "item #{key}"
   end
 
-  # Repairs a save the 0.6.9.2 chest path left stuck, once per save ("Issue 73 chest effects.md",
-  # E2): the DLL names the switches its chests prove on that the save holds off, the player's own
-  # alone in a world, and they are turned on, a log line each and no notice. A save the plain game
-  # made holds none. Tried after the map's update until the DLL could decide it.
+  # Repairs a save once per round of the repair (see SaveRepair in the DLL), a log line each and no
+  # notice: the DLL names the switches the chests the 0.6.9.2 chest path left stuck prove on that the
+  # save holds off, the player's own alone in a world, which are turned on ("Issue 73 chest
+  # effects.md", E2), whether the save holds the collab's temporary party past the collab's end,
+  # which is released as the collab's last event does, and whether it holds the split party off the
+  # maps it plays on, which ends as the Arrival Point's Escape ends it. A save the plain game made
+  # holds none of them. Tried after the map's update at a quiet moment (MGQ_MpStoryReplay.quiet?),
+  # so a party an event just started is never judged before the event's move, until the DLL could
+  # decide it, and again once the player left a map that may still play the party the save holds.
+  # The parties are repaired in a world alone, so a save played without one is repaired again at
+  # its next load.
   def self.repair
     return unless @repair_due && $game_system && MGQ_Multiplayer::Bridge.open? && defined?(MGQ_MpStoryReplay)
+    return unless MGQ_MpStoryReplay.quiet?
     return if @repair_at && MGQ_Multiplayer::Bridge.frame_number - @repair_at < REPAIR_FRAMES
+    return if @repair_waits && $game_map && $game_map.map_id == @repair_waits
 
     @repair_at = MGQ_Multiplayer::Bridge.frame_number
     raid = defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid? ? true : false
     world = raid || (defined?(MGQ_MpOverworldSync) && MGQ_MpOverworldSync.in_world?) ? true : false
-    answer = MGQ_MpStoryReplay.ask_with_values(REPAIR_TOPIC, "world" => world, "raid" => raid)
+    collab_map = defined?(MGQ_MpWorldStory) && MGQ_MpWorldStory.on_collab_map? ? true : false
+    split = defined?(MGQ_MpFlowGuard) && MGQ_MpFlowGuard.split_party? ? true : false
+    map = $game_map ? $game_map.map_id : 0
+    answer = MGQ_MpStoryReplay.ask_with_values(REPAIR_TOPIC, "world" => world, "raid" => raid, "party" => temp_party, "collab_map" => collab_map,
+                                                             "split_party" => split, "map" => map)
     return unless answer.is_a?(Hash) && answer["switches"]
 
     MGQ_MpStoryKeys.as("repair") do
@@ -1233,10 +1257,33 @@ module MGQ_MpStoryState
         log("repaired the save: turned switch #{id} on, which a chest the save holds shut turns on")
       end
     end
-    $game_system.instance_variable_set(REPAIRED_FIELD, true)
+    if answer["release_party"]
+      $game_party.release_temp_actors
+      $game_player.refresh
+      log("repaired the save: released the collab's temporary party, which it held past the collab's end")
+    end
+    if answer["end_split_party"]
+      $game_party.end_multiparty
+      $game_player.refresh
+      log("repaired the save: ended the split party, which it held on map #{map}, where it never plays")
+    end
+    if answer["later"]
+      @repair_waits = map
+      return log("the save repair waits until the player leaves map #{map}, which may still play the party the save holds")
+    end
+    $game_system.instance_variable_set(REPAIRED_FIELD, REPAIR_ROUND) if world
     @repair_due = false
   rescue => e
     log_once([:repair, e.class], "repairing the save failed: #{e.class}: #{e.message}")
+  end
+
+  # Lists the companions of the story's temporary party, see MGQ_MpFlowGuard.temp_party?.
+  #
+  # @return [Array<Integer>] Their ids, empty while none plays.
+  def self.temp_party
+    return [] unless defined?(MGQ_MpFlowGuard) && MGQ_MpFlowGuard.temp_party?
+
+    Array(MGQ_MpGame.get($game_party, :temp_actors).to_a)
   end
 
   # Turns the warp ban off again while a world is open, past the game's own handling, so the write
@@ -1263,9 +1310,10 @@ module MGQ_MpStoryState
   #
   # @param new_game [Boolean] Whether a new game started.
   def self.repair_check(new_game)
-    $game_system.instance_variable_set(REPAIRED_FIELD, true) if new_game && $game_system
-    @repair_due = $game_system && !$game_system.instance_variable_get(REPAIRED_FIELD) ? true : false
+    $game_system.instance_variable_set(REPAIRED_FIELD, REPAIR_ROUND) if new_game && $game_system
+    @repair_due = $game_system && $game_system.instance_variable_get(REPAIRED_FIELD) != REPAIR_ROUND ? true : false
     @repair_at = nil
+    @repair_waits = nil
   end
 
   # Says how far a story is for the log: the main story and the three routes' progress.

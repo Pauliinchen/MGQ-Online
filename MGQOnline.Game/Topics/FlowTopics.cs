@@ -3,7 +3,9 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-20: Read what a watched scene shows and the state beneath it for whether the player's own scene stands, and answered whether a cut restored that state
+//                            - Read whether the split party plays and the map a move lands on, and answered whether the split party ends
 //                            - Answered whether the player's own scene keeps their character or followers hidden
+//                            - Took the game's warp as a cut of its own
 //                            - Answered what goes back beneath a watched scene that still plays
 //      Paulinchen  2026-11-18: Read whether a watched telling reached its end and what it set last
 //      Paulinchen  2026-11-05: Created
@@ -24,7 +26,7 @@ namespace MGQOnline.Game.Topics;
 /// The bridge topics of the one guard of the game's flow (<see cref="FlowGuard"/>), which coop_flow.rbx
 /// asks at every place the mod cuts, skips, moves or ends a game event. A state crosses as a Hash:
 /// <c>map</c>, <c>brightness</c>, <c>fading_in</c>, <c>tone</c> ([red, green, blue, gray]),
-/// <c>hidden</c>, <c>followers</c>, <c>temp_party</c>, <c>music</c> ([file, volume, pitch] or nil),
+/// <c>hidden</c>, <c>followers</c>, <c>temp_party</c>, <c>split_party</c>, <c>music</c> ([file, volume, pitch] or nil),
 /// <c>bans</c> (their names, see <see cref="FlowBans"/>), <c>route</c> and <c>pictures</c> (the
 /// numbers shown). A command crosses as [code, indent, parameters], a tone among them as its four
 /// values, each value a whole number, since no Float crosses the bridge.
@@ -33,16 +35,16 @@ public static class FlowTopics
 {
     /// <summary>
     /// Finds what to put back: <c>cut</c> (<c>cut</c>, <c>skip</c>, <c>leave</c>, <c>watched</c>,
-    /// <c>refused</c> or <c>free</c>), <c>before</c> (a state or nil), <c>now</c> (a state),
+    /// <c>refused</c>, <c>free</c> or <c>warp</c>), <c>before</c> (a state or nil), <c>now</c> (a state),
     /// <c>owned</c> (picture numbers), <c>rest</c> (the commands the event would still run, a text
     /// only in scripts), <c>commons</c> (the commands of the common events they call, by id),
-    /// <c>whole</c>, <c>elsewhere</c> and <c>watch</c> (<c>screen</c>, <c>hidden</c>, <c>route</c>,
+    /// <c>whole</c>, <c>elsewhere</c>, <c>to</c> (the map a move lands on, nil when unknown) and <c>watch</c> (<c>screen</c>, <c>hidden</c>, <c>route</c>,
     /// <c>pictures</c>, <c>ended</c>, <c>last_hidden</c> and <c>last_tone</c>, see
     /// <see cref="FlowWatch"/>) in, see
     /// <see cref="FlowAsk"/>. Answers <c>needs</c> (the common events whose commands the request
     /// lacks) while a call names one it lacks, else the plan:
     /// <c>erase</c>, <c>fade_in</c>, <c>tone</c>, <c>hidden</c>, <c>followers</c>,
-    /// <c>release_party</c>, <c>music</c>, <c>lift</c>, <c>end_route</c>, <c>clear_effects</c>,
+    /// <c>release_party</c>, <c>end_split_party</c>, <c>music</c>, <c>lift</c>, <c>end_route</c>, <c>clear_effects</c>,
     /// <c>beneath</c> (<c>tone</c> and <c>hidden</c>, see <see cref="FlowBeneath"/>), <c>restored</c> and
     /// <c>frames</c>, each part nil, empty or false when it stays as it is.
     /// </summary>
@@ -66,7 +68,7 @@ public static class FlowTopics
     /// The cuts by the names the scripts give them.
     /// </summary>
     private static readonly (string Name, FlowCut Cut)[] Cuts =
-        [("cut", FlowCut.Cut), ("skip", FlowCut.Skip), ("leave", FlowCut.Leave), ("watched", FlowCut.Watched), ("refused", FlowCut.Refused), ("free", FlowCut.Free)];
+        [("cut", FlowCut.Cut), ("skip", FlowCut.Skip), ("leave", FlowCut.Leave), ("watched", FlowCut.Watched), ("refused", FlowCut.Refused), ("free", FlowCut.Free), ("warp", FlowCut.Warp)];
 
     /// <summary>
     /// The values of a tint.
@@ -82,10 +84,12 @@ public static class FlowTopics
     /// Registers the topics on a context.
     /// </summary>
     /// <param name="context">The context the handshake opened.</param>
-    public static void Register(BridgeContext context)
+    /// <param name="splitPartyMap">Tells whether the game's split party plays on a map, as the events database lists them; none for a host without the game's events, where it plays on none.</param>
+    public static void Register(BridgeContext context, Func<int, bool>? splitPartyMap = null)
     {
         ArgumentNullException.ThrowIfNull(context);
-        context.Register(PlanTopic, (_, request) => PlanOf(request.AsHash()));
+        Func<int, bool> onSplitParty = splitPartyMap ?? (_ => false);
+        context.Register(PlanTopic, (_, request) => PlanOf(request.AsHash(), onSplitParty));
         context.Register(StandsTopic, (_, request) => StandsOf(request.AsHash()));
         context.Register(HidesTopic, (_, request) => FlowGuard.Hides(StateOf(request.AsHash()["start"]), StateOf(request.AsHash()["now"])));
     }
@@ -94,9 +98,10 @@ public static class FlowTopics
     /// Answers <see cref="PlanTopic"/>.
     /// </summary>
     /// <param name="request">The request.</param>
+    /// <param name="splitPartyMap">Tells whether the game's split party plays on a map.</param>
     /// <returns>The plan, or the common events it needs.</returns>
     /// <exception cref="BridgeRequestException">The cut, a state or a command is malformed.</exception>
-    internal static RubyHash PlanOf(RubyHash request)
+    internal static RubyHash PlanOf(RubyHash request, Func<int, bool> splitPartyMap)
     {
         string name = request["cut"].AsText();
         FlowCut cut = Cuts.FirstOrDefault(entry => entry.Name == name) is { Name: not null } found ? found.Cut : throw new BridgeRequestException($"No such cut of the flow: {name}.");
@@ -117,7 +122,8 @@ public static class FlowTopics
 
         FlowState? before = request["before"].IsNil ? null : StateOf(request["before"]);
         FlowPlan plan = FlowGuard.Plan(new FlowAsk(
-            cut, before, StateOf(request["now"]), NumbersOf(request["owned"]), rest, Flag(request["whole"]), Flag(request["elsewhere"]), WatchOf(request["watch"])));
+            cut, before, StateOf(request["now"]), NumbersOf(request["owned"]), rest, Flag(request["whole"]), Flag(request["elsewhere"]),
+            request["to"] is RubyInteger to && splitPartyMap((int)to.Value), WatchOf(request["watch"])));
         return PlanAnswer(plan);
     }
 
@@ -153,6 +159,7 @@ public static class FlowTopics
         { "hidden", SettingAnswer(plan.Hidden) },
         { "followers", SettingAnswer(plan.Followers) },
         { "release_party", plan.ReleaseParty },
+        { "end_split_party", plan.EndSplitParty },
         { "music", plan.Music is { } music ? new RubyArray { music.Name, music.Volume, music.Pitch } : RubyNil.Value },
         { "lift", new RubyArray(plan.Lift.Select(ban => (RubyValue)ban)) },
         { "end_route", plan.EndRoute },
@@ -197,7 +204,8 @@ public static class FlowTopics
             Music: MusicOf(state["music"]),
             Bans: state["bans"] is RubyArray bans ? bans.Select(ban => ban.AsText()).ToHashSet(StringComparer.Ordinal) : [],
             Route: Flag(state["route"]),
-            Pictures: state["pictures"] is RubyArray pictures ? pictures.Select(number => number.AsInt()).ToHashSet() : []);
+            Pictures: state["pictures"] is RubyArray pictures ? pictures.Select(number => number.AsInt()).ToHashSet() : [],
+            SplitParty: Flag(state["split_party"]));
     }
 
     /// <summary>

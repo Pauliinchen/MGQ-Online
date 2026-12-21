@@ -2,6 +2,7 @@
 //  ReplayChannels.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Classed the start of the split party as the opener's play, as the party edit it follows is
 //      Paulinchen  2026-11-13: Classed the calls that board a vehicle as the receiver's state too, as they park it, and the airship's music as its state
 //      Paulinchen  2026-10-31: Created
 //
@@ -379,7 +380,7 @@ internal static class ReplayChannels
         ["shop_item_add"] = ReplayChannel.State,
         ["ssw"] = ReplayChannel.State,
         ["stand_members"] = ReplayChannel.State,
-        ["start_multiparty"] = ReplayChannel.State,
+        ["start_multiparty"] = ReplayChannel.Play,
         ["start_poker"] = ReplayChannel.Play,
         ["storehouse_take_items"] = ReplayChannel.State,
         ["sw"] = ReplayChannel.State,

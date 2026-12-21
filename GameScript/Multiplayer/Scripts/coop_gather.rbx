@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Told whether the player is busy inside a scene of their own, which a story's call and the leader's story wait for
+#                            - Told the guard of the game's flow the map a follow or teleport lands on
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Logged a call during a PvP battle once, without the frame in its key
 #      Paulinchen  2026-11-05: Logged only what a forget dropped, never a false entry
@@ -869,7 +870,7 @@ module MGQ_MpCoopGather
     log("#{taken['follow'] ? 'followed' : 'came to'} #{taken['name']} on map #{map_id} #{x},#{y}, from map #{$game_map.map_id} #{$game_player.x},#{$game_player.y}: #{reason}")
     MGQ_MpCoopCastle.arriving(map_id) if defined?(MGQ_MpCoopCastle)
     elsewhere = map_id != $game_map.map_id
-    MGQ_MpFlowGuard.leave("the player went to #{taken['name']}: #{reason}", false, elsewhere) if defined?(MGQ_MpFlowGuard)
+    MGQ_MpFlowGuard.leave("the player went to #{taken['name']}: #{reason}", false, elsewhere, map_id) if defined?(MGQ_MpFlowGuard)
     if elsewhere
       $game_player.reserve_transfer(map_id, x, y, direction > 0 ? direction : 2)
     else

@@ -3,8 +3,9 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Put back what an event the crash guard ended in a world would have
-#                            - Numbered the states the player's own scene began from, so only one older than a watched scene goes beneath it
 #                            - Judged whether the player's own scene stands with the character beneath a watched scene, kept the tint and character of a state older than a watched scene its cut restored, and numbered a resumed scene
+#                            - Numbered the states the player's own scene began from, so only one older than a watched scene goes beneath it
+#                            - Ended the split party as the player warps or moves to a map it does not play on, the warp ending nothing else
 #                            - Told whether the player is busy inside their own scene, which a story of the party waits for
 #                            - Laid what the guard puts back beneath a watched scene that still plays over the state before it
 #      Paulinchen  2026-11-07: Erased the pictures a loaded world save shows at once while no event runs
@@ -303,6 +304,17 @@ module MGQ_MpFlowGuard
     log_once(:skipped, "putting back what an event kept from starting would have failed: #{e.class}: #{e.message}")
   end
 
+  # Ends the split party as the game's warp takes the player off the maps it plays on, which the
+  # game's own Escape would have ended (#98); the warp leaves everything else as the game has it.
+  #
+  # @param to [Integer, nil] The map the warp lands on, nil when unknown.
+  def self.warped(to)
+    done = put_back("warp", { "to" => to })
+    log("the player warped to map #{to.inspect}: #{done.empty? ? 'nothing to put back' : done.join(', ')}")
+  rescue => e
+    log("putting back what the warp leaves failed: #{e.class}: #{e.message}")
+  end
+
   # Takes the player out of their own scene and their place as the mod moves them away: what the
   # DLL finds the scene and the place leave goes back, every picture shown that was not as the
   # scene began among it, and the scene closes.
@@ -311,12 +323,13 @@ module MGQ_MpFlowGuard
   # @param whole [Boolean] Whether every scene of the player's own goes, a temporary party it began
   #   with too, as when the world's story returns the player to a point where none plays.
   # @param elsewhere [Boolean] Whether the player goes to another map.
-  def self.leave(reason, whole = false, elsewhere = false)
+  # @param to [Integer, nil] The map the player lands on, nil when unknown.
+  def self.leave(reason, whole = false, elsewhere = false, to = nil)
     settle_load
     start = @scene ? @scene[:start] : nil
     taken = @scene ? @scene[:start_stamp] : nil
     @scene = nil
-    done = put_back("leave", { "before" => start, "whole" => whole ? true : false, "elsewhere" => elsewhere ? true : false }, state_now, taken)
+    done = put_back("leave", { "before" => start, "whole" => whole ? true : false, "elsewhere" => elsewhere ? true : false, "to" => to }, state_now, taken)
     log("took the player out of #{start ? 'their own scene' : 'their place'}, since #{reason}: #{done.empty? ? 'nothing to put back' : done.join(', ')}")
   rescue => e
     @scene = nil
@@ -551,6 +564,11 @@ module MGQ_MpFlowGuard
       $game_player.refresh
       done << "ended the temporary party"
     end
+    if plan["end_split_party"]
+      $game_party.end_multiparty
+      $game_player.refresh
+      done << "ended the split party"
+    end
     if plan["music"]
       RPG::BGM.new(*plan["music"]).play
       done << "music back to '#{plan['music'][0]}'"
@@ -580,17 +598,27 @@ module MGQ_MpFlowGuard
     done << "lifted the #{bans.join(' and ')} ban#{bans.size > 1 ? 's' : ''}"
   end
 
+  # Names the map a warp takes the player to, as its list of places holds it.
+  #
+  # @param scene [Scene_Warp] The warp.
+  # @return [Integer, nil] The map, nil when the list names none.
+  def self.warp_map(scene)
+    window = MGQ_MpGame.get(scene, :warp_places)
+    place = window ? window.current_ext : nil
+    place.is_a?(Hash) ? place[:map_id] : nil
+  end
+
   # Reads the state of the screen, the player's character, the party and the bans an event may
   # change, as the DLL reads it (FlowTopics).
   #
   # @return [Hash] "map", "brightness", "fading_in", "tone", "hidden", "followers", "temp_party",
-  #   "music", "bans", "route" and "pictures".
+  #   "split_party", "music", "bans", "route" and "pictures".
   def self.state_now
     screen = $game_map.screen
     last = RPG::BGM.respond_to?(:last) ? RPG::BGM.last : nil
     { "map" => $game_map.map_id, "brightness" => screen.brightness.to_i, "fading_in" => MGQ_MpGame.get(screen, :fadein_duration).to_i > 0,
       "tone" => tone_values(screen.tone), "hidden" => $game_player.transparent ? true : false,
-      "followers" => $game_player.followers.visible ? true : false, "temp_party" => temp_party?,
+      "followers" => $game_player.followers.visible ? true : false, "temp_party" => temp_party?, "split_party" => split_party?,
       "music" => last ? [last.name.to_s, last.volume.to_i, last.pitch.to_i] : nil, "bans" => bans_on,
       "route" => $game_player.move_route_forcing ? true : false, "pictures" => pictures_shown(screen) }
   end
@@ -608,6 +636,13 @@ module MGQ_MpFlowGuard
   # @return [Boolean] Whether one does.
   def self.temp_party?
     $game_party.respond_to?(:temp_actors_use?) && $game_party.temp_actors_use? ? true : false
+  end
+
+  # Reports whether the game's split party plays, as in the Chaos Domain.
+  #
+  # @return [Boolean] Whether it does.
+  def self.split_party?
+    $game_party.respond_to?(:multi_party?) && $game_party.multi_party? ? true : false
   end
 
   # Lists the bans on now, by the DLL's names.
@@ -691,6 +726,10 @@ begin
   # back; a loaded save's own scene is taken once the game runs on from it.
   MGQ_MpHooks.after(DataManager.singleton_class, :extract_save_contents, "coop_flow") { |_contents| MGQ_MpFlowGuard.loaded }
   MGQ_MpHooks.after(DataManager.singleton_class, :setup_new_game, "coop_flow") { MGQ_MpFlowGuard.forget }
+
+  # A warp in a world ends the split party off its maps before the game moves the player, since a
+  # split party still on would take the warp's map for its own (#98).
+  MGQ_MpHooks.before(Scene_Warp, :confirm_ok, "coop_flow", :world => true) { MGQ_MpFlowGuard.warped(MGQ_MpFlowGuard.warp_map(self)) }
 rescue => e
   MGQ_MpFlowGuard.log("hooks FAILED: #{e.class}: #{e.message}")
 end

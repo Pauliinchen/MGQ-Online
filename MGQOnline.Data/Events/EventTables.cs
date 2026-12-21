@@ -2,6 +2,7 @@
 //  EventTables.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Added the maps the game's split party plays on
 //      Paulinchen  2026-11-01: Keyed the branches of a choice by their first command too
 //      Paulinchen  2026-10-31: Added the pairs the one-time repair of stuck saves completes
 //                            - Added the lists that give and the branches of each choice
@@ -223,6 +224,14 @@ internal static class EventTables
         r => r.ListId,
         (w, r) => w.Int(r.ListId),
         r => new GivesRow(r.Int()));
+
+    /// <summary>The maps the game's split party plays on.</summary>
+    public static readonly TableShape<SplitPartyMapRow> SplitPartyMaps = new(
+        "split_party_maps",
+        ["map_id"],
+        r => r.MapId,
+        (w, r) => w.Int(r.MapId),
+        r => new SplitPartyMapRow(r.Int()));
 
     /// <summary>The branches of each choice.</summary>
     public static readonly TableShape<ChoiceBranchRow> ChoiceBranches = new(

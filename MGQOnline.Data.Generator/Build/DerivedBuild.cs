@@ -2,6 +2,7 @@
 //  DerivedBuild.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Derived the maps the game's split party plays on
 //      Paulinchen  2026-11-05: Flagged the battlefuck events the sorter reads
 //                            - Took the game's scripts as the build read them
 //      Paulinchen  2026-11-01: Derived the branches of each extended choice too
@@ -24,7 +25,8 @@ namespace MGQOnline.Data.Generator.Build;
 /// Derives the rows the rules read once the lists are read: the flags per switch, variable, item
 /// and enemy, the common events' and the pages' flags with the chests of a new game, and the raid
 /// sites' alternatives and scene entries; the pairs the one-time repair of stuck saves completes; and
-/// the lists that give and the branches of each choice, which the story replay reads.
+/// the lists that give and the branches of each choice, which the story replay reads; and the maps
+/// the game's split party plays on.
 /// </summary>
 internal static class DerivedBuild
 {
@@ -94,6 +96,7 @@ internal static class DerivedBuild
         rows.RepairPairs.AddRange(RepairPairs.Of(game, uses));
         rows.Gives.AddRange(Gives.Of(game));
         rows.ChoiceBranches.AddRange(ChoiceAsks.Of(game, scripts));
+        rows.SplitPartyMaps.AddRange(SplitPartyMaps.Of(game, rows.Maps));
         return game;
     }
 }

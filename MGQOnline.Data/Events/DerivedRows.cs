@@ -2,6 +2,7 @@
 //  DerivedRows.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Added the maps the game's split party plays on
 //      Paulinchen  2026-11-01: Held the branches of the extended choices too
 //      Paulinchen  2026-10-31: Added the pairs the one-time repair of stuck saves completes
 //                            - Added the lists that give and the branches of each choice
@@ -149,6 +150,13 @@ public readonly record struct RepairPairRow(int MapId, int EventId, int PageNo, 
 /// </remarks>
 /// <param name="ListId">The list.</param>
 public readonly record struct GivesRow(int ListId);
+
+/// <summary>
+/// A map the game's split party plays on (table split_party_maps), see
+/// <c>Game_Party#start_multiparty</c>: a party still split anywhere else is left over.
+/// </summary>
+/// <param name="MapId">The map.</param>
+public readonly record struct SplitPartyMapRow(int MapId);
 
 /// <summary>
 /// One branch of a Show Choices command or an extended choice of a map page or common event (table

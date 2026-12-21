@@ -2,6 +2,7 @@
 //  Gives.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Counted the calls that set, add to or release the temporary party, which a replay writes, as changes to what a player holds
 //      Paulinchen  2026-10-31: Created
 //
 //----------------------------------------------------------------
@@ -25,8 +26,8 @@ internal readonly record struct HoldingScript(int Idx, bool Adds);
 
 /// <summary>
 /// Finds what the commands of the map pages and common events do to what a player holds: items,
-/// gold, companions, skills, levels, experience, classes and medals ("Issue 73 chest effects.md",
-/// "Gives"); the lists that add to it give.
+/// gold, companions, skills, levels, experience, classes, medals and the party's make-up
+/// ("Issue 73 chest effects.md", "Gives"); the lists that add to it give.
 /// </summary>
 internal static partial class Gives
 {
@@ -62,14 +63,18 @@ internal static partial class Gives
 
     /// <summary>
     /// Finds the scripts of a list that touch what a player holds, by the methods their roots reach.
+    /// A call that sets, adds to or releases the story's temporary party or starts or ends the split
+    /// party changes the party's make-up and counts as adding, where the replay writes it (#101, #102:
+    /// the collab's end released the temporary party, which never reached the members).
     /// </summary>
     /// <param name="list">The commands as read.</param>
     /// <returns>The scripts, in their order.</returns>
     public static IReadOnlyList<HoldingScript> ScriptsOf(IReadOnlyList<RawCommand> list) =>
         [.. ScriptRoots.At(list)
-            .Select(script => (script.Idx, Methods: script.Roots.Select(root => root[(root.LastIndexOf('.') + 1)..]).ToList()))
-            .Where(script => script.Methods.Exists(method => Touching().IsMatch(method)))
-            .Select(script => new HoldingScript(script.Idx, script.Methods.Exists(method => Adding().IsMatch(method))))];
+            .Select(script => (script.Idx, Methods: script.Roots.Select(root => root[(root.LastIndexOf('.') + 1)..]).ToList(),
+                Party: script.Roots.Any(ChangesParty)))
+            .Where(script => script.Party || script.Methods.Exists(method => Touching().IsMatch(method)))
+            .Select(script => new HoldingScript(script.Idx, script.Party || script.Methods.Exists(method => Adding().IsMatch(method))))];
 
     /// <summary>
     /// Tells whether a command changes what a player holds.
@@ -142,6 +147,27 @@ internal static partial class Gives
 
         return found;
     }
+
+    /// <summary>
+    /// Tells whether a script's root changes the party's make-up in the replay: a call of the story's
+    /// temporary party that the replay writes as the receiver's state.
+    /// </summary>
+    /// <remarks>
+    /// The split party's calls stay out: the Chaos Domain's warp crystal ends it in a menu, which would
+    /// become every receiver's own question, and leaving the domain ends it already.
+    /// </remarks>
+    /// <param name="root">The root, such as "release_temp_actors" or "$game_party.set_temp_actors".</param>
+    /// <returns>Whether it does.</returns>
+    private static bool ChangesParty(string root) =>
+        PartyMakeUp().IsMatch(root[(root.LastIndexOf('.') + 1)..])
+        && ReplayChannels.Roots.TryGetValue(root, out ReplayChannel channels) && channels.HasFlag(ReplayChannel.State);
+
+    /// <summary>
+    /// Matches the methods of the story's temporary party that change the party's make-up.
+    /// </summary>
+    /// <returns>The pattern.</returns>
+    [GeneratedRegex("^(set|add|release)_temp_actors$")]
+    private static partial Regex PartyMakeUp();
 
     /// <summary>
     /// Matches the methods that change what a player holds.

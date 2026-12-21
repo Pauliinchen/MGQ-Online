@@ -2,6 +2,8 @@
 //  DerivedRowsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Covered the collab's end, whose release of the temporary party gives
+//                            - Covered the maps the split party plays on, derived from where its starts lie in the map tree
 //      Paulinchen  2026-11-01: Covered the branches of an extended choice
 //      Paulinchen  2026-10-31: Covered the story replay's gate and the roots of a script
 //                            - Covered the pairs the one-time repair of stuck saves completes
@@ -360,6 +362,42 @@ public sealed class DerivedRowsTests
 
         Assert.Equal([false, true, true], new[] { 1, 2, 3 }.Select(id => store.Gives(store.ListOf(1, id, 0)!.Value.ListId)));
         Assert.True(store.Gives(store.CommonList(5)!.Value.ListId));
+    }
+
+    /// <summary>
+    /// Asserts that a page that ends the story's temporary party gives, as the collab's last event
+    /// does (#101, #102: it travelled by its values alone, and the members kept the collab party),
+    /// while pages that start or end the split party give nothing, so the Chaos Domain's warp crystal
+    /// menu never becomes a receiver's question.
+    /// </summary>
+    [Fact]
+    public void Gives_TheCollabsEnd_WhichReleasesTheTemporaryParty()
+    {
+        using EventStore store = StoreOf(new TinyGame()
+            .MapEvent(1, 1, 0, 0, new TinyPage([C(355, "set_temp_actors(1,801,807)"), C(355, "release_temp_actors"), C(122, 1212, 1212, 0, 0, 8)]))
+            .MapEvent(1, 2, 0, 0, new TinyPage([C(355, "start_multiparty(1751,74,7,2)"), C(121, 3444, 3444, 0)]))
+            .MapEvent(1, 3, 0, 0, new TinyPage([C(102, "Escape", 1), C(402, 0, "Escape"), At(355, 1, "end_multiparty"), At(0, 1), C(404)])));
+
+        Assert.Equal([true, false, false], new[] { 1, 2, 3 }.Select(id => store.Gives(store.ListOf(1, id, 0)!.Value.ListId)));
+    }
+
+    /// <summary>
+    /// Asserts that the split party plays on the maps below the map whose event starts it, that map
+    /// itself only where a party starts on it: an entrance that starts its parties below it, as the
+    /// Chaos Domain's (#98: the entrance looped while a party stayed on), and a hall whose common event
+    /// starts one on itself, as the Towers of Light and Dark; a map beside them is none of them.
+    /// </summary>
+    [Fact]
+    public void SplitPartyMaps_AreTheMapsBelowWhereTheirStartsLie()
+    {
+        using EventStore store = StoreOf(new TinyGame()
+            .FolderMap(11, "Domain", 10).FolderMap(12, "Domain", 10).FolderMap(13, "Domain", 12).FolderMap(14, "Beside")
+            .FolderMap(21, "Tower", 20).FolderMap(22, "Tower", 21)
+            .Common(9, C(355, "start_multiparty(20,6,17,8,"), C(655, "21,16,17,8)"))
+            .MapEvent(10, 1, 0, 0, new TinyPage([C(355, "start_multiparty(11,74,7,2,"), C(655, "12,22,16,2)")]))
+            .MapEvent(20, 1, 0, 0, new TinyPage([C(117, 9)])));
+
+        Assert.Equal([11, 12, 13, 20, 21, 22], store.SplitPartyMaps().Order());
     }
 
     /// <summary>

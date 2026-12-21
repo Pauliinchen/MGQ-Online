@@ -4,7 +4,9 @@
 //  Changelog:
 //      Paulinchen  2026-12-21: Laid nothing beneath a watched scene from a cut of an event whose start the guard never read
 //      Paulinchen  2026-12-20: Judged the character of the player's own scene as a watched scene that hid or showed it leaves it, and told whether its cut restored the state before it
+//                            - Ended the split party as the player moves to a map it does not play on
 //                            - Told whether the player's own scene keeps their character or followers hidden
+//                            - Ended only the split party on the game's warp
 //                            - Named what the player's screen and character go back to beneath a watched scene that still plays
 //      Paulinchen  2026-11-18: Kept the tint and the character as a watched telling that reached its end set them last
 //      Paulinchen  2026-11-05: Created
@@ -14,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MGQOnline.Game.Story;
 
 namespace MGQOnline.Game.Flow;
 
@@ -39,6 +42,9 @@ public enum FlowCut
 
     /// <summary>The player stands free with nothing of the game's flow under way that would put back what is left, as after a duel put the game back from its snapshot.</summary>
     Free,
+
+    /// <summary>The game's warp takes the player to another place, which ends only the split party.</summary>
+    Warp,
 }
 
 /// <summary>
@@ -70,9 +76,10 @@ public sealed record FlowWatch(
 /// <param name="Rest">What the commands the interrupted event would still run leave.</param>
 /// <param name="Whole">For a leave, whether the player leaves every scene of their own, a temporary party it began with too, as when the world's story returns them to a point where none plays.</param>
 /// <param name="Elsewhere">For a leave, whether the player goes to another map, out of the place they stood in.</param>
+/// <param name="OntoSplitPartyMap">For a leave to another map or a warp, whether the map the player lands on is one the game's split party plays on.</param>
 /// <param name="Watch">What a watched scene shows on the player's screen: for <see cref="FlowCut.Watched"/> the one that ended, else one that still plays, whose own changes stay.</param>
 public sealed record FlowAsk(
-    FlowCut Cut, FlowState? Before, FlowState Now, IReadOnlySet<int> Owned, FlowRest Rest, bool Whole, bool Elsewhere, FlowWatch Watch);
+    FlowCut Cut, FlowState? Before, FlowState Now, IReadOnlySet<int> Owned, FlowRest Rest, bool Whole, bool Elsewhere, bool OntoSplitPartyMap, FlowWatch Watch);
 
 /// <summary>
 /// What the player's screen and character go back to beneath a watched scene that still plays, as
@@ -93,6 +100,7 @@ public sealed record FlowBeneath(FlowTone? Tone, bool? Hidden);
 /// <param name="Hidden">Whether the player's character is hidden.</param>
 /// <param name="Followers">Whether the followers show.</param>
 /// <param name="ReleaseParty">Whether the story's temporary party ends.</param>
+/// <param name="EndSplitParty">Whether the game's split party ends, as the Arrival Point's Escape ends it.</param>
 /// <param name="Music">The music that plays again.</param>
 /// <param name="Lift">The bans to lift, see <see cref="FlowBans"/>.</param>
 /// <param name="EndRoute">Whether the forced move route of the player's character ends.</param>
@@ -101,7 +109,7 @@ public sealed record FlowBeneath(FlowTone? Tone, bool? Hidden);
 /// <param name="Restored">Whether a watched scene's cut put the tint and the character back as they were beneath it, so a state the player's own scene took before that scene keeps its own.</param>
 public sealed record FlowPlan(
     IReadOnlyList<int> Erase, bool FadeIn, FlowTone? Tone, bool? Hidden, bool? Followers, bool ReleaseParty, FlowMusic? Music,
-    IReadOnlyList<string> Lift, bool EndRoute, bool ClearEffects, FlowBeneath? Beneath = null, bool Restored = false)
+    IReadOnlyList<string> Lift, bool EndRoute, bool ClearEffects, FlowBeneath? Beneath = null, bool EndSplitParty = false, bool Restored = false)
 {
     /// <summary>
     /// Frames a fade or a tint the guard starts takes, half a second, as the game's own fades.
@@ -139,8 +147,9 @@ public static class FlowGuard
             FlowCut.Skip => Skipped(ask.Now, ask.Rest),
             FlowCut.Refused or FlowCut.Free => FlowPlan.Nothing with { FadeIn = ask.Now.Dark },
             FlowCut.Cut => Ended(ask.Before, ask.Now, ask.Owned, ask.Rest),
-            FlowCut.Leave => Left(ask.Before, ask.Now, ask.Whole, ask.Elsewhere),
+            FlowCut.Leave => Left(ask.Before, ask.Now, ask.Whole, ask.Elsewhere, ask.OntoSplitPartyMap),
             FlowCut.Watched => Unwatched(ask.Before ?? ask.Now, ask.Now, ask.Watch),
+            FlowCut.Warp => FlowPlan.Nothing with { EndSplitParty = SaveRepair.EndsSplitParty(ask.Now.SplitParty, ask.OntoSplitPartyMap) },
             _ => throw new ArgumentOutOfRangeException(nameof(ask), ask.Cut, "No such cut of the flow."),
         };
         return ask.Cut == FlowCut.Watched ? plan : Watching(plan, ask.Watch);
@@ -253,9 +262,10 @@ public static class FlowGuard
     /// Finds what to put back as the mod moves the player away: out of their own scene, every picture
     /// shown that was not as it began goes, the character and the followers show, and the temporary
     /// party it started, the tint and the music go back as it began; out of their place, onto another
-    /// map, the followers show and the place's bans go, as walking out of it does; the light comes
-    /// back either way. The tint and the character the scene goes back to also go beneath a watched
-    /// scene that still plays.
+    /// map, the followers show, the place's bans go and the game's split party ends, as walking out
+    /// of it and the Arrival Point's Escape do (#98: a warp left it on, and the Chaos Domain's start
+    /// looped); the light comes back either way. The tint and the character the scene goes back to
+    /// also go beneath a watched scene that still plays.
     /// </summary>
     /// <remarks>
     /// The pictures go by the screen as the scene began, not by those its events showed, since a scene
@@ -266,8 +276,9 @@ public static class FlowGuard
     /// <param name="now">The state now.</param>
     /// <param name="whole">Whether every scene of the player's own goes, a temporary party it began with too.</param>
     /// <param name="elsewhere">Whether the player goes to another map.</param>
+    /// <param name="ontoSplitPartyMap">Whether the map the player lands on is one the split party plays on.</param>
     /// <returns>The plan.</returns>
-    private static FlowPlan Left(FlowState? before, FlowState now, bool whole, bool elsewhere)
+    private static FlowPlan Left(FlowState? before, FlowState now, bool whole, bool elsewhere, bool ontoSplitPartyMap)
     {
         bool scene = before is not null || whole;
         bool? hidden = scene ? false : null;
@@ -282,7 +293,8 @@ public static class FlowGuard
             Lift: elsewhere ? Lifted(now, FlowBans.OfPlace.Contains) : [],
             EndRoute: false,
             ClearEffects: false,
-            Beneath: before is null && hidden is null ? null : new(before?.Tone, hidden));
+            Beneath: before is null && hidden is null ? null : new(before?.Tone, hidden),
+            EndSplitParty: elsewhere && SaveRepair.EndsSplitParty(now.SplitParty, ontoSplitPartyMap));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 //  EventRows.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Added the maps the game's split party plays on
 //      Paulinchen  2026-11-05: Kept the variable of the extended choices' answers with the build
 //      Paulinchen  2026-10-31: Added the pairs the one-time repair of stuck saves completes
 //                            - Added the lists that give and the branches of each choice
@@ -106,6 +107,9 @@ public sealed class EventRows(EventBuildInfo build)
 
     /// <summary>Gets the lists that give.</summary>
     public List<GivesRow> Gives { get; } = [];
+
+    /// <summary>Gets the maps the game's split party plays on.</summary>
+    public List<SplitPartyMapRow> SplitPartyMaps { get; } = [];
 
     /// <summary>Gets the branches of each choice.</summary>
     public List<ChoiceBranchRow> ChoiceBranches { get; } = [];

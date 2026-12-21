@@ -2,6 +2,7 @@
 //  ListBuild.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Handed on the maps each list's scripts start the split party on
 //      Paulinchen  2026-11-05: Read the side switches from StoryIds
 //                            - Took the lists' shape from RawListShape, which the DLL shares
 //                            - Read the game's extended choices as choices
@@ -88,7 +89,8 @@ internal static class ListBuild
         }
 
         (List<ForcedTransfer> forced, List<int> scriptSwitches) = ScriptTexts.Of(list);
-        return new BuiltList(rows.Lists[^1], commands, forced, scriptSwitches, ScriptRoots.In(list), ScriptTexts.SelfSwitchesOf(list), Gives.ScriptsOf(list), ChoiceAsks.ExChoicesOf(list));
+        return new BuiltList(rows.Lists[^1], commands, forced, scriptSwitches, ScriptRoots.In(list), ScriptTexts.SelfSwitchesOf(list), Gives.ScriptsOf(list), ChoiceAsks.ExChoicesOf(list),
+            ScriptTexts.SplitPartyStartsOf(list));
     }
 
     /// <summary>

@@ -2,6 +2,10 @@
 #  story_state_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Checked that a save played without a world stays due for the repair
+#                            - Checked that the repair waits while the player is busy
+#      Paulinchen  2026-12-20: Checked the second round of the save repair, which releases the collab party and ends a split party
+#                            - Checked that the repair waits while the player stands where the party it holds may still play
 #      Paulinchen  2026-11-06: Checked that a Classic member joining the leader's story asks about no key at place 0
 #      Paulinchen  2026-11-05: Dropped the checks of unpacking a story, which the DLL does
 #                            - Answered the side the player took along with fixed values and checked what goes to the DLL and what the scripts note
@@ -151,8 +155,21 @@ check("a story that turns the second accessory slot on refits every character on
 
 # The one-time repair of a save the 0.6.9.2 chest path left stuck: the DLL names the switches to
 # turn on (StoryTopics.Repair), which the script turns on once per save.
-# Stands in for the replay's asking of the DLL: each ask in $repair_asks, the answer $repair_answer.
-module MGQ_MpStoryReplay; def self.ask_with_values(topic, request); $repair_asks << [topic, request]; $repair_answer; end; end
+# Stands in for the replay's asking of the DLL: each ask in $repair_asks, the answer $repair_answer;
+# and for its quiet moment, which $busy takes away.
+module MGQ_MpStoryReplay
+  def self.ask_with_values(topic, request); $repair_asks << [topic, request]; $repair_answer; end
+  def self.quiet?; !$busy; end
+end
+# A split party the player's event just started, before the event's move to its map, is no save's
+# to repair: the repair waits while the player is busy.
+$repair_asks = []
+$game_system = Object.new
+$busy = true
+state.repair_check(false)
+state.repair
+check("the repair waits while the player is busy", $repair_asks, [])
+$busy = false
 class Game_Switches; def []=(id, value); @data[id] = value; end; end
 $repair_asks = []
 $game_system = Object.new
@@ -161,7 +178,7 @@ state.repair_check(false)
 state.repair
 check("a stuck save gets the switch its shut chest proves, asked of the DLL with the world it plays in",
       [$game_switches[2045], $repair_asks, $game_system.instance_variable_get(state::REPAIRED_FIELD)],
-      [true, [["story.repair", { "world" => true, "raid" => true }]], true])
+      [true, [["story.repair", { "world" => true, "raid" => true, "party" => [], "collab_map" => false, "split_party" => false, "map" => 0 }]], state::REPAIR_ROUND])
 state.repair_check(false)
 state.repair
 check("the repair runs once per save", $repair_asks.size, 1)
@@ -175,11 +192,56 @@ $repair_answer = { "switches" => [] }
 state.instance_variable_set(:@repair_at, nil)
 state.repair
 check("a save the DLL cannot decide yet is asked again, and a plain save stays as it is",
-      [unknown, $game_switches[2045], $game_system.instance_variable_get(state::REPAIRED_FIELD)], [[2, nil], nil, true])
+      [unknown, $game_switches[2045], $game_system.instance_variable_get(state::REPAIRED_FIELD)], [[2, nil], nil, state::REPAIR_ROUND])
 $game_system = Object.new
 state.repair_check(true)
 state.repair
-check("a new game needs no repair", [$repair_asks.size, $game_system.instance_variable_get(state::REPAIRED_FIELD)], [3, true])
+check("a new game needs no repair", [$repair_asks.size, $game_system.instance_variable_get(state::REPAIRED_FIELD)], [3, state::REPAIR_ROUND])
+
+# A save the first round repaired is repaired again, and the collab's temporary party it holds past
+# the collab's end goes as the DLL decides (#101, #102).
+$game_system = Object.new
+$game_system.instance_variable_set(state::REPAIRED_FIELD, true)
+released = []
+$game_party.define_singleton_method(:release_temp_actors) { released << true }
+$game_player.define_singleton_method(:refresh) {} unless $game_player.respond_to?(:refresh)
+ended = []
+$game_party.define_singleton_method(:end_multiparty) { ended << true }
+$repair_answer = { "switches" => [], "release_party" => true, "end_split_party" => true }
+state.repair_check(false)
+state.repair
+check("a save of the first round releases the collab party and ends the split party the DLL names",
+      [$repair_asks.size, released, ended, $game_system.instance_variable_get(state::REPAIRED_FIELD)], [4, [true], [true], state::REPAIR_ROUND])
+
+# A save loaded where the party it holds may still play is repaired once the player left that map.
+$game_system = Object.new
+$game_map = Object.new
+$game_map.define_singleton_method(:map_id) { $map_now }
+$map_now = 1751
+$repair_answer = { "switches" => [], "later" => true }
+state.repair_check(false)
+state.repair
+state.instance_variable_set(:@repair_at, nil)
+state.repair
+waited = [$repair_asks.size, $game_system.instance_variable_get(state::REPAIRED_FIELD)]
+$map_now = 1836
+$repair_answer = { "switches" => [], "end_split_party" => true }
+state.instance_variable_set(:@repair_at, nil)
+state.repair
+check("the repair waits on the map that may still play the party, and runs once the player left it",
+      [waited, $repair_asks.size, $repair_asks.last[1]["map"], $game_system.instance_variable_get(state::REPAIRED_FIELD)], [[5, nil], 6, 1836, state::REPAIR_ROUND])
+$game_map = nil
+
+# A save played without a world keeps its parties, which the DLL repairs in a world alone, and is
+# repaired again at its next load, which may be in a world.
+$game_system = Object.new
+$classic = true
+$repair_answer = { "switches" => [] }
+state.repair_check(false)
+state.repair
+check("a save played without a world is asked without one and stays due for a world",
+      [$repair_asks.last[1]["world"], $game_system.instance_variable_get(state::REPAIRED_FIELD)], [false, nil])
+$classic = false
 
 # The side the player took along in Iliasville, which the DLL's rule of the side decides
 # (SidePickTests): the scripts hand it the story's side switches and markers with the save's note,

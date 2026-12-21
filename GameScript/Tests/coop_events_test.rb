@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Stood in for whether a scene of the player's own stands
+#                            - Took the map a move lands on in the stand-in of the guard of the game's flow
 #      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
 #      Paulinchen  2026-12-09: Held a common event's list as the game does and read the common events again after adding one, as the Mod Framework finds a list's common event
@@ -506,7 +507,7 @@ open_rules_bridge
 module MGQ_MpFlowGuard
   def self.cut(list, index, reason); ($flow ||= []) << [:cut, list.size, index, reason]; end
   def self.skipped(list, what); ($flow ||= []) << [:skipped, list.size, what]; end
-  def self.leave(reason, whole = false, elsewhere = false); ($flow ||= []) << [:leave, reason, whole, elsewhere]; end
+  def self.leave(reason, whole = false, elsewhere = false, _to = nil); ($flow ||= []) << [:leave, reason, whole, elsewhere]; end
   def self.busy?; false; end
 end
 

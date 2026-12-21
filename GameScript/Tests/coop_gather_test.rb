@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Checked that the player's state tells a scene of their own, and that the hold names the missing members inside one
+#                            - Checked that a follow names the guard the map it lands on
 #      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-05: Checked that forgetting a call logs no false entry for a story it did not hold
 #                            - Answered the calls, the hold and the offers with fixed values and checked what goes to the DLL and what the player gets of its answers
@@ -119,7 +120,7 @@ end
 
 # Stands in for the one guard of the game's flow (coop_flow.rbx), noting each move away in $flow_leaves.
 module MGQ_MpFlowGuard
-  def self.leave(reason, whole = false, elsewhere = false); ($flow_leaves ||= []) << [reason, whole, elsewhere]; end
+  def self.leave(reason, whole = false, elsewhere = false, to = nil); ($flow_leaves ||= []) << [reason, whole, elsewhere, to]; end
   def self.busy?; $own_scene; end
 end
 load_script "coop_scope"
@@ -350,8 +351,8 @@ $game_player.followers.visible = false
 gather.update
 check("once free, the player takes the follow the DLL hands, goes there and takes the bans the DLL kept for the arrival",
       [$tells.asked("gather.take").last, $game_player.reserved, $game_switches[94]], [{ "raid" => true }, [8, 1, 2, 2], false])
-check("and hands the move to the guard of the game's flow as one to another map, which shows the followers the map left behind hidden, such as Hades after a defeat",
-      $flow_leaves.last, ["the player went to Teller: the story moved them", false, true])
+check("and hands the move to the guard of the game's flow as one to another map, named, which shows the followers the map left behind hidden, such as Hades after a defeat",
+      $flow_leaves.last, ["the player went to Teller: the story moved them", false, true, 8])
 $tells.set("gather.take", nil)
 calls.call({})
 $game_player.reserved = nil

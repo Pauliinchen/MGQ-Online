@@ -2,6 +2,7 @@
 //  EventDatabaseWriter.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Wrote the maps the game's split party plays on
 //      Paulinchen  2026-11-05: Wrote the variable of the extended choices' answers into the meta table
 //      Paulinchen  2026-10-31: Added the pairs the one-time repair of stuck saves completes
 //                            - Added the lists that give and the branches of each choice
@@ -64,6 +65,7 @@ public static class EventDatabaseWriter
             Insert(connection, EventTables.Chests, rows.Chests);
             Insert(connection, EventTables.RepairPairs, rows.RepairPairs);
             Insert(connection, EventTables.Gives, rows.Gives);
+            Insert(connection, EventTables.SplitPartyMaps, rows.SplitPartyMaps);
             Insert(connection, EventTables.ChoiceBranches, rows.ChoiceBranches);
             Insert(connection, EventTables.Switches, rows.Switches);
             Insert(connection, EventTables.Variables, rows.Variables);
