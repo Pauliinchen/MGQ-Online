@@ -2,6 +2,7 @@
 //  CatchupEngine.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Asked whether the player's own save played a page already, and read the keys that close each recruit page
 //      Paulinchen  2026-11-14: Asked whether a run a look names was derived already
 //                            - Asked whether the save was seen holding a key item by the gift a step names, and handed on the gift steps a look found in the bag
 //                            - Read the key items the save was seen holding, and handed on those a look found in the bag
@@ -94,6 +95,13 @@ public sealed class CatchupEngine
     public Func<RubyHash, bool>? ReplayDerived { get; init; }
 
     /// <summary>
+    /// Gets what tells whether the player's own save played a page already, by its place in the
+    /// story, a step of it in the save's log or a key the save holds that closes it, which the last
+    /// argument tells (see <see cref="RunLog.Played"/>); <see langword="null"/> for none.
+    /// </summary>
+    public Func<ReplaySite, RunPlace?, Func<StoryKey, bool>, bool>? Played { get; init; }
+
+    /// <summary>
     /// Gets how many sites of runs given up the looks repaired since the game started.
     /// </summary>
     public int Repairs { get; internal set; }
@@ -103,8 +111,9 @@ public sealed class CatchupEngine
     /// row or rule reads, the items whose counts it reads, the Makina, the parts and the orbs' event.
     /// </summary>
     /// <param name="tables">The tables.</param>
+    /// <param name="closingKeys">Names the keys that close a page, read for each recruit page so the save's own decline of it shows (see <see cref="Played"/>); none for no such keys.</param>
     /// <returns>{"switches", "variables", "selves" ([map, event, letter] each), "items" (each "i", "w" or "a" and the id), "makina", "parts" ([id, name, gate] each), "orb_event"}.</returns>
-    public static RubyHash Keys(CatchupTables tables)
+    public static RubyHash Keys(CatchupTables tables, Func<ReplaySite, IReadOnlyList<StoryKey>>? closingKeys = null)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var switches = new SortedSet<int>(EngineSwitches);
@@ -127,6 +136,11 @@ public sealed class CatchupEngine
                     selves.Add(mark.Key);
                     break;
             }
+        }
+
+        if (closingKeys is not null)
+        {
+            selves.UnionWith(tables.Joins.SelectMany(row => closingKeys(ReplaySite.Parse(row.Place.Site))));
         }
 
         foreach (CatchupSetting setting in tables.Settings.Where(row => row.Kind != "encounters"))

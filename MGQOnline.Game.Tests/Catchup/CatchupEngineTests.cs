@@ -2,6 +2,9 @@
 //  CatchupEngineTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-24: Checked that a look that follows the vehicles brings the missed companions too
+//      Paulinchen  2026-12-20: Checked that a missed companion whose recruit the save played is left out, and every other recruit is answered toward the join
+//                            - Checked that the snapshot reads the keys that close a recruit page
 //      Paulinchen  2026-11-18: Checked that Galda comes once the replay of the landing, whose own self switch the player never set, was given up
 //      Paulinchen  2026-11-14: Checked that a key item gift behind the player's own self switch is left to its event
 //                            - Noted the key items of the history the save was seen holding by their gift steps
@@ -514,8 +517,10 @@ public sealed class CatchupEngineTests
 
     /// <summary>
     /// Asserts that a companion the player missed joins by the replay of their recruit page once a
-    /// route finished, once, whose fight the derived entry counts as won, and that the companion
-    /// setting Off adds no one.
+    /// route finished, once, its choices answered toward the join, whose fight the derived entry
+    /// counts as won, in a look that follows the vehicles too, that the companion setting Off adds no
+    /// one, and that a recruit the player's own save played, passed or declined, is left as it is
+    /// (#97: about 60 recruits were played again with their choices).
     /// </summary>
     [Fact]
     public void MissedCompanion_JoinsByReplayingTheRecruitPage()
@@ -523,21 +528,33 @@ public sealed class CatchupEngineTests
         CatchupTables tables = Read("""
             {"joins": [{"actor": 241, "persona": 241, "site": "map:132:23:1", "part": "1", "step": 7, "side": null, "marks": [["v", 1001, 7], ["v", 1056, 4], ["s", 5028]], "gate": 31, "rule": "start", "index": 525, "ran": true}]}
             """);
+        var asked = new List<(ReplaySite Site, RunPlace? Place)>();
         var engine = new CatchupEngine { Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } } };
-        RubyArray Look(string sharing)
+        var played = new CatchupEngine
+        {
+            Ledger = new RubyHash { { "world", "w1" }, { "rewards_repaired", true } },
+            Played = (site, place, _) => { asked.Add((site, place)); return true; },
+        };
+        RubyArray Look(string sharing, CatchupEngine looking)
         {
             RubyHash request = Request(new RubyArray { new RubyArray { 1, 1, 40, RubyNil.Value } });
             request["own"].AsHash()["s"] = new RubyArray { 7096 };
             request["sharing"] = sharing;
             request["vehicles"] = true;
-            return engine.Check(tables, request)["actions"].AsArray();
+            return looking.Check(tables, request)["actions"].AsArray();
         }
 
-        Assert.DoesNotContain(Look("off"), action => action.AsArray()[0].AsText() is "replay" or "join");
-        RubyArray first = Look("story");
-        Assert.Contains(first, action => action.Equals(new RubyArray { "replay", new RubyHash { { "site", new RubyArray { "map", 132, 23, 1 } } }, "m:241" }));
+        Assert.DoesNotContain(Look("off", engine), action => action.AsArray()[0].AsText() is "replay" or "join");
+        RubyArray first = Look("story", engine);
+        Assert.Contains(first, action => action.AsArray()[0].AsText() == "vehicles");
+        Assert.Contains(first, action => action.Equals(new RubyArray { "replay", new RubyHash { { "site", new RubyArray { "map", 132, 23, 1 } }, { "toward", 525 } }, "m:241" }));
         Assert.DoesNotContain(first, action => action.AsArray()[0].AsText() == "join");
-        Assert.DoesNotContain(Look("story"), action => action.AsArray()[0].AsText() == "replay");
+        Assert.DoesNotContain(Look("story", engine), action => action.AsArray()[0].AsText() == "replay");
+
+        Assert.DoesNotContain(Look("story", played), action => action.AsArray()[0].AsText() is "replay" or "join");
+        Assert.Equal(ReplaySite.Page(132, 23, 0), Assert.Single(asked).Site);
+        Assert.Equal(RunPlace.At(StoryIds.MainProgress, 7)!.Markers, asked[0].Place!.Markers);
+        Assert.Contains(new RubyArray { 132, 23, "C" }, CatchupEngine.Keys(tables, _ => [StoryKey.SelfSwitch(132, 23, "C")])["selves"].AsArray());
     }
 
     /// <summary>

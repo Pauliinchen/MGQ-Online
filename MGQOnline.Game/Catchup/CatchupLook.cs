@@ -2,6 +2,7 @@
 //  CatchupLook.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Left out a missed companion whose recruit the save played already, and answered the recruit of every other toward the join
 //      Paulinchen  2026-11-18: Gave the vehicle of a row whose replay the player gave up whatever the player's story shows, as the world's log ran it
 //      Paulinchen  2026-11-14: Left out a run to derive whose entry waits in the save's log or was given up, so a look whose runs all wait is quiet
 //                            - Judged the world's story past a key item gift by all its marks again, so a silent run never leaves its event open to give the item twice
@@ -2261,7 +2262,9 @@ internal sealed class CatchupLook
     /// <summary>
     /// Plays in the player's game the recruit page of every story companion the roster lacks once
     /// their story finished a route, at the join's gate, once per companion, unless the world shares
-    /// no companions.
+    /// no companions. A recruit the player's own save played already, passed or declined, stays as
+    /// it is; every other takes the branch of each choice that reaches the join, so the player is
+    /// asked nothing (user decision 2026-12-20, #97).
     /// </summary>
     private void MissedCompanions()
     {
@@ -2280,9 +2283,22 @@ internal sealed class CatchupLook
             }
 
             done[key] = true;
-            Replay(new RubyHash { { "site", StoryPlain.SiteOf(row.Place.Site) } }, key);
+            if (_engine.Played?.Invoke(ReplaySite.Parse(row.Place.Site), PlaceOf(row.Place), _own.SelfSwitch) == true)
+            {
+                Log($"left out the recruit of {{actor:{row.Actor}}} at {row.Place.Site}: the player's own save played it already");
+                continue;
+            }
+
+            Replay(new RubyHash { { "site", StoryPlain.SiteOf(row.Place.Site) }, { "toward", row.Index } }, key);
         }
     }
+
+    /// <summary>
+    /// Finds where a row stands among the story markers, as a run's place names it.
+    /// </summary>
+    /// <param name="place">The row's place.</param>
+    /// <returns>The place, <see langword="null"/> for side content or no step.</returns>
+    private static RunPlace? PlaceOf(StoryPlace place) => place.Part is { } part && place.Step is { } step ? RunPlace.At(MarkerOf(part), step) : null;
 
     /// <summary>
     /// Brings the bag to the key items of the history before the world's log, as a story laid over
@@ -2419,8 +2435,19 @@ internal sealed class CatchupLook
             return [];
         }
 
+        return [new RubyArray { StoryPlain.VariableKind, MarkerOf(part), at }];
+    }
+
+    /// <summary>
+    /// Names the story marker of a part: the main story's progress for Parts 1 to 3, a route's own
+    /// variable on the route.
+    /// </summary>
+    /// <param name="part">The part.</param>
+    /// <returns>The marker's variable.</returns>
+    private static int MarkerOf(string part)
+    {
         int route = StoryParts.Routes.ToList().IndexOf(part);
-        return [new RubyArray { StoryPlain.VariableKind, route < 0 ? StoryIds.MainProgress : StoryIds.RouteVariables[route], at }];
+        return route < 0 ? StoryIds.MainProgress : StoryIds.RouteVariables[route];
     }
 
     /// <summary>

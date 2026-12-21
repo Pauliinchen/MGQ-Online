@@ -4,6 +4,7 @@
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
 //      Paulinchen  2026-12-20: Dropped the writes of a run the crash guard ended
+//                            - Told the catch-up whether the save played a page already, by the keys that close it too, and named those keys for its snapshot
 //      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
@@ -269,6 +270,22 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// the catch-up gives or takes from its tables instead, see <see cref="RunLog.HistoryGivenUp"/>.
     /// </summary>
     internal IReadOnlyDictionary<int, int> HistoryGivenUp => _log.HistoryGivenUp;
+
+    /// <summary>
+    /// Tells the catch-up whether the save played a page already, see <see cref="RunLog.Played"/>.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <param name="place">Where it stands in the story, <see langword="null"/> where nothing tells it.</param>
+    /// <param name="holds">Tells whether the save holds a key.</param>
+    /// <returns>Whether it did.</returns>
+    internal bool Played(ReplaySite site, RunPlace? place, Func<StoryKey, bool> holds) => _log.Played(site, place, ClosingKeys(site), holds);
+
+    /// <summary>
+    /// Names the keys that close a page, see <see cref="PageMatch.ClosingKeys"/>.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <returns>The keys; none before the events database can be read.</returns>
+    internal IReadOnlyList<StoryKey> ClosingKeys(ReplaySite site) => Events().Store is { IsUsable: true } store ? new PageMatch(store).ClosingKeys(site) : [];
 
     /// <summary>
     /// Tells whether the save was seen holding a key item by the gift a step of its history names,

@@ -2,6 +2,7 @@
 //  ReplayEntry.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Made the place of a step of the story
 //      Paulinchen  2026-11-13: Named the silent run of the history by its key items too, so each item of one event fails and is given up on its own
 //                            - Carried the found items a run of an event gave or used up, which name its gift on the relay
 //                            - Named a purchase in a shop as a site, like a battle's drops
@@ -165,6 +166,18 @@ public sealed record RunPlace(IReadOnlyList<long> Markers)
     /// The variables of the story markers.
     /// </summary>
     public static readonly IReadOnlyList<int> MarkerVariables = StoryIds.Markers;
+
+    /// <summary>
+    /// Makes the place of a step of the story: one marker at the step, the others at 0.
+    /// </summary>
+    /// <param name="variable">The marker's variable, see <see cref="MarkerVariables"/>.</param>
+    /// <param name="step">The step.</param>
+    /// <returns>The place, <see langword="null"/> for a variable that is no marker.</returns>
+    public static RunPlace? At(int variable, long step)
+    {
+        int index = MarkerVariables.ToList().IndexOf(variable);
+        return index < 0 ? null : new RunPlace([.. MarkerVariables.Select((_, at) => at == index ? step : 0L)]);
+    }
 
     /// <summary>
     /// Tells whether the place lies behind another: none of its markers higher, one lower, as

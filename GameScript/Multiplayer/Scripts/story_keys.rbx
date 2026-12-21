@@ -2,6 +2,7 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Told the DLL of a run that changed no shared key but answered a choice
 #      Paulinchen  2026-12-20: Dropped the held writes of an event the crash guard ended
 #                            - Counted a defeat the crash guard finished as lost, as the game's defeat counts it
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
@@ -120,11 +121,13 @@ module MGQ_MpStoryKeys
   BATTLE_RETRY_TOPIC = "story.run_battle_retry"
 
   # The topics of runs handed over by replay, see StoryTopics.Replay.cs in the DLL: who keeps each
-  # key, the keys whose start values a run carries, a run's end, the resets of the player's runs and
-  # a battle's drops or a purchase in a shop.
+  # key, the keys whose start values a run carries, a run's end, the end of one that changed no
+  # shared key but answered a choice, the resets of the player's runs and a battle's drops or a
+  # purchase in a shop.
   SCOPES_TOPIC = "story.replay_scopes"
   READS_TOPIC = "story.replay_reads"
   RAN_TOPIC = "story.replay_ran"
+  ANSWERED_TOPIC = "story.replay_answered"
   RESET_TOPIC = "story.replay_reset"
   DROP_TOPIC = "story.replay_drop"
   SHOP_TOPIC = "story.replay_shop"
@@ -1219,8 +1222,9 @@ module MGQ_MpStoryKeys
 
   # Closes a run once its list ended: the writes it held go to the relay, its resets go to the DLL,
   # and a run that changed a party or world key is logged there, which answers its entry to hand
-  # over when it gives (rule 1); its keys go on by value as ever. Called after an interpreter's run,
-  # and by coop_events.rbx before a telling ends.
+  # over when it gives (rule 1); its keys go on by value as ever. One that changed none but answered
+  # a choice goes there too, see answered. Called after an interpreter's run, and by coop_events.rbx
+  # before a telling ends.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
   def self.run_ended(interpreter)
@@ -1231,12 +1235,22 @@ module MGQ_MpStoryKeys
     run.resets << [2, 0, ALL_MAPS, false] unless $game_self_switches.equal?(run.self_switches)
     MGQ_Multiplayer::Bridge.call(RESET_TOPIC, run.resets) unless run.resets.empty?
     changed = changed_keys(run)
-    return if changed.empty? && run.found.values.all? { |change| change == 0 }
+    return answered(run) if changed.empty? && run.found.values.all? { |change| change == 0 }
 
     party = changed.select { |kind, key, _before, _after| run.before[[kind, key]][0] == SCOPE_PARTY }.map { |kind, key, _, _| [kind, key] }
     hand_over(run, party, ran_request(run, changed))
   rescue => e
     log_once([:run_ended, e.class], "closing a run failed: #{e.class}: #{e.message}")
+  end
+
+  # Tells the DLL of a run that changed no shared key but answered a choice, which logs it when the
+  # choice was a companion's recruit, see StoryTopics.NoteAnswer in the DLL.
+  #
+  # @param run [Run] The run.
+  def self.answered(run)
+    return unless run.inputs.any? { |_at, _occurrence, kind, _value| kind == "choice" }
+
+    MGQ_Multiplayer::Bridge.call(ANSWERED_TOPIC, "site" => run.site, "inputs" => run.inputs)
   end
 
   # Lets the writes a closed run held go: to the relay as one batch, after this frame's; or, for a

@@ -2,6 +2,7 @@
 //  DerivedAnswers.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Answered the choices a command stands in by the branch that holds it
 //      Paulinchen  2026-11-11: Named each answer by its choice's number among the page's Show Choices
 //      Paulinchen  2026-11-01: Named each answer by its choice's place among the kept commands
 //      Paulinchen  2026-10-31: Created
@@ -18,7 +19,8 @@ namespace MGQOnline.Game.Story;
 /// <summary>
 /// Answers the choices of a derived entry of the history before the log, which has no opener run:
 /// each choice of its page takes the branch that ends with the source's letters, the self switches
-/// of the event the source holds on ("Issue 73 chest effects.md", "Streams, logs and catch-up").
+/// of the event the source holds on ("Issue 73 chest effects.md", "Streams, logs and catch-up"), or
+/// the branch that holds a command the run must reach.
 /// </summary>
 public static class DerivedAnswers
 {
@@ -64,12 +66,40 @@ public static class DerivedAnswers
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(letters);
-        if (site.IsCommon || store.Page(site.MapId, site.EventId, site.PageNo) is not { } page)
+        return site.IsCommon ? [] : Answers(store, site, (commands, choice) => BranchOf(commands, choice, letters));
+    }
+
+    /// <summary>
+    /// Answers the choices a command of a page or a common event stands in: each takes the branch that
+    /// holds it, so the run reaches it, as a missed companion's recruit reaches the join (#97); any
+    /// other choice is left to ask.
+    /// </summary>
+    /// <param name="store">The events database.</param>
+    /// <param name="site">The page or the common event.</param>
+    /// <param name="ord">The command's place among the list's kept commands.</param>
+    /// <returns>The answers as the opener's run would record them; none for a list the database lacks.</returns>
+    public static IReadOnlyList<ReplayInput> Toward(EventStore store, ReplaySite site, int ord)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return Answers(store, site, (commands, choice) => BranchHolding(commands, choice, ord));
+    }
+
+    /// <summary>
+    /// Answers the choices of a list, each by the branch a rule picks.
+    /// </summary>
+    /// <param name="store">The events database.</param>
+    /// <param name="site">The page or the common event.</param>
+    /// <param name="branchOf">Picks the branch of the choice at a place among the kept commands, <see langword="null"/> to ask.</param>
+    /// <returns>The answers, the first occurrence of each choice; none for a list the database lacks.</returns>
+    private static IReadOnlyList<ReplayInput> Answers(EventStore store, ReplaySite site, Func<IReadOnlyList<CommandRow>, int, long?> branchOf)
+    {
+        int? listId = site.IsCommon ? store.Common(site.CommonId)?.ListId : store.Page(site.MapId, site.EventId, site.PageNo)?.ListId;
+        if (listId is not { } list)
         {
             return [];
         }
 
-        IReadOnlyList<CommandRow> commands = store.Commands(page.ListId);
+        IReadOnlyList<CommandRow> commands = store.Commands(list);
         var answers = new List<ReplayInput>();
         int choices = 0;
         for (int index = 0; index < commands.Count; index++)
@@ -79,7 +109,7 @@ public static class DerivedAnswers
                 continue;
             }
 
-            if (BranchOf(commands, index, letters) is { } branch)
+            if (branchOf(commands, index) is { } branch)
             {
                 answers.Add(new ReplayInput(StoryPlain.PlaceText(site.ToString(), ShowChoices, choices), 0, "choice", branch));
             }
@@ -88,6 +118,40 @@ public static class DerivedAnswers
         }
 
         return answers;
+    }
+
+    /// <summary>
+    /// Finds the branch of a choice that holds a command.
+    /// </summary>
+    /// <param name="commands">The list's kept commands.</param>
+    /// <param name="choice">The choice's place among them.</param>
+    /// <param name="ord">The command's place among the list's kept commands.</param>
+    /// <returns>The branch, <see langword="null"/> when the command stands outside the choice or in its cancel branch.</returns>
+    private static long? BranchHolding(IReadOnlyList<CommandRow> commands, int choice, int ord)
+    {
+        int indent = commands[choice].Indent;
+        long? branch = null;
+        for (int index = choice + 1; index < commands.Count; index++)
+        {
+            CommandRow command = commands[index];
+            if (command.Indent == indent && command.Code is BranchesEnd)
+            {
+                return null;
+            }
+
+            if (command.Indent == indent && command.Code is ChoiceBranch or CancelBranch)
+            {
+                branch = command.Code == ChoiceBranch ? command.P0 : null;
+                continue;
+            }
+
+            if (command.Ord == ord)
+            {
+                return command.Indent > indent ? branch : null;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

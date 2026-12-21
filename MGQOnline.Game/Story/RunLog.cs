@@ -2,6 +2,9 @@
 //  RunLog.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Kept a step of a page whose choice the player answered without changing a shared key
+//                            - Kept such a step once the world's track passed it, and in the save
+//      Paulinchen  2026-12-20: Told whether the save played a page already, by the start place, a standing step of it or a key the save holds that closes it
 //      Paulinchen  2026-11-18: Gave up at once a run that waits on nothing of the player's own that can change, and judged such a wait of an older save again
 //      Paulinchen  2026-11-14: Kept each key item the save was seen holding with the event that gave it, and noted none a run used up, so a later gift still comes
 //                            - Kept the key items the save was seen holding, which the history's silent runs never give back
@@ -80,6 +83,16 @@ public sealed record RunStep(ReplaySite Site, IReadOnlyDictionary<StoryKey, stri
     /// the step by its id.
     /// </remarks>
     public string? Own { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the step only notes the player's answer to a recruit's
+    /// choice, see <see cref="RunLog.Answered"/>.
+    /// </summary>
+    /// <remarks>
+    /// Such a step stays once the world's track passed it, since no key the save holds tells the
+    /// answer once it is gone and the catch-up would give the companion after all.
+    /// </remarks>
+    public bool Answer { get; init; }
 
     /// <summary>
     /// Begins a step, claimed by an entry if one is given.
@@ -327,8 +340,18 @@ public sealed class RunLog
             step.Claims[stream] = entryId;
         }
 
+        Add(step);
+    }
+
+    /// <summary>
+    /// Adds a step of the player's own game; a run that waits for the player at the same site claims
+    /// it, see <see cref="Ran"/>.
+    /// </summary>
+    /// <param name="step">The step.</param>
+    private void Add(RunStep step)
+    {
         _steps.Add(step);
-        foreach (PendingRun waiting in _pending.Where(run => run.Entry.Site == site).ToList())
+        foreach (PendingRun waiting in _pending.Where(run => run.Entry.Site == step.Site).ToList())
         {
             if (step.Claim(waiting.Entry))
             {
@@ -336,6 +359,27 @@ public sealed class RunLog
                 _failures.Remove(waiting.Entry.Id);
             }
         }
+    }
+
+    /// <summary>
+    /// Adds the step of a run of the player's own game that changed no shared key but answered the
+    /// page's choice, see <see cref="Ran"/>, unless a step of the page stands already.
+    /// </summary>
+    /// <remarks>
+    /// A "No" to a recruit mostly writes no key the save could show later, so only this step tells
+    /// <see cref="Played"/> that the player answered it (#97).
+    /// </remarks>
+    /// <param name="site">The page.</param>
+    /// <returns>Whether it added the step.</returns>
+    public bool Answered(ReplaySite site)
+    {
+        if (_steps.Exists(step => step.Site == site))
+        {
+            return false;
+        }
+
+        Add(RunStep.Of(site, new Dictionary<StoryKey, string>(), null) with { Answer = true });
+        return true;
     }
 
     /// <summary>
@@ -389,7 +433,7 @@ public sealed class RunLog
             return true;
         }
 
-        if (StartPlace is not null && entry.Place is not null && entry.Place.Behind(StartPlace))
+        if (BehindStart(entry.Place))
         {
             return true;
         }
@@ -398,6 +442,31 @@ public sealed class RunLog
         standing?.Claim(entry);
         return standing is not null;
     }
+
+    /// <summary>
+    /// Tells whether the save played a page already, as rule 2's Done judges it: its place lies behind
+    /// the start place, a step of it stands in the log, whichever stream claimed it, or the save holds
+    /// a key that closes it, as a page the player played after the log began and the log does not
+    /// hold, since it holds only the shared story's changes.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <param name="place">Where it stands in the story, <see langword="null"/> where nothing tells it.</param>
+    /// <param name="closes">The keys that close the page.</param>
+    /// <param name="holds">Tells whether the save holds a key.</param>
+    /// <returns>Whether it did.</returns>
+    public bool Played(ReplaySite site, RunPlace? place, IEnumerable<StoryKey> closes, Func<StoryKey, bool> holds)
+    {
+        ArgumentNullException.ThrowIfNull(closes);
+        ArgumentNullException.ThrowIfNull(holds);
+        return BehindStart(place) || _steps.Exists(step => step.Site == site) || closes.Any(holds);
+    }
+
+    /// <summary>
+    /// Tells whether a place lies behind the start place, so the save played it before its log.
+    /// </summary>
+    /// <param name="place">The place, <see langword="null"/> for none.</param>
+    /// <returns>Whether it does.</returns>
+    private bool BehindStart(RunPlace? place) => StartPlace is not null && place is not null && place.Behind(StartPlace);
 
     /// <summary>
     /// Adds the step of a replay, claimed by its entry.
@@ -826,7 +895,7 @@ public sealed class RunLog
     /// <summary>
     /// Drops the steps the save passed on the world's track: claimed there by an entry at or below
     /// its cursor, whose track never hands it again, by no entry a stream without track numbers
-    /// may hand again, and with the player's own entry of it back.
+    /// may hand again, and with the player's own entry of it back; a step that notes an answer stays.
     /// </summary>
     /// <remarks>
     /// A step the world's track claimed answers no later entry there, while one only the player's
@@ -838,12 +907,12 @@ public sealed class RunLog
     /// <summary>
     /// Writes the log as the save keeps it.
     /// </summary>
-    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}, own entry or nil], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...]), "history_given_up" ([[item, change], ...]), "held_gifts" ([[item, gift], ...])}.</returns>
+    /// <returns>{"version", "start" ([markers] or nil), "steps" ([[site, {key => before}, {stream => entry}, {stream => number}, own entry or nil, whether it notes an answer], ...]), "pending" ([[entry, {thing => value}], ...]), "queued" ([entry, ...]), "cursors" ({stream => number}), "failures" ({entry id => count}), "key_items" ([[item, entry, tries], ...]), "history_given_up" ([[item, change], ...]), "held_gifts" ([[item, gift], ...])}.</returns>
     public RubyHash Write() => new()
     {
         { "version", Version },
         { "start", ReplayEntry.PlaceText(StartPlace) },
-        { "steps", new RubyArray(_steps.Select(step => (RubyValue)new RubyArray { step.Site.ToString(), ReplayEntry.HashOf(step.Before), TextsOf(step.Claims), NumbersHash(step.Numbers), step.Own })) },
+        { "steps", new RubyArray(_steps.Select(step => (RubyValue)new RubyArray { step.Site.ToString(), ReplayEntry.HashOf(step.Before), TextsOf(step.Claims), NumbersHash(step.Numbers), step.Own, step.Answer })) },
         { "pending", new RubyArray(_pending.Select(run => (RubyValue)new RubyArray { run.Entry.Write(), TextsOf(run.Reads) })) },
         { "queued", new RubyArray(_queued.Select(entry => (RubyValue)entry.Write())) },
         { "cursors", CursorsHash() },
@@ -855,7 +924,7 @@ public sealed class RunLog
 
     /// <summary>
     /// Reads a log as the save keeps it, see <see cref="Write"/>; a step a save kept without track
-    /// numbers or its own entry reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
+    /// numbers, its own entry or its answer reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
     /// waited on everything the player held or on an item they held waits to be taken once more, as
     /// does one an earlier release kept waiting on nothing that can change, which the current rules
     /// judge again (<see cref="JudgedAgain"/>).
@@ -878,7 +947,8 @@ public sealed class RunLog
             RubyArray fields = step.AsArray();
             Dictionary<string, long> numbers = fields.Count > 3 ? NumbersOf(fields[3]) : new(StringComparer.Ordinal);
             string? own = fields.Count > 4 && !fields[4].IsNil ? fields[4].AsText() : null;
-            log._steps.Add(new RunStep(ReplaySite.Parse(fields[0].AsText()), ReplayEntry.KeysOf(fields[1]), DictionaryOf(fields[2]), numbers) { Own = own });
+            bool answer = fields.Count > 5 && fields[5].AsBool();
+            log._steps.Add(new RunStep(ReplaySite.Parse(fields[0].AsText()), ReplayEntry.KeysOf(fields[1]), DictionaryOf(fields[2]), numbers) { Own = own, Answer = answer });
         }
 
         Dictionary<string, long> failures = saved["failures"].IsNil ? new(StringComparer.Ordinal) : NumbersOf(saved["failures"]);
@@ -949,7 +1019,8 @@ public sealed class RunLog
     /// <param name="step">The step.</param>
     /// <returns>Whether it did.</returns>
     private bool Passed(RunStep step) =>
-        step.Own is null
+        !step.Answer
+        && step.Own is null
         && step.Claims.Keys.All(StoryTrack.IsTrackStream)
         && step.Numbers.Keys.Any(StoryTrack.IsWorldStream)
         && step.Numbers.All(pair => pair.Value <= _cursors.GetValueOrDefault(pair.Key));

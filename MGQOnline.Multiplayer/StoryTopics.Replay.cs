@@ -2,9 +2,11 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Named what a replay leaves out from the channel tables, the one list of them
+//      Paulinchen  2026-12-21: Logged the step of a run of the player's own that answered a choice on the way to a recruit's join without changing a shared key
+//                            - Named what a replay leaves out from the channel tables, the one list of them
 //                            - Repaired the collab's temporary party and the split party of a save in a world alone
 //      Paulinchen  2026-12-20: Ended in the save repair the split party a save holds off the maps it plays on, waiting while the player stands on one
+//                            - Answered the choices of a derived run toward the command a catch-up names, as a missed companion's recruit toward the join
 //                            - Released in the save repair the collab's temporary party a save holds past the collab's end
 //      Paulinchen  2026-12-15: Told the scripts once a run waits to be taken instead of being asked every frame
 //      Paulinchen  2026-11-18: Gave up at once a run that stops or waits with nothing of the player's own that can change, logged the waits of an older save judged again, and answered the count of runs given up with the run due
@@ -99,7 +101,9 @@ internal sealed partial class StoryTopics
     /// is meant), "closes" ([key, ...]), "party", "letters" (the letters of the event the source
     /// holds on, which answer its choices, see <see cref="DerivedAnswers"/>; nil for none), "only"
     /// ([[item, change]] for a silent run of the history's key items, see
-    /// <see cref="ReplayEntry.History"/>, with "start", the rows of the story markers at its step)},
+    /// <see cref="ReplayEntry.History"/>, with "start", the rows of the story markers at its step),
+    /// "toward" (the place among the page's kept commands of a command the run must reach, whose
+    /// choices take the branch that holds it, see <see cref="DerivedAnswers.Toward"/>; nil for none)},
     /// the keys as <see cref="StoryPlain"/> names them; answers
     /// the entry, {"waits" => id} while its entry waits in the log, nil before the list came or
     /// without an events database for a chest.
@@ -147,6 +151,13 @@ internal sealed partial class StoryTopics
     /// nothing over, or {"unknown"=>true} before the list came.
     /// </summary>
     public const string ReplayRanTopic = "story.replay_ran";
+
+    /// <summary>
+    /// The topic that takes a run of the player's own game ending that changed no shared key and gave
+    /// no found item: {"site", "inputs" (as <see cref="ReplayRanTopic"/> names them)}. Logs the step
+    /// of one that answered a recruit's choice, see <see cref="NoteAnswer"/>; answers nil.
+    /// </summary>
+    public const string ReplayAnsweredTopic = "story.replay_answered";
 
     /// <summary>
     /// The topic that names what a replay leaves out, the opener's presentation and play alone, see
@@ -354,6 +365,11 @@ internal sealed partial class StoryTopics
         context.Register(ReplayScopesTopic, (_, request) => topics.ScopesOf(request.AsHash()["party"] is RubyBool { Flag: true }) is { } scopes ? ScopeTableOf(scopes.Table()) : null);
         context.Register(ReplayReadsTopic, (_, request) => topics.ReplayReads(request.AsHash()));
         context.Register(ReplayRanTopic, (_, request) => topics.ReplayRan(request.AsHash()));
+        context.Register(ReplayAnsweredTopic, (_, request) =>
+        {
+            topics.NoteAnswer(ReplaySite.Of(request.AsHash()["site"]), request.AsHash()["inputs"]);
+            return null;
+        });
         context.Register(ReplayClosedTopic, (_, _) => new RubyHash
         {
             { "codes", new RubyArray(ReplayChannels.ClosedCodes().Select(code => (RubyValue)code)) },
@@ -533,6 +549,12 @@ internal sealed partial class StoryTopics
             : chest is { } own ? [own] : [.. match.ClosingKeys(found)];
         string[] letters = !request["letters"].IsNil ? [.. request["letters"].AsArray().Select(letter => letter.AsText())] : chest is { } shut ? [shut.Letter] : OwnLetters(found, closes);
         ReplayEntry entry = ChestEntry(store, found, closes, letters, scopes);
+        if (request["toward"] is RubyInteger toward)
+        {
+            IReadOnlyList<ReplayInput> answers = DerivedAnswers.Toward(store, found, (int)toward.Value);
+            entry = entry with { Inputs = [.. entry.Inputs.Where(input => !answers.Any(answer => answer.At == input.At)), .. answers] };
+        }
+
         Log.Write($"replay: derived entry {entry.Id}, closed by {string.Join(", ", closes)}");
         return entry.Write();
     }
@@ -780,6 +802,7 @@ internal sealed partial class StoryTopics
         int[] found = [.. FoundOf(request["found"], classic)];
         if (keys.Count == 0 && found.Length == 0)
         {
+            NoteAnswer(site, request["inputs"]);
             return RubyNil.Value;
         }
 
@@ -798,6 +821,7 @@ internal sealed partial class StoryTopics
         if (!gives && !classic)
         {
             Log.Write($"replay: the run of {site} changed {keys.Count} shared keys and hands nothing over, as no player's run of it does, so the save keeps no step of it{why}");
+            NoteAnswer(site, request["inputs"]);
             return RubyNil.Value;
         }
 
@@ -822,6 +846,28 @@ internal sealed partial class StoryTopics
         }
 
         return entry.Write();
+    }
+
+    /// <summary>
+    /// Logs the step of a run of the player's own game that answered a choice the way to a
+    /// companion's join stands in, see <see cref="DerivedAnswers.Toward"/>, and left no step, such as
+    /// a "No" that writes no shared key, so the catch-up finds the recruit played and never gives the
+    /// companion against that answer (#97).
+    /// </summary>
+    /// <param name="site">Where the run started.</param>
+    /// <param name="inputs">The run's inputs, see <see cref="ReplayRanTopic"/>.</param>
+    private void NoteAnswer(ReplaySite site, RubyValue inputs)
+    {
+        string at = site.ToString();
+        HashSet<string> answered = [.. ReplayEntry.InputsOf(inputs).Where(input => input.Kind == ChoiceInput).Select(input => input.At)];
+        if (answered.Count == 0 || Events().Store is not { IsUsable: true } store
+            || Catchup?.Joins.Any(row => row.Place.Site == at && DerivedAnswers.Toward(store, site, row.Index).Any(answer => answered.Contains(answer.At))) != true
+            || !_log.Answered(site))
+        {
+            return;
+        }
+
+        Log.Write($"replay: logged the answer to the recruit at {site}, which changed no shared key, so the catch-up leaves that recruit as the player answered it");
     }
 
     /// <summary>

@@ -2,7 +2,8 @@
 //  GameBridge.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-20: Handed the guard of the game's flow the maps the game's split party plays on
+//      Paulinchen  2026-12-20: Handed the catch-up what tells whether the save played a page already, and the keys that close a page
+//                            - Handed the guard of the game's flow the maps the game's split party plays on
 //      Paulinchen  2026-11-18: Registered the count of slow frames
 //                            - Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
@@ -195,7 +196,7 @@ internal static unsafe class GameBridge
         StoryTopics story = StoryTopics.Register(context);
         fights.HoldsDropped = story.LayAgain;
         CatchupEngine catchup = CatchupTopics.Register(context, () => story.Catchup, () => story.ClassicParty, story.TakeLevel, () => story.GivenUpSites, () => story.HistoryGivenUp,
-            story.KeyItemHeld, story.NoteKeyItemsHeld, story.ReplayDerived);
+            story.KeyItemHeld, story.NoteKeyItemsHeld, story.ReplayDerived, story.Played, story.ClosingKeys);
         story.Repairs = () => catchup.Repairs;
         ServedTopics.Register(context, BattleSession.Current);
         context.Register(SnapTopic, (_, request) => Snap(request.AsArray()));

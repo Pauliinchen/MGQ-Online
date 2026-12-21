@@ -2,6 +2,7 @@
 //  DerivedAnswersTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Checked that a recruit is answered toward its join
 //      Paulinchen  2026-11-11: Named a choice's answer by its number among the page's Show Choices
 //      Paulinchen  2026-11-01: Named a choice's answer by its Show Choices command's place among the kept commands
 //      Paulinchen  2026-10-31: Created
@@ -18,7 +19,8 @@ namespace MGQOnline.Game.Tests.Story;
 
 /// <summary>
 /// Covers the answers of a derived entry of the history before the log: each choice of its page
-/// takes the branch that ends with the source's letters, and one whose branches end alike is asked.
+/// takes the branch that ends with the source's letters, and one whose branches end alike is asked;
+/// or each takes the branch that holds a command the run must reach.
 /// </summary>
 public sealed class DerivedAnswersTests
 {
@@ -45,6 +47,16 @@ public sealed class DerivedAnswersTests
             At(123, 1, "C", 0),
             At(0, 1),
             C(404),
+        ]))
+        .MapEvent(1, 48, 0, 0, new TinyPage([
+            C(102, 2, 2),
+            At(402, 0, 0, "Let her join"),
+            At(355, 1, "add_actor_ex(544)"),
+            At(0, 1),
+            At(402, 0, 1, "Decline for now"),
+            At(0, 1),
+            C(404),
+            C(121, 5, 5, 0),
         ]))
         .Files());
 
@@ -77,5 +89,16 @@ public sealed class DerivedAnswersTests
     public void Of_LeavesBranchesThatEndAlikeToAsk()
     {
         Assert.Empty(DerivedAnswers.Of(_store, ReplaySite.Page(1, 47, 0), ["A", "B", "C"]));
+    }
+
+    /// <summary>
+    /// Asserts that a recruit's choice takes the branch that holds the join, a missed companion's
+    /// recruit asking the player nothing (#97), and that a command after the choice answers none.
+    /// </summary>
+    [Fact]
+    public void Toward_TakesTheBranchThatHoldsTheCommand()
+    {
+        Assert.Equal([new ReplayInput("map:1:48:1@102:0", 0, "choice", 0)], DerivedAnswers.Toward(_store, ReplaySite.Page(1, 48, 0), 2));
+        Assert.Empty(DerivedAnswers.Toward(_store, ReplaySite.Page(1, 48, 0), 7));
     }
 }

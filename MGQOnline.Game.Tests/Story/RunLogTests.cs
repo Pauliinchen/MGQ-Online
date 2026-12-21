@@ -2,6 +2,9 @@
 //  RunLogTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Covered a recruit's choice the player answered without a shared write
+//                            - Covered such an answer kept once the world's track passed it, and read back from the save
+//      Paulinchen  2026-12-20: Covered whether the save played a page, by a key it holds that closes it too
 //      Paulinchen  2026-11-09: Covered dropping the steps a save passed on the world's track
 //                            - Logged a Raid World run of the own track with no claim, as the scripts hand it, claimed once its own entry came back
 //      Paulinchen  2026-11-05: Gave a common event's entry a variable's value as the tracks write it
@@ -143,6 +146,38 @@ public sealed class RunLogTests
         log.Reset(new RunReset(StoryKeyKind.Variable, 1140, 1200, "n0"));
         Assert.Equal([30L, 0, 0, 0], log.StartPlace!.Markers);
         Assert.False(log.Claims(Entry("e3", "world", place: [30, 2, 0, 0])));
+    }
+
+    /// <summary>
+    /// Asserts that the save played a page it passed before its log, one its log ran, one closed by a
+    /// key the save holds that the log lacks, and one whose choice the player answered without a
+    /// shared write, as a recruit the player declined after the world's log began (#97: the log held
+    /// only the shared story's changes, so it was given again). The answer's step stands once, makes
+    /// the world's run of that recruit done and stays once the world's track passed it.
+    /// </summary>
+    [Fact]
+    public void Played_ByThePlaceTheLogOrAKeyThatClosesIt()
+    {
+        RunLog log = RunLog.Begin(new RunPlace([30, 4, 0, 0]));
+        ReplaySite recruit = ReplaySite.Page(132, 23, 0);
+        StoryKey declined = StoryKey.SelfSwitch(132, 23, "B");
+        log.Ran(Chest, new Dictionary<StoryKey, string>(), "world", "e1");
+
+        Assert.True(log.Played(recruit, new RunPlace([30, 2, 0, 0]), [], _ => false));
+        Assert.True(log.Played(Chest, null, [], _ => false));
+        Assert.True(log.Played(recruit, null, [declined], key => key == declined));
+        Assert.False(log.Played(recruit, new RunPlace([30, 7, 0, 0]), [declined], _ => false));
+
+        Assert.Equal((true, false), (log.Answered(recruit), log.Answered(recruit)));
+        Assert.True(log.Played(recruit, new RunPlace([30, 7, 0, 0]), [declined], _ => false));
+        ReplayEntry leader = Entry("e2", WorldStream, site: "map:132:23:1") with { Number = 5 };
+        log.Queue(leader);
+        Assert.True(log.Claims(leader));
+
+        log.DropPassed();
+        RunLog saved = RunLog.Read(log.Write());
+
+        Assert.True(saved.Played(recruit, new RunPlace([30, 7, 0, 0]), [declined], _ => false));
     }
 
     /// <summary>

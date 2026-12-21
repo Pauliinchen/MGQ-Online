@@ -2,6 +2,7 @@
 //  CatchupTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Handed the engine what tells whether the player's own save played a page already
 //      Paulinchen  2026-11-14: Handed the engine what tells whether a run a look names was derived already
 //                            - Handed the engine what tells and notes the gifts of key items the save was seen holding
 //                            - Handed the engine what reads and notes the key items the save was seen holding
@@ -134,15 +135,18 @@ public static class CatchupTopics
     /// <param name="keyItemHeld">Tells whether the save was seen holding a key item by a gift step, see <see cref="CatchupEngine.KeyItemHeld"/>.</param>
     /// <param name="keyItemsSeen">Notes the gift steps whose key item a look found in the bag, see <see cref="CatchupEngine.KeyItemsSeen"/>.</param>
     /// <param name="replayDerived">Tells whether a run a look names was derived already, see <see cref="CatchupEngine.ReplayDerived"/>.</param>
+    /// <param name="played">Tells whether the player's own save played a page already, see <see cref="CatchupEngine.Played"/>.</param>
+    /// <param name="closingKeys">Names the keys that close a page, which the snapshot reads, see <see cref="CatchupEngine.Keys"/>.</param>
     /// <returns>The engine, for tests.</returns>
     public static CatchupEngine Register(BridgeContext context, Func<CatchupTables?> tables, Func<ClassicParty>? party = null, Action<StoryLevel>? level = null,
         Func<IReadOnlyCollection<string>>? givenUp = null, Func<IReadOnlyDictionary<int, int>>? historyGivenUp = null, Func<ItemStep, bool>? keyItemHeld = null,
-        Action<IEnumerable<ItemStep>>? keyItemsSeen = null, Func<RubyHash, bool>? replayDerived = null)
+        Action<IEnumerable<ItemStep>>? keyItemsSeen = null, Func<RubyHash, bool>? replayDerived = null, Func<ReplaySite, RunPlace?, Func<StoryKey, bool>, bool>? played = null,
+        Func<ReplaySite, IReadOnlyList<StoryKey>>? closingKeys = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(tables);
-        CatchupEngine engine = new() { LevelTaken = level, GivenUp = givenUp, HistoryGivenUp = historyGivenUp, KeyItemHeld = keyItemHeld, KeyItemsSeen = keyItemsSeen, ReplayDerived = replayDerived };
-        context.Register(KeysTopic, (_, _) => tables() is { } held ? CatchupEngine.Keys(held) : null);
+        CatchupEngine engine = new() { LevelTaken = level, GivenUp = givenUp, HistoryGivenUp = historyGivenUp, KeyItemHeld = keyItemHeld, KeyItemsSeen = keyItemsSeen, ReplayDerived = replayDerived, Played = played };
+        context.Register(KeysTopic, (_, _) => tables() is { } held ? CatchupEngine.Keys(held, closingKeys) : null);
         context.Register(CheckTopic, (_, request) => engine.Check(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(NoteTopic, (_, request) => engine.Note(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(HoldTopic, (_, request) => engine.HoldJoin(tables() ?? CatchupTables.Empty, request.AsHash()));
