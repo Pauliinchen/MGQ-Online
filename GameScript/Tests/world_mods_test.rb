@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-14: Checked that the world's settings wait for the end of Settings and that one no longer shared is not written then
+#                            - Named Settings > Mods in the check names
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
 #      Paulinchen  2026-11-11: Dropped the check of the details text of a world's settings, which the DLL writes for the world screen
 #      Paulinchen  2026-11-08: Named no other mod in a check
@@ -144,7 +145,7 @@ end
 GameSystem = Struct.new(:conf)
 $game_system = GameSystem.new({})
 
-# The options mods offer in Options > Mods.
+# The options mods offer in Settings > Mods.
 module NWConst
   # Mod Config's options.
   module Config
@@ -432,9 +433,9 @@ $game_system.conf = { :mod_level_cap => 0, :mod_party_sheet_theme => :dark, :mod
 
 module MGQ_MpWorld; def self.open?; $world_open; end; end
 row_key = MGQ_MpWorldMods::SHARED_OPTION
-# The row of Shared Mod Settings as Options > Mods shows it, nil while it does not show.
+# The row of Shared Mod Settings as Settings > Mods shows it, nil while it does not show.
 row = lambda { Mod_Framework::Options.shown_rows.find { |entry| entry[:key] == row_key } }
-# The keys of the rows Options > Mods greys.
+# The keys of the rows Settings > Mods greys.
 greyed = lambda { mods.greyed(NWConst::Config::MOD_CONTENTS).select { |entry| entry[:disabled] }.map { |entry| entry[:key] } }
 creator = MGQ_MpOverworldSync::Peers::Peer.new(2, { "id" => "creator", "name" => "Creator", "mod_settings" => "abc" })
 # A listed world with Level Cap and Party Sheet, of a creator and with mod settings.
@@ -460,7 +461,7 @@ Scene_Title.new.start
 $world_open = true
 # The game entered its mods with the world.
 Mod_Framework::Mods.define_singleton_method(:entered?) { true }
-check("the row of Shared Mod Settings is in Options > Mods once from the start", NWConst::Config::MOD_CONTENTS.count { |entry| entry[:key] == row_key }, 1)
+check("the row of Shared Mod Settings is in Settings > Mods once from the start", NWConst::Config::MOD_CONTENTS.count { |entry| entry[:key] == row_key }, 1)
 check("but outside a world it does not show", row.call, nil)
 mods.enter_world(world.call("creator", shared), "me")
 check("entering a world hands the DLL the world as the list has it", asked.call("settings.enter"),
@@ -473,7 +474,7 @@ check("a player who did not create the world may not change it, and its help nam
 $game_system.conf = { :mod_level_cap => 1, :mod_party_sheet_theme => :light, :mod_party_sheet_hotkey => 0x51, :global_thing => 5, :mod_level_cap_look => 1 }
 mods.lock([])
 DataManager.load_game(1)
-check("a save loaded in the world takes its settings, and Options > Mods greys them",
+check("a save loaded in the world takes its settings, and Settings > Mods greys them",
       [$game_system.conf[:mod_level_cap], $game_system.conf[:mod_party_sheet_theme], greyed.call], [0, :dark, [:mod_level_cap, :mod_party_sheet_theme]])
 check("but none of a mod the player lacks, of the game's own options, of a key binding, of an option its mod keeps itself or of Shared Mod Settings",
       [$game_system.conf[:mod_party_sheet_hotkey], $game_system.conf[:global_thing], $game_system.conf[:mod_level_cap_look], $game_system.conf.key?(:mod_missing),

@@ -21,12 +21,12 @@
 #----------------------------------------------------------------
 
 # What MGQ Online's screens keep of their own now that their input, look, places, text boxes,
-# question box and wheels are the Mod Framework's: the groups of the mod's rows in Options > Mods,
+# question box and wheels are the Mod Framework's: the groups of the mod's rows in Settings > Mods,
 # the colors it names, its HUD parts kept shown, the color a player is named in, the list box on
 # the framework's UI layer.
 
 module MGQ_Multiplayer
-  # What the names of the mod's settings rows in Options > Mods start with.
+  # What the names of the mod's settings rows in Settings > Mods start with.
   OPTION_PREFIX = "[MGQ Online Settings] "
 
   # What the names of the single player settings rows start with.

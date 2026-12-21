@@ -29,10 +29,11 @@
 #
 #----------------------------------------------------------------
 
-# The hotkeys the player binds, defined through the Mod Framework, which gives each its row in
-# Options > Mods and keeps it quiet while any mod types or a question box is open. Each keeps its key
-# in Patch/Multiplayer/Player.ini, so it holds in every save and every world. The scripts ask by a
-# short name, such as :chat; :accept and :decline are the framework's own hotkeys.
+# The hotkeys the player binds, defined through the Mod Framework, which gives each its row on
+# the Keybinds tab of Settings and keeps it quiet while any mod types or a question box is open.
+# Each keeps its key in Patch/Multiplayer/Player.ini, so it holds in every save and every world.
+# The scripts ask by a short name, such as :chat; :accept and :decline are the framework's own
+# hotkeys.
 module MGQ_MpHotkeys
   # The first words of every hotkey's row, which list the hotkeys in a group of their own, apart
   # from the settings (see MGQ_Multiplayer::OPTION_PREFIX).

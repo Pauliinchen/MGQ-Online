@@ -2,6 +2,7 @@
 #  world_overview_pages.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Listed the items unlocking a job or race among the key items, as the catch-up names them
 #      Paulinchen  2026-11-09: Lined the labels' column up by every entry's label, folded ones too, measured by the Mod Framework
 #                            - Lined the Unlocks page's grid up in a grid of the Mod Framework
@@ -452,11 +453,11 @@ module MGQ_MpWorldOverview
     log("keeping the Quests page's portraits FAILED: #{e.class}: #{e.message}")
   end
 
-  # Offers the Quests page's portraits as a row of Options > Mods, kept in Player.ini.
+  # Offers the Quests page's portraits as a row of Settings > Mods, kept in Player.ini.
   def self.offer_row
     added = Mod_Framework::Options.keep(PORTRAIT_OPTION, MGQ_Multiplayer::OPTION_PREFIX + PORTRAIT_OPTION_NAME, PORTRAIT_OPTION_HELP, lambda { PORTRAITS },
                                         lambda { portraits }, lambda { |choice| choose_portraits(choice) })
-    log(added ? "added the Quest Portraits to Options > Mods" : "no Quest Portraits in Options > Mods, see the Mod Framework's log")
+    log(added ? "added the Quest Portraits to Settings > Mods" : "no Quest Portraits in Settings > Mods, see the Mod Framework's log")
   end
 
   # Finds the section of a pool's boss: its milestone's or OPTIONAL's, else that of the troop a
@@ -652,7 +653,7 @@ module MGQ_MpWorldOverview
   end
 end
 
-# The Quest Portraits row of Options > Mods.
+# The Quest Portraits row of Settings > Mods.
 
 begin
   MGQ_MpWorldOverview.offer_row

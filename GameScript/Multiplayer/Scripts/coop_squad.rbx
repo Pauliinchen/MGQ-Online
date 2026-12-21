@@ -2,6 +2,7 @@
 #  coop_squad.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-12: Lifted the Raid World's team cap while a story replay runs on the team
 #      Paulinchen  2026-11-11: Kept the squad read last while the DLL answers that it is unchanged
 #      Paulinchen  2026-11-08: Colored the party edit screen's rows through the Mod Framework's row patch instead of drawing them
@@ -46,7 +47,7 @@
 # and the rest are cut. Only the squad fights in co-op battles (battles_coop.rbx). The formation
 # screens show the squad's Frontline and Backline as the game shows its own, and the cut characters
 # grey under a line. On the map only each player's share of the Frontline follows them, or
-# nobody, as the leader chose in Options > Mods. A battle a player fights alone keeps their own
+# nobody, as the leader chose in Settings > Mods. A battle a player fights alone keeps their own
 # full team, so nothing here changes the game's party itself, except in a Raid World: there the
 # world's squad rules (see rules) size every player's team and squad, in a party or not and in
 # every battle, the companions past the team wait on standby, Luka stays in the team unless the
@@ -94,7 +95,7 @@ module MGQ_MpCoopSquad
   # Followers' value that shows the players alone.
   LEADERS_ONLY = 1
 
-  # Followers' values by their name and help in Options > Mods.
+  # Followers' values by their name and help in Settings > Mods.
   FOLLOWER_VALUES = {
     ACTIVE_FRONTLINE => ["Active Frontline", "Each player's own share of the Frontline walks behind them."],
     LEADERS_ONLY => ["Leaders Only", "The players walk alone."],
@@ -368,7 +369,7 @@ module MGQ_MpCoopSquad
     value == LEADERS_ONLY ? LEADERS_ONLY : ACTIVE_FRONTLINE
   end
 
-  # Reads the player's own choice of followers in Options > Mods.
+  # Reads the player's own choice of followers in Settings > Mods.
   #
   # @return [Integer] ACTIVE_FRONTLINE or LEADERS_ONLY.
   def self.own_mode
@@ -622,12 +623,12 @@ module MGQ_MpCoopSquad
     "unknown (#{e.class})"
   end
 
-  # Adds the followers' row to Options > Mods, which only the party's leader may change.
+  # Adds the followers' row to Settings > Mods, which only the party's leader may change.
   def self.register
     added = Mod_Framework::Options.add(FOLLOWERS, "#{MGQ_Multiplayer::OPTION_PREFIX}Party Followers",
                                        "Who walks behind the players of a party. The party's leader decides for everyone.\r\n←/→ Toggle",
                                        FOLLOWER_VALUES, ACTIVE_FRONTLINE, :disabled => lambda { MGQ_MpCoop.in_party? && MGQ_MpCoop.party_leader != :me })
-    log(added ? "added the Party Followers to Options > Mods" : "no Party Followers in Options > Mods, see the Mod Framework's log")
+    log(added ? "added the Party Followers to Settings > Mods" : "no Party Followers in Settings > Mods, see the Mod Framework's log")
   end
 
   # Installs the hooks on the game's plugins, which load after the Patch folder. Called once the

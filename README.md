@@ -13,9 +13,9 @@ Play Monster Girl Quest! Paradox RPG together with friends over the internet, wi
   <img src="docs/images/quests.png" alt="The World overview's Quests page, with the main quest next to Amira, the side and companion quests, and the picked quest's whole text" width="48%">
 </p>
 
-- **Worlds:** up to 32 players on the same maps, with emotes and an overview of everyone online and of your quests under way: the main quest, Amira's side quests and your companions' requests. A world is *Classic*, where each party plays its own story, or a *Raid World*.
+- **Worlds:** up to 32 players on the same maps, with emotes, and windows on the Mod Framework's Bar for everyone online and your quests under way: the main quest, Amira's side quests and your companions' requests. A world is *Classic*, where each party plays its own story, or a *Raid World*.
 - **Raid Worlds:** the whole world plays one story together, party or not. Everyone on a map watches its scenes, battles pull in the nearest players, and each story boss is one fight the whole world wears down, which waits where it beat you. A player behind catches up as they level, with up to ten times the experience.
-- **Raid bosses everywhere:** a Classic world, or single player through *Options → Mods → MGQ Online SP*, can make the story bosses raid bosses of their tier, with their HP bars and without any connection in single player.
+- **Raid bosses everywhere:** a Classic world, or single player through *Settings → Mods → MGQ Online SP*, can make the story bosses raid bosses of their tier, with their HP bars and without any connection in single player.
 - **Chat:** global, map, party and whisper chats in tabs, a gold dot on tabs with unread lines, and speech bubbles over the players on your map.
 - **Turn off other mods:** a world can be played with its own mods and nothing else. Entering it loads only the world's mods, and yours come back when you leave the world.
 - **Parties:** up to four players play the leader's story together and share one team's worth of companions. Teleport to any party member once they allow it, or to the leader at once.
@@ -31,7 +31,7 @@ Worlds, Raid Worlds, parties and co-op battles are a **prototype**: expect bugs,
 
 - **Monster Girl Quest! Paradox RPG 3.06** on Windows, or on Linux with Wine or Proton, untranslated or with the English or Russian translation. Everyone needs the same game version and the same version of this mod. A translated and an untranslated game can play together; each shows battles in its own language. The mod does not run on JoiPlay.
 - **The community's mod loader:** the `Patch.rb` from [*Patch.rb (enable Type 1 mods)*](https://mgq.miraheze.org/wiki/Paradox_mods#Patch.rb_(enable_Type_1_mods)) on the MGQ wiki, in your `Patch` folder. The Russian translation brings its own `Patch.rb`, which loads the mod too: keep it and skip the wiki one.
-- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.0 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings are in its *Options → Mods*, its keybinds in *Options → Keybinds*. Without it the game says so as it starts, and the mod stays off.
+- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.0 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings are in its *Settings → Mods*, its keybinds in *Settings → Keybinds*. Without it the game says so as it starts, and the mod stays off.
 
 Optional:
 
@@ -74,7 +74,7 @@ While the mod is installed, the game keeps running when its window is in the bac
 | **J** | Join the battle of a player next to you in a Raid World, fight a raid boss alongside a full boss battle, or fight a raid boss again where it beat you |
 | **F3** | Report a bug, with a screenshot and your logs, anywhere but the title and game over screens |
 
-Rebind them in *Options → Keybinds*, under MGQ Online, and Y and N under the Mod Framework. The mod's settings are in *Options → Mods → MGQ Online Settings*, those for single player in *MGQ Online SP*.
+Rebind them in *Settings → Keybinds*, under MGQ Online, and Y and N under the Mod Framework. The mod's settings are in *Settings → Mods → MGQ Online Settings*, those for single player in *MGQ Online SP*.
 
 ## Documentation
 

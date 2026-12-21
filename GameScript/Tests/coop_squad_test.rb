@@ -2,6 +2,7 @@
 #  coop_squad_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the check names
 #      Paulinchen  2026-11-12: Checked that a story replay sees the game's party size
 #      Paulinchen  2026-11-11: Checked that the squad read last holds while the DLL answers none
 #      Paulinchen  2026-11-08: Checked the looks the party edit screen's rows take through the Mod Framework's row patch
@@ -202,7 +203,7 @@ module MGQ_MpActions
   def self.wheel_choice(*); end
   def self.own_doing_from; end
 end
-# The first words of the mod's settings in Options > Mods, and the framework's style.
+# The first words of the mod's settings in Settings > Mods, and the framework's style.
 load_script "ui_online"
 rules_bridge = open_rules_bridge
 require_relative "party_support"
@@ -263,7 +264,7 @@ check("the trail tells the followers shown", squad.state_fields, { "follow" => 0
 
 # The leader's choice of followers.
 followers = NWConst::Config::MOD_CONTENTS.find { |e| e[:key] == squad::FOLLOWERS }
-check("the option is in Options > Mods with its name, help, values and default",
+check("the option is in Settings > Mods with its name, help, values and default",
       [followers[:name], followers[:help], NWConst::Config::DATA_TEXT[squad::FOLLOWERS].map { |value, text| [value, text[:name]] }, NWConst::Config::DEFAULT[squad::FOLLOWERS]],
       ["[MGQ Online Settings] Party Followers", "Who walks behind the players of a party. The party's leader decides for everyone.\r\n←/→ Toggle",
        [[0, "Active Frontline"], [1, "Leaders Only"]], squad::ACTIVE_FRONTLINE])

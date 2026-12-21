@@ -30,12 +30,12 @@ which loads the mod too: keep it and skip the wiki one.
 
    https://mgq.miraheze.org/wiki/Paradox_mods#Patch.rb_(enable_Type_1_mods)
 
-The mod runs on the Mod Framework 0.1.1 or later, which you install
+The mod runs on the Mod Framework 0.2.0 or later, which you install
 first: download it from the website and extract it into the same folder
 as this mod (see INSTALL). It installs and updates this mod, which has
-no updater of its own. The mod's settings and hotkeys are in
-Options > Mods. Without the framework the game says so as it starts,
-and the mod stays off.
+no updater of its own. The mod's settings are on the "Mods" tab of
+"Settings", its keybinds on the "Keybinds" tab. Without the framework
+the game says so as it starts, and the mod stays off.
 
    https://mgqonline.org/mods
 
@@ -59,7 +59,7 @@ like this:
    Patch\Multiplayer\Data\events.db     (the game's events, read by the mod)
    ...
 
-Your player name, hotkeys, favourites and worlds go into
+Your player name, keybinds, favourites and worlds go into
 Patch\Multiplayer, the logs into the Logs folder of the game folder.
 
 While the mod is installed, the game keeps running when its window is in
@@ -77,7 +77,7 @@ once on the title or in the Multiplayer menu, and in a world at the next
 title. Until you update, worlds, duels and trades stay off.
 
 "Update and restart" installs the release and starts the game again in
-the Multiplayer menu. Your player name, hotkeys, favourites and worlds
+the Multiplayer menu. Your player name, keybinds, favourites and worlds
 are kept. If the game cannot start after an update, update by hand as
 below. This is checked on Windows; under Wine and Proton it should work
 too but is not checked yet: if the update does not move into place
@@ -128,8 +128,8 @@ installs them from the website through the Mod Framework; a mod the
 website does not have you get from its author.
 
 
-HOTKEYS
--------
+KEYBINDS
+--------
    B        action wheel: invite, duel, trade, chat, report a bug,
             teleport to the leader
    T        chat: /g everyone, /m your map, /p your party, /w one player, /help
@@ -142,9 +142,10 @@ HOTKEYS
    J        join the battle of a player next to you in a Raid World
    F3       report a bug, with a screenshot and your logs
 
-Rebind them in "Options > Mods > MGQ Online Hotkeys", Y and N in
-"Mod Framework Hotkeys". The mod's settings are in "MGQ Online Settings",
-those for single player in "MGQ Online SP".
+Rebind them on the "Keybinds" tab of "Settings" under MGQ Online, Y
+and N under the Mod Framework. The mod's settings are on the "Mods"
+tab under "MGQ Online Settings", those for single player under
+"MGQ Online SP".
 
 
 TROUBLE?

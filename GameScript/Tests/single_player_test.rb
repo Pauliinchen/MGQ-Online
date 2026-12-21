@@ -18,7 +18,7 @@
 #----------------------------------------------------------------
 
 # Covers ui_single_player.rbx with the scripts whose settings its rows show (ui_leader_hud.rbx,
-# ui_raid_bar.rbx, battles_raid_tiers.rbx): a row of MGQ Online SP picked in Options > Mods in a game
+# ui_raid_bar.rbx, battles_raid_tiers.rbx): a row of MGQ Online SP picked in Settings > Mods in a game
 # of the player's own applies at once.
 
 require_relative "world_support"

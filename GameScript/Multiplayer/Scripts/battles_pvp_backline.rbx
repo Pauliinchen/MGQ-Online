@@ -2,6 +2,7 @@
 #  battles_pvp_backline.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-05: Handed the DLL the other side's Frontline as values and had C# write and read the Frontline's message
 #                            - Started the other side's Backline with the troop through MGQ_MpBattlers
 #      Paulinchen  2026-11-01: Added the option's row through the Mod Framework's options
@@ -32,7 +33,7 @@ module MGQ_MpBattlesPvp
     # The option's value that leaves the Backline out.
     FRONTLINE_ONLY = 1
 
-    # The option's values by their name and help in Options > Mods.
+    # The option's values by their name and help in Settings > Mods.
     OPTION_VALUES = {
       WITH_BACKLINE => ["With Backline", "Both players swap their Backline in with the battle's Party command."],
       FRONTLINE_ONLY => ["Frontline Only", "Only the Frontline fights."],
@@ -55,12 +56,12 @@ module MGQ_MpBattlesPvp
       value.to_i != FRONTLINE_ONLY
     end
 
-    # Adds the option's row to Options > Mods, with the Backline by default.
+    # Adds the option's row to Settings > Mods, with the Backline by default.
     def self.register
       added = Mod_Framework::Options.add(OPTION, "#{MGQ_Multiplayer::OPTION_PREFIX}PvP Backline",
                                          "Whether the PvP battles you host and the duels you challenge to have the Backline.\r\n←/→ Toggle",
                                          OPTION_VALUES, WITH_BACKLINE)
-      MGQ_MpBattlesPvp.log(added ? "added the PvP Backline to Options > Mods" : "no PvP Backline in Options > Mods, see the Mod Framework's log")
+      MGQ_MpBattlesPvp.log(added ? "added the PvP Backline to Settings > Mods" : "no PvP Backline in Settings > Mods, see the Mod Framework's log")
     end
 
     # Reports whether the running PvP battle has the Backline.

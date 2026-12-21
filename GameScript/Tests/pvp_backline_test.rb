@@ -2,6 +2,7 @@
 #  pvp_backline_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the check names
 #      Paulinchen  2026-11-05: Answered the Frontlines with the values each case sets and checked what the script asks
 #                            - Wrote and read the Frontline's message through the codec's stand-in
 #                            - Stood in for the player's id the DLL tells through its topic
@@ -97,11 +98,11 @@ class Scene_Battle
   # Stands in for the Party command's swap: swaps the places $swap names.
   def bench_member_ok; $game_party.swap(*$swap); end
 end
-# Stands in for the game's options with Options > Mods, which the Mod Framework keeps.
+# Stands in for the game's options with Settings > Mods, which the Mod Framework keeps.
 module NWConst
   # The options' entries, values, texts and defaults.
   module Config
-    # The rows of Options > Mods, which the option goes before the last of.
+    # The rows of Settings > Mods, which the option goes before the last of.
     MOD_CONTENTS = [{ :key => :first }, { :key => :return }]
     # Each option's values.
     DATA = {}
@@ -213,7 +214,7 @@ load File.join(SCRIPTS_DIR, "core_log.rbx")
 load_script "battles_sync_wire"
 # Gives the PvP battle the log it writes with.
 module MGQ_MpBattlesPvp; extend MGQ_MpLog; LOG_TAG = "pvp battle"; end
-# The first words of the mod's settings in Options > Mods.
+# The first words of the mod's settings in Settings > Mods.
 load_script "ui_online"
 load_script "coop"
 load_script "battles_battlers"
@@ -229,10 +230,10 @@ item = Struct.new(:bench, :only) do
   def bench_only?; only; end
 end
 
-# The option goes into Options > Mods, with the Backline by default.
+# The option goes into Settings > Mods, with the Backline by default.
 config = NWConst::Config
 row = config::MOD_CONTENTS.find { |entry| entry[:key] == backline::OPTION }
-check("the option goes into Options > Mods with its name, help and values",
+check("the option goes into Settings > Mods with its name, help and values",
       [config::MOD_CONTENTS.map { |entry| entry[:key] }, row[:name], row[:help], config::DATA_TEXT[backline::OPTION].map { |value, text| [value, text[:name]] }],
       [[:first, backline::OPTION, :return], "[MGQ Online Settings] PvP Backline",
        "Whether the PvP battles you host and the duels you challenge to have the Backline.\r\n←/→ Toggle", [[0, "With Backline"], [1, "Frontline Only"]]])

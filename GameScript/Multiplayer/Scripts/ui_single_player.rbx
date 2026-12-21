@@ -2,6 +2,7 @@
 #  ui_single_player.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Dropped the offer to restart the game and its resume, since every row applies at once
 #      Paulinchen  2026-11-07: Dropped the check for a Mod Framework call older versions lacked
 #      Paulinchen  2026-11-06: Renamed add_options to offer_rows, which the Mod Framework's scan no longer takes for a call of the old UI
@@ -18,7 +19,7 @@
 #
 #----------------------------------------------------------------
 
-# The Options > Mods group of single player, MGQ Online SP (MGQ_Multiplayer::SP_PREFIX): its rows
+# The Settings > Mods group of single player, MGQ Online SP (MGQ_Multiplayer::SP_PREFIX): its rows
 # in their order, the interface first (the Leader HUD and the raid bosses' bars, see
 # ui_leader_hud.rbx and ui_raid_bar.rbx), then Raid Bosses (battles_raid_tiers.rbx), each kept by
 # its own script. Every row applies as it changes, inside a world or outside.
@@ -48,16 +49,16 @@ module MGQ_MpSinglePlayer
     ]
   end
 
-  # Offers the group's rows in Options > Mods, kept in Player.ini.
+  # Offers the group's rows in Settings > Mods, kept in Player.ini.
   def self.offer_rows
     added = rows.map do |key, name, help, read, write|
       Mod_Framework::Options.keep(key, MGQ_Multiplayer::SP_PREFIX + name, help, lambda { [MGQ_MpLeaderHud::ON, MGQ_MpLeaderHud::OFF] }, read, write)
     end
-    log(added.all? ? "added MGQ Online SP to Options > Mods" : "no MGQ Online SP in Options > Mods, see the Mod Framework's log")
+    log(added.all? ? "added MGQ Online SP to Settings > Mods" : "no MGQ Online SP in Settings > Mods, see the Mod Framework's log")
   end
 end
 
-# The Options > Mods rows, through ui.rbx.
+# The Settings > Mods rows, through ui.rbx.
 
 begin
   MGQ_MpSinglePlayer.offer_rows

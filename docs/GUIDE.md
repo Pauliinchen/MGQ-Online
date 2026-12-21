@@ -33,12 +33,12 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 
 This guide names the default hotkeys. To bind others, open *Options → Mods → MGQ Online Hotkeys*, confirm the hotkey's row (*Action Wheel*, *Chat*, *World Overview*, *Emote Wheel*, *Party Box Size*, *Leader HUD Size*, *Join Battle* or *Report a Bug*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under *Mod Framework Hotkeys*, since they answer the notices and question boxes of every mod.
 
-- The keys that can't be bound are listed in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#hotkeys). Neither can a key another keybind already uses.
-- Your keybinds are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the keys you bound. The Classic and WASD layouts of *Options → Mods → Mod Framework → Controls* each keep their own keys.
+- The keys that can't be bound, and what happens when you pick a key another keybind already uses, are in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#keybinds).
+- Your keybinds are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the keys you bound. The Classic and WASD layouts of *Settings → Keybinds → Layout* each keep their own keys.
 
 ## Interface
 
-Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wears the look you pick in *Options → Mods → Mod Framework → Interface Look* and works with the mouse as the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#interface) says. The raid boss bar's red HP stays red in every look.
+Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wears the look you pick in *Settings → Display → Theme* and works with the mouse as the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#interface) says. The raid boss bar's red HP stays red in every look.
 
 **Closing.** Every screen, box, wheel and question of the mod closes with the game's cancel key as you bound it in *F1* (**X** and **Esc** unless you changed them) and with numpad **0**, Num Lock on or off; the hints name the key you bound. While you type into a text box, **Esc** and numpad **0** close it, and a letter you bound to cancel types its letter.
 
@@ -48,7 +48,7 @@ Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wear
 
 **Leader HUD.** On the map, the top left shows your Formation Leader: their name and level, their HP and MP, and three thin bars with how far they are to their next base, job and race level. It shows in single player too.
 
-- *Options → Mods → MGQ Online Settings → Leader HUD* turns it **On** (the default) or **Off** inside worlds; *MGQ Online SP → Leader HUD* does the same in single player.
+- *Settings → Mods → MGQ Online Settings → Leader HUD* turns it **On** (the default) or **Off** inside worlds; *MGQ Online SP → Leader HUD* does the same in single player.
 - *Leader HUD Size* picks **Large** (the default), with their face and the numbers inside the HP and MP bars, or **Small**, with their map sprite and the bars alone. **H** switches between them on the map.
 - Hold the left **Alt** and drag it to move it, like the other boxes.
 - It hides while a message shows at the top of the screen. The map's name and a medal just won move below it while it sits at the top left.
@@ -56,12 +56,12 @@ Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wear
 The boxes you can move: the chat (on the map, in battles and in shops, the casino and trades, each its own place), the Leader HUD, the party box, the world status lines, the World overview, the raid boss bar, the waiting box of a co-op battle and the list box of the world screen. Things that follow a character (names, bubbles, wheels, the bar above a raid boss) stay with it.
 
 - A box never gets smaller than it needs to show everything it holds, and never leaves the screen.
-- *Options → Mods → Mod Framework → Interface Positions → Default* puts every box back, those of other mods too.
+- *Settings → Display → Interface Positions → Default* puts every box back, those of other mods too.
 - The look and the places are kept in the Mod Framework's settings, so they hold in every save and every world, and a world that sets its mods' options never changes them. The look and places of earlier versions of this mod are not carried over: the boxes start in their first places once, and you pick your look again.
 
 ## Single player
 
-Outside a world, the world features (chat, players, parties, trading) stay hidden, and what follows needs no connection. *Options → Mods → MGQ Online SP* holds it:
+Outside a world, the world features (chat, players, parties, trading) stay hidden, and what follows needs no connection. *Settings → Mods → MGQ Online SP* holds it:
 
 - **Leader HUD:** the [Leader HUD](#interface) in single player, **On** or **Off**; until you set it, it follows *MGQ Online Settings → Leader HUD*.
 - **Raid Bar on Map** and **Raid Bar in Battle:** the raid bosses' HP bars above the boss on the map and across the top of the battle, each **On** (the default) or **Off**. They count in single player and in Classic Worlds with raid bosses; a Raid World always shows both.
@@ -71,7 +71,7 @@ They apply at once and are kept in `Patch\Multiplayer\Player.ini`, so they hold 
 
 ## Mods
 
-MGQ Online needs the [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework), which you install first (see the [README](../README.md#install)). The framework installs, updates and removes the mods of the [website](https://mgqonline.org/mods), MGQ Online too, which has no updater of its own; its [guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md) tells how. MGQ Online's settings are in *Options → Mods*: *MGQ Online Settings* and *MGQ Online SP*; its keybinds in *Options → Keybinds*.
+MGQ Online needs the [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework), which you install first (see the [README](../README.md#install)). The framework installs, updates and removes the mods of the [website](https://mgqonline.org/mods), MGQ Online too, which has no updater of its own; its [guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md) tells how. MGQ Online's settings are in *Settings → Mods*: *MGQ Online Settings* and *MGQ Online SP*; its keybinds in *Settings → Keybinds*.
 
 When the server needs a newer release of MGQ Online, the mod asks the framework for it: on the title screen as you pick *Multiplayer*, and at the title after the server turned your version away in a world. *Update and restart* installs it and starts the game again in the Multiplayer menu. Until you update, worlds, duels and trades stay off. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
 
@@ -186,7 +186,7 @@ The details show the mods as chips in their colors, as many as fit the row, and 
 - A new version only reaches players the next time they enter.
 - A mod the creator had no version or copy of, such as one added by name, only needs to be installed and on.
 
-**The creator's settings.** With *Shared Mod Settings* ticked in the create or edit form, or switched *On* in *Options → Mods → MGQ Online Settings → Shared Mod Settings* while the creator plays in the world, the creator's options of the world's mods, required or listed, are the world's settings. Every player in the world gets them at once, and again whenever the creator changes an option; a notice says what the world sets, and the menu shows those options greyed out as set by the world. Every player sees the row, but only the creator can switch it. Keybinds and other personal options stay yours, and your own saves keep your own settings. MGQ Online's admins can change a world's settings too; every player in the world is told what changed.
+**The creator's settings.** With *Shared Mod Settings* ticked in the create or edit form, or switched *On* in *Settings → Mods → MGQ Online Settings → Shared Mod Settings* while the creator plays in the world, the creator's options of the world's mods, required or listed, are the world's settings. Every player in the world gets them at once, and again whenever the creator changes an option; a notice says what the world sets, and the menu shows those options greyed out as set by the world. Every player sees the row, but only the creator can switch it. Keybinds and other personal options stay yours, and your own saves keep your own settings. MGQ Online's admins can change a world's settings too; every player in the world is told what changed.
 
 ### Turning off other mods
 
@@ -303,7 +303,7 @@ Press **F11** or pick the middle of the action wheel; **F11**, **B**, cancel, nu
 - **Main quest**, at the top next to Amira: the first sentence of what she tells you to do next in the story.
 - **The list** at the left: the **side quests** Amira tips you about, numbered, and your **companion quests**, the requests on the bulletin board in the Pocket Castle, each with the companion's name. Each shows its first sentence.
 - **The reading pane** at the right: the whole text of the quest you picked, each message as its own paragraph, under a companion quest the companion asking for help, with their portrait in a circle.
-- *Options → Mods → MGQ Online Settings → Quest Portraits* shows Amira and the companions by their map **Sprites** (the default) or their **Faces**. A companion whose name the translation hasn't reached yet has no portrait.
+- *Settings → Mods → MGQ Online Settings → Quest Portraits* shows Amira and the companions by their map **Sprites** (the default) or their **Faces**. A companion whose name the translation hasn't reached yet has no portrait.
 
 The main quest at the top can be picked too. On the World, Quests and Unlocks pages every group in the list folds: confirm or a click on its title (▾ open, ▸ folded) hides or shows its rows. The page shows the quests whether or not Amira's information network or the Pocket Castle is ready yet, and in the game's language, so parts the translation hasn't reached show in Japanese.
 
@@ -346,7 +346,7 @@ A party shares one team's worth of companions. The Frontline's four places and t
 
 Your Formation screens show your whole team: your share of the Frontline as the Frontline, your share of the Backline as the Backline, and the companions past your share in black and white below a line, so you can see who stays home.
 
-- **Followers:** only your share of the Frontline walks behind you, also on the other members' screens; with one place in front, you walk alone. The leader can show nobody but the players instead: *Options → Mods → MGQ Online Settings → Party Followers*.
+- **Followers:** only your share of the Frontline walks behind you, also on the other members' screens; with one place in front, you walk alone. The leader can show nobody but the players instead: *Settings → Mods → MGQ Online Settings → Party Followers*.
 - **In a Raid World** every player has a squad of their own instead, one Frontline and two Backline characters, and followers are hidden, see [On the map](RAID_WORLDS.md#on-the-map) of the Raid World page.
 - **NPCs:** on a map you share, you all see the same NPCs in the same places. The NPCs move as they do in the game of whoever of you entered the map first. In the Pocket Castle it's always the leader: you see their companions, and one you don't have yourself stands there see-through, a ghost you can't talk to. Your own companions stay yours to talk to.
 
@@ -400,7 +400,7 @@ PvP battles are fought as [duels](#duels) between players of a world.
 Once both games have each other's team, both battles start together. The host's game runs the battle, and the other game shows what happened. You meet your friend's characters as they are: jobs, races, equipment, gems and abilities, pre-battle spells and passives included. A defeated character of your friend stays as a grey silhouette, since their team can still revive it.
 
 - **Backline:** both of you swap your Backline in with the battle's *Party* command, chosen with the round's commands. The character swapped in gives no commands that round, and an attack hits whoever stands in the place it was aimed at once it lands. A fallen character can be swapped out, and a team loses once its whole Frontline is down.
-- **Frontline only:** the host decides. *Options → Mods → MGQ Online Settings → PvP Backline* set to *Frontline Only* takes the *Party* command out of the battles you host and the duels you challenge to, for both players.
+- **Frontline only:** the host decides. *Settings → Mods → MGQ Online Settings → PvP Backline* set to *Frontline Only* takes the *Party* command out of the battles you host and the duels you challenge to, for both players.
 - **Escape** gives the battle up at once. If your friend leaves or the connection breaks, you win. After waiting 10 seconds for your friend, *Cancel* lets you leave the battle, which also gives it up.
 - **Nothing carries over:** no EXP, gold or items, and your save, the Library and affection are put back exactly as they were.
 

@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-14: Held the world's settings back while Settings is open, so the Mod Framework keeps none of them as the player's own for every save
 #                            - Kept the row of Shared Mod Settings in each save alone
+#                            - Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Dropped the details text of a world's settings, which the DLL writes for the world screen
 #                            - Stopped having the world script forget the Patch folder's scripts, which it no longer reads
 #      Paulinchen  2026-11-08: Handed the DLL the installed mods as the Mod Framework lists them, for the check of a world's mods
@@ -200,7 +201,7 @@ module MGQ_MpWorldMods
   # The topic that tells whether settings are shared.
   SHARED_TOPIC = "settings.shared"
 
-  # The keys of the options the world sets, which Options > Mods greys.
+  # The keys of the options the world sets, which Settings > Mods greys.
   @locked = []
 
   # The DLL's steps that write the world's settings into the game's options or lift their locks,
@@ -732,7 +733,7 @@ module MGQ_MpWorldMods
     MGQ_MpWorld.open? && @world && @world["own"] ? true : false
   end
 
-  # Writes the world's settings into the game's options and greys them in Options > Mods; a world
+  # Writes the world's settings into the game's options and greys them in Settings > Mods; a world
   # that shares none sets and locks nothing. Called once a save is loaded or a new game started in
   # a world.
   def self.apply
@@ -766,7 +767,7 @@ module MGQ_MpWorldMods
     before = settings.select { |key, value| !same_value?($game_system.conf[key], value) }.map { |key, value| "#{key} #{$game_system.conf[key].inspect} -> #{value.inspect}" }
     applied = apply_values(settings)
     lock(own_world? ? [] : applied)
-    log("applied #{applied.size} of #{settings.size} mod setting(s) of the world#{before.empty? ? '' : ', changed ' + before.join(', ')}; #{own_world? ? 'left unlocked for the creator' : 'locked in Mod Config'}")
+    log("applied #{applied.size} of #{settings.size} mod setting(s) of the world#{before.empty? ? '' : ', changed ' + before.join(', ')}; #{own_world? ? 'left unlocked for the creator' : 'greyed in Settings > Mods'}")
     applied
   end
 
@@ -804,7 +805,7 @@ module MGQ_MpWorldMods
     applied
   end
 
-  # Greys the options the world sets in Options > Mods, drawing them anew should the player be
+  # Greys the options the world sets in Settings > Mods, drawing them anew should the player be
   # there.
   #
   # @param keys [Array<Symbol>] The options, none outside a world.
@@ -814,7 +815,7 @@ module MGQ_MpWorldMods
     refresh_menu if changed
   end
 
-  # Has Options > Mods grey the rows of the options the world sets (lock), through the rows of
+  # Has Settings > Mods grey the rows of the options the world sets (lock), through the rows of
   # its list, once as the script loads.
   def self.patch_options
     Mod_Framework::UI.patch("#mf_mod_options") { |t| t.rows("#mf_mod_options_list") { |rows| MGQ_MpWorldMods.greyed(rows) } }
@@ -822,7 +823,7 @@ module MGQ_MpWorldMods
 
   # Greys the rows of the options the world sets.
   #
-  # @param rows [Array<Hash>] The rows Options > Mods shows.
+  # @param rows [Array<Hash>] The rows Settings > Mods shows.
   # @return [Array<Hash>] The rows, each of an option the world sets merged with :disabled.
   def self.greyed(rows)
     rows.map { |row| @locked.include?(row[:key]) ? row.merge(:disabled => true) : row }
@@ -836,13 +837,13 @@ module MGQ_MpWorldMods
 
   # Mod Config's row.
 
-  # Adds the row of Shared Mod Settings to Options > Mods, shown only in a world: every player sees
+  # Adds the row of Shared Mod Settings to Settings > Mods, shown only in a world: every player sees
   # whether the world shares its creator's settings, only the creator may change it, and no world
   # sets it.
   def self.offer_row
     added = Mod_Framework::Options.add(SHARED_OPTION, ROW_NAME, lambda { MGQ_MpWorldMods.row_help }, { 1 => ["On", ROW_ON_HELP], 0 => ["Off", ROW_OFF_HELP] }, 0,
                                        :if => lambda { MGQ_MpWorldMods.in_world? }, :disabled => lambda { !MGQ_MpWorldMods.own_world? }, :rule => true) { |value| MGQ_MpWorldMods.switch(value) }
-    log(added ? "added the Shared Mod Settings to Options > Mods" : "no Shared Mod Settings in Options > Mods, see the Mod Framework's log")
+    log(added ? "added the Shared Mod Settings to Settings > Mods" : "no Shared Mod Settings in Settings > Mods, see the Mod Framework's log")
   end
 
   # Tells what the row of Shared Mod Settings does, to the creator or to another player.
@@ -985,7 +986,7 @@ end
 # Game hooks shared with other scripts, through core_hooks.rbx.
 
 begin
-  # As the title screen starts, Options > Mods stops greying a world's settings.
+  # As the title screen starts, Settings > Mods stops greying a world's settings.
   MGQ_MpHooks.before(Scene_Title, :start, "world_mods") { MGQ_MpWorldMods.on_title_start }
 
   # The title screen opens the world screen to enter a world again after a restart for its mods.
