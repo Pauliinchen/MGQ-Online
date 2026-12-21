@@ -2,27 +2,23 @@
 //  ReplayChannels.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-20: Classed the start of the split party as the opener's play, as the party edit it follows is
-//      Paulinchen  2026-11-13: Classed the calls that board a vehicle as the receiver's state too, as they park it, and the airship's music as its state
-//      Paulinchen  2026-10-31: Created
+//      Paulinchen  2026-12-21: Created
 //
 //----------------------------------------------------------------
 
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using MGQOnline.Data.Events;
 
-namespace MGQOnline.Data.Generator.Build;
+namespace MGQOnline.Game.Story;
 
 /// <summary>
 /// What an event command or a script's root touches in the game's scripts, as a story replay in the
 /// receiving game treats it (story_replay.rbx).
 /// </summary>
 [Flags]
-internal enum ReplayChannel
+public enum ReplayChannel
 {
     /// <summary>
     /// Not classed.
@@ -51,14 +47,11 @@ internal enum ReplayChannel
 }
 
 /// <summary>
-/// The gate of the story replay: every event command code and every script root of the map pages
-/// and common events is classed by the channels it touches in the game's scripts, and a command the
-/// replay closes writes only the game's work keys.
+/// The channels each event command code and each script root of the map pages and common events
+/// touches in the game's scripts, which the generator's gate checks and by which the story replay
+/// leaves out the opener's presentation and play.
 /// </summary>
-/// <remarks>
-/// Troop pages belong to their battle and are never replayed, so the gate leaves them out.
-/// </remarks>
-internal static class ReplayChannels
+public static class ReplayChannels
 {
     /// <summary>
     /// The channels of each command code, read from the game's scripts 042, 148 and the plugins.
@@ -395,72 +388,25 @@ internal static class ReplayChannels
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>
-    /// Lists every command code and script root of the map pages and common events the tables do
-    /// not class, each once with the first list it stands in and how many lists hold it.
+    /// Lists the command codes the replay leaves out: those of the opener's presentation or play alone.
     /// </summary>
-    /// <param name="game">The game.</param>
-    /// <returns>The problems, such as "command 901 in map:1:2:0 (and 3 more lists)".</returns>
-    public static IReadOnlyList<string> Unclassed(BuiltGame game)
-    {
-        var found = new Dictionary<string, (string Site, int Lists)>(StringComparer.Ordinal);
-        foreach (BuiltList list in Replayable(game))
-        {
-            IEnumerable<string> codes = list.Commands.Select(command => command.Code).Distinct().Where(code => !Commands.ContainsKey(code))
-                .Select(code => string.Create(CultureInfo.InvariantCulture, $"command {code}"));
-            IEnumerable<string> roots = list.ScriptRoots.Where(root => !Roots.ContainsKey(root)).Select(root => $"script root {root}");
-            foreach (string what in codes.Concat(roots))
-            {
-                found[what] = found.TryGetValue(what, out (string Site, int Lists) seen) ? (seen.Site, seen.Lists + 1) : (SiteOf(list), 1);
-            }
-        }
-
-        return [.. found.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => Described(entry.Key, entry.Value.Site, entry.Value.Lists))];
-    }
+    /// <returns>The codes, in order.</returns>
+    public static IReadOnlyList<int> ClosedCodes() => [.. Commands.Where(pair => Closed(pair.Value)).Select(pair => pair.Key).Order()];
 
     /// <summary>
-    /// Lists the keys the closed commands of the map pages and common events write, each once.
+    /// Lists the interpreter's script functions the replay leaves out: the roots of the opener's
+    /// presentation or play alone that the interpreter itself answers, not a receiver such as
+    /// <c>$game_party</c> or a class such as <c>Scene_Map</c>.
     /// </summary>
-    /// <param name="game">The game.</param>
-    /// <returns>The keys as the tracks name them, such as "v57".</returns>
-    public static IReadOnlyList<string> ClosedWrites(BuiltGame game)
-    {
-        HashSet<int> codes = [.. Replayable(game).SelectMany(list => list.Commands.Select(command => command.Code))];
-        return [.. ClosedCommandWrites.Where(entry => codes.Contains(entry.Key)).SelectMany(entry => entry.Value).Distinct().Order(StringComparer.Ordinal)];
-    }
+    /// <returns>The functions, in order.</returns>
+    public static IReadOnlyList<string> ClosedFunctions() =>
+        [.. Roots.Where(pair => Closed(pair.Value) && char.IsLower(pair.Key[0]) && !pair.Key.Contains('.', StringComparison.Ordinal)).Select(pair => pair.Key).Order(StringComparer.Ordinal)];
 
     /// <summary>
-    /// Finds everything that fails the gate: an unclassed command code or script root, and a key a
-    /// closed command writes that the reviewed story key list does not mark as work.
+    /// Tells whether the replay leaves out what touches channels: neither the receiver's state nor an
+    /// input, so only the opener's presentation or play.
     /// </summary>
-    /// <param name="game">The game.</param>
-    /// <param name="isWork">Tells whether the reviewed list marks a key, as the tracks name it, as work.</param>
-    /// <returns>The problems; none when the gate passes.</returns>
-    public static IReadOnlyList<string> Problems(BuiltGame game, Func<string, bool> isWork) =>
-        [.. Unclassed(game), .. ClosedWrites(game).Where(key => !isWork(key)).Select(key => $"a closed command writes {key}, which is no work key")];
-
-    /// <summary>
-    /// Lists the lists a replay may run: the map pages and the common events.
-    /// </summary>
-    /// <param name="game">The game.</param>
-    /// <returns>The lists.</returns>
-    private static IEnumerable<BuiltList> Replayable(BuiltGame game) => game.Lists.Where(list => list.Site.Kind != ListKind.TroopPage);
-
-    /// <summary>
-    /// Names a list as the game's sites do, pages from 0.
-    /// </summary>
-    /// <param name="list">The list.</param>
-    /// <returns>Such as "map:215:23:0" or "ce:129".</returns>
-    private static string SiteOf(BuiltList list) => list.Site.Kind == ListKind.Common
-        ? string.Create(CultureInfo.InvariantCulture, $"ce:{list.Site.CommonId}")
-        : string.Create(CultureInfo.InvariantCulture, $"map:{list.Site.MapId}:{list.Site.EventId}:{list.Site.PageNo}");
-
-    /// <summary>
-    /// Describes an unclassed command or root with where it stands.
-    /// </summary>
-    /// <param name="what">The command or root.</param>
-    /// <param name="site">The first list it stands in.</param>
-    /// <param name="lists">How many lists hold it.</param>
-    /// <returns>The description.</returns>
-    private static string Described(string what, string site, int lists) =>
-        lists == 1 ? $"{what} in {site}" : string.Create(CultureInfo.InvariantCulture, $"{what} in {site} (and {lists - 1} more lists)");
+    /// <param name="channels">The channels.</param>
+    /// <returns>Whether it does.</returns>
+    private static bool Closed(ReplayChannel channels) => channels != ReplayChannel.None && (channels & (ReplayChannel.State | ReplayChannel.Input)) == 0;
 }

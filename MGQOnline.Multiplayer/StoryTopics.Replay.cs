@@ -2,7 +2,8 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Repaired the collab's temporary party and the split party of a save in a world alone
+//      Paulinchen  2026-12-21: Named what a replay leaves out from the channel tables, the one list of them
+//                            - Repaired the collab's temporary party and the split party of a save in a world alone
 //      Paulinchen  2026-12-20: Ended in the save repair the split party a save holds off the maps it plays on, waiting while the player stands on one
 //                            - Released in the save repair the collab's temporary party a save holds past the collab's end
 //      Paulinchen  2026-12-15: Told the scripts once a run waits to be taken instead of being asked every frame
@@ -146,6 +147,13 @@ internal sealed partial class StoryTopics
     /// nothing over, or {"unknown"=>true} before the list came.
     /// </summary>
     public const string ReplayRanTopic = "story.replay_ran";
+
+    /// <summary>
+    /// The topic that names what a replay leaves out, the opener's presentation and play alone, see
+    /// <see cref="ReplayChannels"/>: answers {"codes" ([code, ...]), "functions" ([name, ...] of the
+    /// interpreter's script functions)}.
+    /// </summary>
+    public const string ReplayClosedTopic = "story.replay_closed";
 
     /// <summary>
     /// The topic that takes the drops of a battle the player won: {"party", "stream", "party_stream"
@@ -346,6 +354,11 @@ internal sealed partial class StoryTopics
         context.Register(ReplayScopesTopic, (_, request) => topics.ScopesOf(request.AsHash()["party"] is RubyBool { Flag: true }) is { } scopes ? ScopeTableOf(scopes.Table()) : null);
         context.Register(ReplayReadsTopic, (_, request) => topics.ReplayReads(request.AsHash()));
         context.Register(ReplayRanTopic, (_, request) => topics.ReplayRan(request.AsHash()));
+        context.Register(ReplayClosedTopic, (_, _) => new RubyHash
+        {
+            { "codes", new RubyArray(ReplayChannels.ClosedCodes().Select(code => (RubyValue)code)) },
+            { "functions", new RubyArray(ReplayChannels.ClosedFunctions().Select(name => (RubyValue)name)) },
+        });
         context.Register(ReplayDropTopic, (_, request) => topics.ReplayGift(request.AsHash(), ReplaySite.Drop));
         context.Register(ReplayShopTopic, (_, request) => topics.ReplayGift(request.AsHash(), ReplaySite.Shop));
         context.Register(ReplayQueueTopic, (_, request) =>

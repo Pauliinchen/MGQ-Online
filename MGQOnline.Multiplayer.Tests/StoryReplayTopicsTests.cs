@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Covered the split party a save holds off its maps ending in a world alone
+//                            - Covered what a replay leaves out, named from the channel tables
 //      Paulinchen  2026-12-20: Gave the save repair the collab's last step it reads
 //      Paulinchen  2026-12-15: Took whether a run waits as an event
 //      Paulinchen  2026-11-18: Covered a run that stopped with nothing of the player's own that can change being given up at once, and such a wait of an older save judged again
@@ -582,6 +583,24 @@ public sealed class StoryReplayTopicsTests
         Assert.Equal(new RubyArray(), Ask(false, done)["switches"]);
         Assert.Equal(new RubyArray { 2045 }, Ask(true, [Row(Self(1, 7, "A"), true), Row(Switch(2045), false), Row(Variable(1212), 0)])["switches"]);
         Assert.Equal((false, true), (Ask(false, done, split: true)["end_split_party"].AsBool(), Ask(true, done, split: true)["end_split_party"].AsBool()));
+    }
+
+    /// <summary>
+    /// Asserts that the scripts leave out of a replay what the channel tables class as the
+    /// presentation or the opener's play alone: a picture, the map's zoom and the split party's start
+    /// (#98: a replay must never start a split party in a watcher's game), but neither a choice, a
+    /// switch, a call on a receiver nor a class.
+    /// </summary>
+    [Fact]
+    public void Closed_NamesThePresentationAndThePlayAlone()
+    {
+        RubyHash closed = Call(StoryTopics.ReplayClosedTopic, RubyNil.Value).AsHash();
+        long[] codes = [.. closed["codes"].AsArray().Select(code => code.AsLong())];
+        string[] functions = [.. closed["functions"].AsArray().Select(name => name.AsText())];
+
+        Assert.Equal((true, false, false), (codes.Contains(231), codes.Contains(102), codes.Contains(121)));
+        Assert.Equal((true, true), (functions.Contains("map_zoom"), functions.Contains("start_multiparty")));
+        Assert.DoesNotContain(functions, name => name.Contains('.', StringComparison.Ordinal) || char.IsUpper(name[0]));
     }
 
     /// <summary>

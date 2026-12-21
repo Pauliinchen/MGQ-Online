@@ -2,6 +2,7 @@
 //  RealGameTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Called the replay gate by its own name, apart from the channel tables
 //      Paulinchen  2026-11-06: Dropped the check of the offline sort
 //      Paulinchen  2026-10-31: Covered the story replay's gate over the untranslated copy and the installed game
 //      Paulinchen  2026-10-28: Covered the offline sort over the untranslated copy
@@ -90,8 +91,8 @@ public sealed class RealGameTests
 
         BuiltGame game = EventBuilder.Read(new GameFolderFiles(folder), new BuildOptions()).Game;
 
-        Assert.Empty(ReplayChannels.Unclassed(game));
-        Assert.Equal(["v57"], ReplayChannels.ClosedWrites(game));
+        Assert.Empty(ReplayGate.Unclassed(game));
+        Assert.Equal(["v57"], ReplayGate.ClosedWrites(game));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 //  Program.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Called the replay gate by its own name, apart from the channel tables
 //      Paulinchen  2026-11-06: Dropped the review aids, the sort and the export commands
 //      Paulinchen  2026-11-05: Added the story-ids command, which writes the relay's copy of the story's ids
 //                            - Added the story-rewards and choice-outcomes commands, the event checker's generators as review aids
@@ -152,7 +153,7 @@ internal static class Program
     {
         IEnumerable<string> scratch = rows.Switches.Where(row => row.Scratch).Select(row => string.Create(CultureInfo.InvariantCulture, $"s{row.Id}"))
             .Concat(rows.Variables.Where(row => row.Scratch).Select(row => string.Create(CultureInfo.InvariantCulture, $"v{row.Id}")));
-        return $"work keys to review: {string.Join(", ", ReplayChannels.ClosedWrites(built))} (a command the story replay closes writes them); scratch by the game's names: {string.Join(", ", scratch)}";
+        return $"work keys to review: {string.Join(", ", ReplayGate.ClosedWrites(built))} (a command the story replay closes writes them); scratch by the game's names: {string.Join(", ", scratch)}";
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Answered what a replay leaves out as the DLL names it
 #      Paulinchen  2026-12-20: Checked that a replay starts no split party in the receiver's game
 #      Paulinchen  2026-12-15: Took a run once the DLL tells one waits
 #      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
@@ -383,6 +384,27 @@ end
 $hooked = []
 MGQ_MpHooks.after(Game_Interpreter, :run, "coop_events") { $hooked << :run }
 MGQ_MpHooks.before(Game_Interpreter, :execute_command, "coop_gather") { $hooked << :command }
+
+# What a replay leaves out, as the DLL names it from the gate's classes, the replay's own answers
+# such as its screen and waits among them, which stay its own; asked once, before the first replay.
+require_relative "bridge_support"
+closing = FakeBridge.new
+closing.answer("story.replay_closed") do |_request|
+  { "codes" => [105, 124, 132, 133, 134, 135, 136, 137, 138, 201, 203, 204, 206, 211, 212, 213, 214, 216, 217, 221, 222, 223, 224, 225,
+                230, 231, 232, 233, 234, 235, 236, 241, 242, 243, 244, 245, 246, 249, 250, 251, 261, 281, 282, 283, 284, 302, 303, 337,
+                340, 351, 352, 353, 354, 401, 405, 605],
+    "functions" => %w[battle_memory battler_graphic_hide battler_graphic_show call_casino_prize call_party_edit call_poker_scene
+                      call_slot_scene call_synthesize clear_skill_name common_data_to_text common_text_to_data display_skill_name
+                      edit_multiparty forced_get_off_vehicle forced_transfer map_zoom play_base_bgm retry_battle screen set_title_bg
+                      set_title_bgm start_multiparty start_poker wait] }
+end
+MGQ_Multiplayer::Bridge.open(closing)
+closed = MGQ_MpStoryReplay::Interpreter.close
+MGQ_Multiplayer::Bridge.close
+line = lambda { |name| MGQ_MpStoryReplay::Interpreter.instance_method(name).source_location[1] }
+own = %w[command_201 screen wait forced_get_off_vehicle forced_transfer].map { |name| line.call(name) }
+check("a replay leaves out what the DLL names but what it answers itself",
+      [closed, MGQ_MpStoryReplay::Interpreter.allocate.map_zoom(2), own.include?(line.call(:map_zoom))], [true, nil, false])
 
 # A Makina chest, 215:23: if 2045 is off, the Makina and 2045; the chest's own A. The opener's 2045
 # was on; the receiver's is off, and the receiver's own decides.

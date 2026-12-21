@@ -2,6 +2,7 @@
 //  Gives.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Read the channel tables from the game library
 //      Paulinchen  2026-12-20: Counted the calls that set, add to or release the temporary party, which a replay writes, as changes to what a player holds
 //      Paulinchen  2026-10-31: Created
 //
@@ -14,6 +15,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using MGQOnline.Data.Events;
 using MGQOnline.Game.Events.Data;
+using MGQOnline.Game.Story;
 
 namespace MGQOnline.Data.Generator.Build;
 

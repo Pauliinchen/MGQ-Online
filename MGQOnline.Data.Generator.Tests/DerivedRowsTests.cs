@@ -2,6 +2,7 @@
 //  DerivedRowsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Called the replay gate by its own name, apart from the channel tables
 //      Paulinchen  2026-12-20: Covered the collab's end, whose release of the temporary party gives
 //                            - Covered the maps the split party plays on, derived from where its starts lie in the map tree
 //      Paulinchen  2026-11-01: Covered the branches of an extended choice
@@ -257,8 +258,8 @@ public sealed class DerivedRowsTests
     {
         BuiltGame game = EventBuilder.Read(new TinyGame().Event(1, C(201, 0, 2, 5, 6, 8)).Files(), new BuildOptions()).Game;
 
-        Assert.Equal(["a closed command writes v57, which is no work key"], ReplayChannels.Problems(game, _ => false));
-        Assert.Empty(ReplayChannels.Problems(game, key => key == "v57"));
+        Assert.Equal(["a closed command writes v57, which is no work key"], ReplayGate.Problems(game, _ => false));
+        Assert.Empty(ReplayGate.Problems(game, key => key == "v57"));
     }
 
     /// <summary>

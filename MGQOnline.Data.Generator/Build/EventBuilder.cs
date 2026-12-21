@@ -75,7 +75,7 @@ internal static class EventBuilder
 
     /// <summary>
     /// Reads a game's data into rows, keeping the lists read for the rules that walk them; a command
-    /// code or script root the story replay does not class fails the build (<see cref="ReplayChannels"/>).
+    /// code or script root the story replay does not class fails the build (<see cref="ReplayGate"/>).
     /// </summary>
     /// <param name="files">The game's data files.</param>
     /// <param name="options">What the build is told about the game.</param>
@@ -112,7 +112,7 @@ internal static class EventBuilder
 
         rows.FingerprintParts.AddRange(GameFingerprint.Parts(PartIds(source, troops, normalised, maps, out int actors)));
         BuiltGame game = DerivedBuild.Derive(rows, lists, source, scripts, commons, actors);
-        if (ReplayChannels.Unclassed(game) is { Count: > 0 } unclassed)
+        if (ReplayGate.Unclassed(game) is { Count: > 0 } unclassed)
         {
             throw new InvalidDataException("The story replay classes no channel of: " + string.Join("; ", unclassed));
         }

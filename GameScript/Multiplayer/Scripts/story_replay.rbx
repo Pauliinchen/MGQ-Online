@@ -2,6 +2,8 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Took the command codes and script functions a replay leaves out from the DLL, the one list of them, and ran the game's own forced transfer on the stand-in
+#                            - Held a run back while the DLL named nothing a replay leaves out
 #      Paulinchen  2026-12-20: Left the start of the split party out of a replay, the opener's play as the party edit before it
 #      Paulinchen  2026-12-15: Asked the DLL for a run only while it tells one waits
 #      Paulinchen  2026-12-09: Found the common event of a list through the Mod Framework, which leaves the other common events packed
@@ -121,6 +123,10 @@ module MGQ_MpStoryReplay
   # The topic that takes whether a replay waits for the player's answer, once it changed.
   ASKING_TOPIC = "story.replay_asking"
 
+  # The topic that names the command codes and script functions a replay leaves out, those the
+  # generator's gate classes as the presentation or the opener's play alone (ReplayChannels.cs).
+  CLOSED_TOPIC = "story.replay_closed"
+
   # The event of whether a run waits that NEXT_TOPIC would hand over, once it changed.
   WAITS_EVENT = "story.replay_waits"
 
@@ -188,29 +194,9 @@ module MGQ_MpStoryReplay
   # else of its run.
   class ItemsMoved < StandardError; end
 
-  # The command codes the replay leaves out, those the generator's gate (ReplayChannels.cs) classes
-  # as the presentation or the opener's play alone: scrolling text, the timer, the battle music, the
-  # access settings, the window color, events' places, the map's scroll, vehicles boarded,
-  # transparency, animations, balloons, erasing events, the followers, the screen's effects, waits,
-  # pictures, weather, sound, movies, the map's name, tileset, battleback and parallax, shops, name
-  # input, the battle's animation and abort, the menu, saving, game over and the title. The transfer
-  # runs on the player's stand-in, which only notes the event's place (Player#reserve_transfer).
-  CLOSED_CODES = [105, 124, 132, 133, 134, 135, 136, 137, 138, 203, 204, 206, 211, 212, 213, 214, 216, 217,
-                  221, 222, 223, 224, 225, 230, 231, 232, 233, 234, 235, 236, 241, 242, 243, 244, 245, 246, 249, 250,
-                  251, 261, 281, 282, 283, 284, 302, 303, 337, 340, 351, 352, 353, 354].freeze
-
   # The party's unlock level a replay reads: a chest handed to a player opens whatever lock it
   # checks (user decision 2026-11-10).
   OPEN_LOCK = 99
-
-  # The interpreter's script functions the replay leaves out, those the gate classes as the
-  # presentation or the opener's play alone: battle graphics and skill names, music, the title
-  # screen, zoom, the scenes they open, the split party's start, and the developer's text export. A call that also changes
-  # the receiver's state runs that part alone, see BOARDINGS.
-  CLOSED_FUNCTIONS = %w[battler_graphic_hide battler_graphic_show display_skill_name clear_skill_name play_base_bgm
-                        set_title_bg set_title_bgm map_zoom call_party_edit call_synthesize call_slot_scene
-                        call_poker_scene call_casino_prize start_poker edit_multiparty start_multiparty retry_battle battle_memory
-                        common_data_to_text common_text_to_data].map { |name| name.to_sym }.freeze
 
   # The script functions that board the player on a vehicle, by the vehicle: the replay parks the
   # vehicle where the event boards them, the receiver's state, and leaves the boarding out, the
@@ -587,7 +573,8 @@ module MGQ_MpStoryReplay
   # Replays a run on the page the player's game picked. A replay that cannot start, its list
   # missing or the holdings not copied, tells the DLL why, which gives the run up at once: the
   # holdings are what a save writes, so no later quiet moment copies them either, and a run that
-  # read nothing has nothing to wait for.
+  # read nothing has nothing to wait for. While the DLL names nothing a replay leaves out, the run
+  # waits instead, as it may later.
   #
   # @param entry [Hash] The run's entry.
   # @param page [Integer, nil] The page, from 1; nil for a common event.
@@ -596,6 +583,11 @@ module MGQ_MpStoryReplay
   # @param only [Array<Array>, nil] The key items the replay keeps alone, each [item id, 1 to give or
   #   -1 to take], nil for a replay that keeps what it did.
   def self.start(entry, page, recorded = nil, only = nil)
+    unless Interpreter.close
+      log_once(:closed, "entry #{entry['id']} of #{entry['site']} waits: the DLL named nothing a replay leaves out")
+      return done("entry" => entry, "later" => true)
+    end
+
     state = { :entry => entry }
     @refused = nil
     replay = play(entry, :view => view_test, :own_write => own_write, :page => page, :recorded => recorded, :holdings => lambda { holdings },
@@ -1414,7 +1406,22 @@ module MGQ_MpStoryReplay
       end
     end
 
-    CLOSED_CODES.each { |code| define_method("command_#{code}") {} }
+    # Leaves out the command codes and script functions the DLL names as the presentation or the
+    # opener's play alone (CLOSED_TOPIC), but those this class answers with a body of its own, once
+    # before the first replay unhooks the interpreter.
+    #
+    # @return [Boolean] Whether they are left out; false while the DLL names none.
+    def self.close
+      return true if @closed
+
+      closed = MGQ_Multiplayer::Bridge.call(CLOSED_TOPIC)
+      return false unless closed.is_a?(Hash)
+
+      own = instance_methods(false) + private_instance_methods(false)
+      closed["codes"].each { |code| define_method("command_#{code}") {} unless own.include?(:"command_#{code}") }
+      closed["functions"].each { |name| define_method(name) { |*_args| nil } unless own.include?(name.to_sym) }
+      @closed = true
+    end
 
     # Reads the party's unlock level as open, see OPEN_LOCK.
     #
@@ -1422,8 +1429,16 @@ module MGQ_MpStoryReplay
     def unlock_level
       OPEN_LOCK
     end
-    CLOSED_FUNCTIONS.each { |name| define_method(name) { |*_args| nil } }
     BOARDINGS.each { |name, type| define_method(name) { @replay.board(type) } }
+
+    # Sends the player as the game does, to the player's stand-in, which notes the place.
+    #
+    # @param map_id [Integer] The map.
+    # @param x [Integer] The place's x.
+    # @param y [Integer] The place's y.
+    def forced_transfer(map_id, x, y)
+      game(:forced_transfer, map_id, x, y)
+    end
 
     # Leaves the vehicle the event boarded the player on where it stands, which the receiver never
     # boarded.
