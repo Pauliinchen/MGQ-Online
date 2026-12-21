@@ -2,6 +2,7 @@
 //  ModCheck.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Counted a mod that is part of the Mod Framework now as installed in every version
 //      Paulinchen  2026-11-08: Checked a world's required mods by the creator's versions of website mods and the Mod Framework's list
 //                            - Served a website mod in a version the website's list lacks, for the battle server to read its files
 //      Paulinchen  2026-10-31: Logged the creator's hashes the catalog makes unneeded
@@ -151,16 +152,23 @@ public sealed class ModCheck
     private readonly Func<string, string?> _hash;
 
     /// <summary>
+    /// The keys of the former mods that are part of the Mod Framework now.
+    /// </summary>
+    private readonly HashSet<string> _parts;
+
+    /// <summary>
     /// Creates a check.
     /// </summary>
     /// <param name="mods">The mods the Mod Framework lists, <see langword="null"/> while unknown.</param>
     /// <param name="scripts">The scripts in Patch with their keys, <see langword="null"/> when the folder could not be read.</param>
     /// <param name="hash">Hashes a file relative to the game folder as the creator's hashes are made.</param>
-    public ModCheck(IReadOnlyList<InstalledMod>? mods, IReadOnlyList<(string Key, string Path)>? scripts, Func<string, string?> hash)
+    /// <param name="parts">The names of the former mods that are part of the Mod Framework now, as it lists them.</param>
+    public ModCheck(IReadOnlyList<InstalledMod>? mods, IReadOnlyList<(string Key, string Path)>? scripts, Func<string, string?> hash, IEnumerable<string> parts)
     {
         _mods = mods;
         _scripts = scripts;
         _hash = hash;
+        _parts = [.. parts.Select(ModKey.Of)];
     }
 
     /// <summary>
@@ -206,6 +214,7 @@ public sealed class ModCheck
         {
             string key = ModKey.Of(name);
             return rows.FirstOrDefault(row => row.Name == name) is { } row ? row.Text
+                : IsPart(name) ? $"{name}: part of the Mod Framework"
                 : Known && wanted.TryGetValue(key, out string? version) ? $"{name}: matches {version}"
                 : creator.ContainsKey(key) ? $"{name}: matches the creator's copy"
                 : $"{name}: installed, not compared ({(Known ? "no creator's version or hash" : "the installed mods are unknown")})";
@@ -229,6 +238,12 @@ public sealed class ModCheck
             if (name.Contains('=', StringComparison.Ordinal) || name.Contains(';', StringComparison.Ordinal) || CodePoints(name) > MaxPinNameChars)
             {
                 log($"creator's copy of {name} left out: the relay takes no such name");
+                continue;
+            }
+
+            if (IsPart(name))
+            {
+                log($"creator's copy of {name} left out: part of the Mod Framework");
                 continue;
             }
 
@@ -278,7 +293,8 @@ public sealed class ModCheck
 
     /// <summary>
     /// Lists the mods of the open world this game runs, which the battle server runs too for a battle
-    /// it hosts: each mod the world names and this game has on, but the personal ones.
+    /// it hosts: each mod the world names and this game has on, but the personal ones and those that
+    /// are part of the Mod Framework now.
     /// </summary>
     /// <param name="mods">The world's mods as written.</param>
     /// <param name="personal">The keys of the personal mods.</param>
@@ -290,7 +306,7 @@ public sealed class ModCheck
         foreach (string name in ModsText.Names(mods))
         {
             string key = ModKey.Of(name);
-            if (personal.Contains(key) || !IsOn(name))
+            if (personal.Contains(key) || IsPart(name) || !IsOn(name))
             {
                 continue;
             }
@@ -343,6 +359,11 @@ public sealed class ModCheck
     /// <returns>The row, <see langword="null"/> when this game's copy will do.</returns>
     private ModCheckRow? RowFor(string name, IReadOnlyDictionary<string, string> wanted, IReadOnlyDictionary<string, string> creator)
     {
+        if (IsPart(name))
+        {
+            return null;
+        }
+
         string key = ModKey.Of(name);
         string? version = wanted.GetValueOrDefault(key);
         InstalledMod? mod = ModNamed(name);
@@ -369,6 +390,14 @@ public sealed class ModCheck
 
         return _hash(path) == expected ? null : new ModCheckRow(name, Differs, null);
     }
+
+    /// <summary>
+    /// Tells whether a world names a former mod that is part of the Mod Framework now, which every
+    /// game with the framework has.
+    /// </summary>
+    /// <param name="name">The name as the world writes it.</param>
+    /// <returns>Whether it does.</returns>
+    private bool IsPart(string name) => _parts.Contains(ModKey.Of(name));
 
     /// <summary>
     /// Tells whether this game has a mod a world names on: by the Mod Framework's list, or while it is

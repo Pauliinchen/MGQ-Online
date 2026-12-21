@@ -2,6 +2,7 @@
 #  world_mods.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Handed the DLL the former mods that are part of the Mod Framework now with the installed mods
 #      Paulinchen  2026-12-15: Applied the world's mod settings after a loaded save before the other scripts' blocks after it
 #      Paulinchen  2026-12-14: Held the world's settings back while Settings is open, so the Mod Framework keeps none of them as the player's own for every save
 #                            - Kept the row of Shared Mod Settings in each save alone
@@ -233,12 +234,13 @@ module MGQ_MpWorldMods
   end
 
   # Hands the DLL the installed mods as the Mod Framework lists them, each with its version and its
-  # website id, which the check of a world's mods and the creator's versions read.
+  # website id, and the former mods that are part of the framework now, which the check of a world's
+  # mods and the creator's versions read.
   def self.hand_framework
     state = defined?(Mod_Framework::Mods) ? Mod_Framework::Mods.state : nil
     @fetching = state.is_a?(Hash) && state["fetching"] ? MGQ_Multiplayer::Bridge.frame_number : nil
     mods = state.is_a?(Hash) ? Array(state["mods"]).map { |mod| [mod["name"].to_s, mod["title"], mod["version"], mod["id"], mod["on"] ? true : false] } : nil
-    MGQ_Multiplayer::Bridge.call(FRAMEWORK_TOPIC, mods && { "mods" => mods })
+    MGQ_Multiplayer::Bridge.call(FRAMEWORK_TOPIC, mods && { "mods" => mods, "parts" => Array(state["parts"]).map { |part| part.to_s } })
   rescue => e
     log("handing the DLL the installed mods failed: #{e.class}: #{e.message}")
   end

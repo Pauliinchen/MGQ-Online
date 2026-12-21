@@ -2,6 +2,7 @@
 #  world_mods_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Checked that the DLL gets the former mods that are part of the Mod Framework now
 #      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-12-14: Checked that the world's settings wait for the end of Settings and that one no longer shared is not written then
 #                            - Named Settings > Mods in the check names
@@ -343,17 +344,18 @@ check("the world screen hands the DLL the world to enter again as it opens, whic
 # The installed mods as the Mod Framework lists them, which the DLL checks a world's mods by.
 frame = 100
 clock_from { frame }
-framework = { "fetching" => true, "mods" => [{ "name" => "Level_Cap", "title" => "Level Cap", "version" => "?", "id" => nil, "on" => true }] }
+framework = { "fetching" => true, "mods" => [{ "name" => "Level_Cap", "title" => "Level Cap", "version" => "?", "id" => nil, "on" => true }], "parts" => ["Equipment_Window"] }
 Mod_Framework::Mods.define_singleton_method(:state) { framework }
 mods.forget_installed
-check("the DLL gets them as the world screen opens", $framework_mods, { "mods" => [["Level_Cap", "Level Cap", "?", nil, true]] })
+check("the DLL gets them as the world screen opens, with the former mods that are part of the framework now", $framework_mods,
+      { "mods" => [["Level_Cap", "Level Cap", "?", nil, true]], "parts" => ["Equipment_Window"] })
 framework = { "fetching" => false, "mods" => [{ "name" => "Level_Cap", "title" => "Level Cap", "version" => "1.4.0", "id" => "site:level-cap", "on" => false }] }
 frame += 30
 mods.follow_framework
 check("while the Mod Framework fetches the website, not within a second", $framework_mods["mods"][0][2], "?")
 frame += 30
 mods.follow_framework
-check("but again after it, with the versions the website tells", $framework_mods, { "mods" => [["Level_Cap", "Level Cap", "1.4.0", "site:level-cap", false]] })
+check("but again after it, with the versions the website tells", $framework_mods, { "mods" => [["Level_Cap", "Level Cap", "1.4.0", "site:level-cap", false]], "parts" => [] })
 frame += 120
 $framework_mods = nil
 mods.follow_framework

@@ -2,6 +2,7 @@
 //  ModCheckTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Took the former mods that are part of the Mod Framework now from its list
 //      Paulinchen  2026-11-08: Checked a world's required mods by the Mod Framework's list and the creator's versions and hashes
 //                            - Took the personal mods and the files the battle server downloads from the website's catalog
 //                            - Sent an admin's Mod Config options of each website mod's version to the website
@@ -60,7 +61,8 @@ internal sealed class ModCheckTopics
     /// <summary>
     /// Takes the installed mods as the Mod Framework lists them (<c>Mods.state</c>): <c>mods</c>, each
     /// [name, title, version, id (<c>site:</c> and its slug, nil for a mod the website does not have),
-    /// on], in, or nil without the framework; nothing out.
+    /// on], and <c>parts</c>, the names of the former mods that are part of the framework now, in, or
+    /// nil without the framework; nothing out.
     /// </summary>
     public const string FrameworkTopic = "mods.framework";
 
@@ -145,6 +147,11 @@ internal sealed class ModCheckTopics
     /// The installed mods as the Mod Framework last listed them, <see langword="null"/> before it did.
     /// </summary>
     private IReadOnlyList<InstalledMod>? _mods;
+
+    /// <summary>
+    /// The names of the former mods that are part of the Mod Framework now, as it last listed them.
+    /// </summary>
+    private IReadOnlyList<string> _parts = [];
 
     /// <summary>
     /// The check as the Mod Framework's list and Patch stand, <see langword="null"/> until it is asked for.
@@ -281,7 +288,7 @@ internal sealed class ModCheckTopics
             _scriptsRead = true;
         }
 
-        _check = new ModCheck(_mods, _scripts, CachedHash);
+        _check = new ModCheck(_mods, _scripts, CachedHash, _parts);
         return _check;
     }
 
@@ -311,26 +318,29 @@ internal sealed class ModCheckTopics
     }
 
     /// <summary>
-    /// Takes the installed mods as the Mod Framework lists them.
+    /// Takes the installed mods and the former mods that are part of it now as the Mod Framework lists them.
     /// </summary>
-    /// <param name="request"><c>mods</c>, each [name, title, version, id, on]; nil without the framework.</param>
+    /// <param name="request"><c>mods</c>, each [name, title, version, id, on], and <c>parts</c>, each a name; nil without the framework.</param>
     private void TakeFramework(RubyValue request)
     {
         _check = null;
         if (request.IsNil)
         {
             _mods = null;
+            _parts = [];
             _log.Write("the Mod Framework lists no installed mods, so the creator's versions are not compared");
             return;
         }
 
-        _mods = [.. request.AsHash()["mods"].AsArray().Select(item => item.AsArray()).Select(mod => new InstalledMod(
+        RubyHash listed = request.AsHash();
+        _parts = listed["parts"] is RubyArray parts ? [.. parts.Select(part => part.AsText())] : [];
+        _mods = [.. listed["mods"].AsArray().Select(item => item.AsArray()).Select(mod => new InstalledMod(
             mod[0].AsText(),
             mod[1].IsNil ? mod[0].AsText() : mod[1].AsText(),
             mod[2].IsNil ? string.Empty : mod[2].AsText(),
             mod[3].IsNil || !mod[3].AsText().StartsWith(SitePrefix, StringComparison.Ordinal) ? null : mod[3].AsText()[SitePrefix.Length..],
             mod[4].AsBool()))];
-        _log.Write($"the Mod Framework lists {_mods.Count} installed mod(s): {string.Join(", ", _mods.Select(mod => $"{mod.Name} {(mod.Version.Length > 0 ? mod.Version : "?")}{(mod.Slug != null ? $" (website {mod.Slug})" : string.Empty)}{(mod.On ? string.Empty : ", off")}"))}");
+        _log.Write($"the Mod Framework lists {_mods.Count} installed mod(s): {string.Join(", ", _mods.Select(mod => $"{mod.Name} {(mod.Version.Length > 0 ? mod.Version : "?")}{(mod.Slug != null ? $" (website {mod.Slug})" : string.Empty)}{(mod.On ? string.Empty : ", off")}"))}{(_parts.Count > 0 ? $"; part of the framework: {string.Join(", ", _parts)}" : string.Empty)}");
     }
 
     /// <summary>

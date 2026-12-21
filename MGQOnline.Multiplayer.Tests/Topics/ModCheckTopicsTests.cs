@@ -2,6 +2,7 @@
 //  ModCheckTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Covered a required mod that is part of the Mod Framework now
 //      Paulinchen  2026-11-08: Covered the check by the Mod Framework's list and the creator's versions and hashes
 //                            - Covered the personal mods and the battle server's files from the website's catalog
 //                            - Covered a website mod in a version the website's list lacks for the battle server
@@ -97,6 +98,26 @@ public sealed class ModCheckTopicsTests
         _files["Patch/Free.rb"] = "ff";
         _topics.Call(ModCheckTopics.ForgetTopic);
         Assert.Equal(new RubyArray([Row("Missing", "not installed", null, "Missing: not installed")]), _topics.Call(ModCheckTopics.CheckTopic, request)!.AsHash()["rows"]);
+    }
+
+    /// <summary>
+    /// Asserts that a world which requires a former mod that is part of the Mod Framework now, such as
+    /// the Equipment Window, asks nothing of it, pins no copy of it and has the battle server get none.
+    /// </summary>
+    [Fact]
+    public void Check_CountsAModOfTheFrameworkAsInstalled()
+    {
+        _topics.Call(ModCheckTopics.FrameworkTopic, new RubyHash
+        {
+            { "mods", new RubyArray([new RubyArray(["Level_Cap", "Level Cap", "1.3.5", "site:level-cap", true])]) },
+            { "parts", new RubyArray(["Equipment_Window"]) },
+        });
+        RubyHash request = new() { { "mods", "!Equipment Window; !Level Cap" }, { "versions", "Equipment Window=1.6.1.1;Level Cap=1.3.5" }, { "world", "Geared" } };
+
+        Assert.Equal(new RubyArray(), _topics.Call(ModCheckTopics.CheckTopic, request)!.AsHash()["rows"]);
+        Assert.Equal(new RubyHash { { "versions", "Level Cap=1.3.5" }, { "hashes", "" } }, _topics.Call(ModCheckTopics.CreatorPinsTopic, "!Equipment Window; !Level Cap"));
+        Assert.Equal(new RubyArray([new RubyArray(["level-cap", "site", "1.3.5", new RubyArray([new RubyArray(["Level_Cap.rb", "aa"])])])]),
+            _topics.Call(ModCheckTopics.ServedTopic, "!Equipment Window; !Level Cap"));
     }
 
     /// <summary>
