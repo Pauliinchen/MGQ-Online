@@ -2,8 +2,12 @@
 #  coop_scene.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Named what the guard lays beneath the leader's scene apart from the number of its state
 #      Paulinchen  2026-12-20: Let go of an interpreter whose update raised, so a game the crash guard rescued tells the story's changes as before
+#                            - Told the guard the state beneath the leader's scene, its number and whether the scene hid or showed the character
+#                            - Took what the guard put back beneath the leader's scene into the state before it, only from a state older than it
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#      Paulinchen  2026-11-18: Left the tint and the character as the scene set them last once its telling reached its end, putting them back only when it was cut
 #      Paulinchen  2026-11-13: Laid the teller's world values over the player's as a view of the scene, which the world's story puts back once the telling ended unless the world took them
 #      Paulinchen  2026-11-05: Handed the DLL a change's arguments as values and took a message's back as values
 #                            - Put a viewer's screen back through the one guard of the game's flow in coop_flow.rbx, which follows the player's own scenes now
@@ -150,12 +154,23 @@ module MGQ_MpCoopScene
   # (see MGQ_MpFlowGuard.state_now), nil while it did not.
   @before = nil
 
+  # The number of the state before the leader's scene, see MGQ_MpFlowGuard.stamp.
+  @before_stamp = 0
+
   # The numbers of the pictures the leader's scene showed on the player's screen.
   @owned = []
 
   # What of the leader's scene reached the player's screen, character and music: :screen, :hidden
   # and :music.
   @touched = {}
+
+  # The last the leader's scene set on the player's screen and character: :hidden, whether it hid
+  # the character, and :tone, the tint's values (see MGQ_MpFlowGuard.tone_values).
+  @last = {}
+
+  # The id of the teller whose scene reached the player last, whose state tells whether the telling
+  # reached its end.
+  @teller_id = nil
 
   # The story values changed this frame, waiting for send_values, by their kind and key.
   @values = {}
@@ -510,6 +525,7 @@ module MGQ_MpCoopScene
       return log("ignored #{kind} on map #{message['map']}: the player is on map #{$game_map.map_id}")
     end
     MGQ_MpCoop::Scope.heard_from(peer)
+    @teller_id = peer.state["id"].to_s
 
     line = message["args"].to_s
     map = message["map"].to_i
@@ -568,7 +584,10 @@ module MGQ_MpCoopScene
   def self.apply(kind, args, map = $game_map.map_id)
     @changed_at = MGQ_Multiplayer::Bridge.frame_number
     target, method = kind.split(".", 2)
-    @before ||= MGQ_MpFlowGuard.state_now if SCREEN_TARGETS.include?(target)
+    if @before.nil? && SCREEN_TARGETS.include?(target)
+      @before = MGQ_MpFlowGuard.state_now
+      @before_stamp = MGQ_MpFlowGuard.stamp
+    end
     case target
     when "picture"
       apply_picture(method, args)
@@ -577,10 +596,12 @@ module MGQ_MpCoopScene
       return log_once([:unknown, kind], "ignored #{kind}: this game's screen has no such change") unless name && $game_map.screen.respond_to?(name)
 
       @touched[:screen] = true
+      @last[:tone] = MGQ_MpFlowGuard.tone_values(args[0]) if name == :start_tone_change && args[0].respond_to?(:gray)
       $game_map.screen.send(name, *args)
       log("applied the leader's #{kind} #{describe(args)}")
     when "player"
       @touched[:hidden] = true
+      @last[:hidden] = args[0] ? true : false
       $game_player.transparent = args[0] ? true : false
       log("applied the leader's #{kind}: the player's character is #{args[0] ? 'hidden' : 'shown'}")
     when "story"
@@ -953,7 +974,7 @@ module MGQ_MpCoopScene
     return unless pending?
     return play_held if watching? || (!MGQ_MpCoop::Scope.raid? && just_changed?)
 
-    restore(why_not_watching)
+    restore(why_not_watching, telling_ended?)
   rescue => e
     log_once(:restore, "putting the screen back failed: #{e.class}: #{e.message}")
     forget("putting it back failed")
@@ -980,14 +1001,26 @@ module MGQ_MpCoopScene
     "?"
   end
 
+  # Reports whether the telling whose scene reached the player reached its end: its teller is still
+  # in the world and no longer tells. A teller who left cut it, as does the player's move away, which
+  # ends the watching while the teller still tells.
+  #
+  # @return [Boolean] Whether it did.
+  def self.telling_ended?
+    teller = MGQ_MpOverworldSync::Peers.all.find { |peer| peer.state["id"].to_s == @teller_id }
+    teller && !MGQ_MpCoop::Scope.telling?(teller) ? true : false
+  end
+
   # Puts the player's screen back once the leader's scene no longer reaches it: the one guard of the
   # game's flow (MGQ_MpFlowGuard.watched) puts back the pictures, the screen, the character and the
   # route the scene changed, and this script the map's zoom, the camera, the scene switches and the
   # sounds held.
   #
   # @param reason [String] Why, for the log.
-  def self.restore(reason = "the story ended")
-    done = MGQ_MpFlowGuard.watched(@before, shown)
+  # @param ended [Boolean] Whether the telling reached its end, which leaves the tint and the
+  #   character as the scene set them last.
+  def self.restore(reason = "the story ended", ended = false)
+    done = MGQ_MpFlowGuard.watched(@before, shown(ended), @before ? @before_stamp : nil)
     unless @zoom.nil?
       $game_system.zoom_mode = @zoom
       done << "zoom back to #{@zoom}"
@@ -1001,19 +1034,60 @@ module MGQ_MpCoopScene
       done << "scene switch(es) #{@scene_switches.keys.sort.join(', ')} back as before"
     end
     done << "dropped the held #{@held_audio.keys.sort.join(' and ')}" unless @held_audio.empty?
-    log("put the screen back, since #{reason}: #{done.empty? ? 'nothing' : done.join(', ')}")
+    log("put the screen back, since #{reason} (#{ended ? 'the telling reached its end' : 'the scene was cut'}): #{done.empty? ? 'nothing' : done.join(', ')}")
     forget
   end
 
   # Tells what of the leader's scene reached the player's screen, which the one guard of the game's
   # flow puts back once the scene ends and leaves alone while it plays.
   #
+  # @param ended [Boolean] Whether the telling reached its end.
   # @return [Hash] "screen", "hidden" and "music" (whether the scene changed the screen, the
   #   player's character and the music), "route" (whether the player's character still walks a
-  #   route it gave) and "pictures" (those it showed).
-  def self.shown
-    { "screen" => @touched[:screen] ? true : false, "hidden" => @touched[:hidden] ? true : false, "music" => @touched[:music] ? true : false,
-      "route" => walks_player?, "pictures" => @owned.dup }
+  #   route it gave), "pictures" (those it showed), "ended", and "last_hidden" and "last_tone" (what
+  #   it set last of the character and the tint, nil for none).
+  def self.shown(ended = false)
+    { "screen" => @touched[:screen] ? true : false, "hidden" => hid?, "music" => @touched[:music] ? true : false,
+      "route" => walks_player?, "pictures" => @owned.dup, "ended" => ended, "last_hidden" => @last[:hidden], "last_tone" => @last[:tone] }
+  end
+
+  # Lays what the one guard of the game's flow put back beneath the leader's scene over the state
+  # before it, as the guard ended the player's own scene or event while the leader's still plays:
+  # the scene's end then puts back the guard's work, not what the guard ended (#104: the own scene's
+  # hidden character came back as the teller moved maps before the player's follow landed). What
+  # the guard puts back of a state taken after the scene's first change goes nowhere: that state
+  # holds the scene's own tint or hidden character, which the state before it does not.
+  #
+  # @param values [Hash] "tone" and "hidden", each nil to keep the one before.
+  # @param taken [Integer, nil] The number of the state the guard put back, see
+  #   MGQ_MpFlowGuard.stamp; nil for none.
+  def self.beneath(values, taken = nil)
+    return unless @before
+    return log("left the state before the leader's scene as it was: what the flow guard put back began during the scene") if taken && taken > @before_stamp
+
+    laid = {}
+    laid["tone"] = values["tone"] if values["tone"]
+    laid["hidden"] = values["hidden"] unless values["hidden"].nil?
+    return if laid.empty? || laid.all? { |name, value| @before[name] == value }
+
+    @before = @before.merge(laid)
+    log("took what the flow guard put back beneath the leader's scene: #{laid.map { |name, value| "#{name} #{value.inspect}" }.join(', ')}")
+  end
+
+  # The state of the player's screen and character beneath the leader's scene, which its cut puts
+  # back, see beneath.
+  #
+  # @return [Hash, nil] The state, see MGQ_MpFlowGuard.state_now; nil while the scene changed
+  #   neither.
+  def self.before
+    @before
+  end
+
+  # Tells whether the leader's scene hid or showed the player's character, see shown.
+  #
+  # @return [Boolean] Whether it did.
+  def self.hid?
+    @touched[:hidden] ? true : false
   end
 
   # Reports whether anything of the leader's scene waits to be put back.
@@ -1031,6 +1105,8 @@ module MGQ_MpCoopScene
     @before = nil
     @owned = []
     @touched = {}
+    @last = {}
+    @teller_id = nil
     @values = {}
     @outgoing_viewers = nil
     MGQ_Multiplayer::Bridge.call(CLEAR_TOPIC)

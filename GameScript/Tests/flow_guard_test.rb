@@ -2,6 +2,7 @@
 #  flow_guard_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Checked that the guard asks whether the own scene stands with the state beneath a watched telling, and keeps its start through the telling's cut
 #      Paulinchen  2026-11-07: Checked that a loaded world save's picture goes at once while no event runs
 #      Paulinchen  2026-11-05: Answered the guard's topics with fixed plans and checked what the guard hands the DLL and how it puts a plan back
 #                            - Created
@@ -96,9 +97,12 @@ module MGQ_MpWorld; def self.open?; $world_open ? true : false; end; end
 # Stands in for the story's state, its escape spell's ban by its switch.
 module MGQ_MpStoryState; ESCAPE_BAN = 94; end
 # Stands in for coop_scene.rbx: the map's main event makes a change while $map_turn is, and the
-# watched scene shows what $watched holds, waiting to be put back while it does.
+# watched scene shows what $watched holds, waiting to be put back while it does, over the state
+# $beneath holds.
 module MGQ_MpCoopScene
   def self.map_turn?; $map_turn ? true : false; end
+  def self.before; $beneath; end
+  def self.hid?; $watched ? $watched["hidden"] : false; end
   def self.shown; $watched || { "screen" => false, "hidden" => false, "music" => false, "route" => false, "pictures" => [] }; end
   def self.pending?; $watched ? true : false; end
 end
@@ -304,6 +308,32 @@ guard.cut(own, 1, "a talk ended where it would move the story on")
 check("a cut of an event that began during the watched scene hands the DLL the tint and character that scene's end left, not its own",
       asked.call["before"].values_at("tone", "hidden"), [[0, 0, 0, 0], false])
 idle.call
+
+# Issue #104 in another order: the player's own event hid their character, then a watched telling
+# hid it and showed it again before the player's follow. The guard asks whether the own scene stands
+# with the state beneath the telling, and the telling's cut, which puts the own hide back, leaves the
+# own scene's start as it was, so the follow's move away shows the character.
+run.call([command.call(0)]) { $game_player.transparent = true }
+$beneath = guard.state_now
+taken = guard.stamp
+$watched = { "screen" => false, "hidden" => true, "music" => false, "route" => false, "pictures" => [] }
+$game_player.transparent = false
+$tells.set("flow.stands", true)
+$tells.clear
+idle.call
+stands = $tells.asked("flow.stands")
+check("while the telling shows the character the guard hands the DLL what the telling shows and the hidden character beneath it",
+      [stands.last["watch"], stands.last["beneath"]["hidden"], stands.last["now"]["hidden"]], [$watched, true, false])
+shown = $watched
+$watched = nil
+$beneath = nil
+plan.call("hidden" => true, "restored" => true)
+guard.watched(stands.last["beneath"], shown, taken)
+plan.call("hidden" => false)
+guard.leave("the player went to the leader", false, true)
+check("the telling's cut hides the character again, and the follow's move away hands the DLL the own scene's start with the character shown",
+      [asked.call["cut"], asked.call["before"]["hidden"]], ["leave", false])
+$tells.set("flow.stands", nil)
 
 # A move kept back after the scene faded out brings the light back (the field test of 2026-10-24).
 $game_map.screen.start_fadeout(30)

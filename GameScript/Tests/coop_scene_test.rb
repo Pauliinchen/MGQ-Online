@@ -2,7 +2,9 @@
 #  coop_scene_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Dropped the stand-in of the frozen fights' held values, which no script reads
+#      Paulinchen  2026-12-20: Checked that the guard's work goes beneath the leader's scene only from a state older than its first change
+#      Paulinchen  2026-11-18: Checked that a telling that reached its end hands the guard what its scene set last, and one whose teller left does not
+#                            - Dropped the stand-in of the frozen fights' held values, which no script reads
 #      Paulinchen  2026-11-05: Answered the scene's messages, refusals and the guard's plans with fixed values and checked what goes to the DLL and what a member makes of its answers
 #                            - Told the telling of the story as true
 #                            - Wrote the leader's changes through the codec's stand-in
@@ -197,7 +199,7 @@ module DataManager; def self.extract_save_contents(contents); end; def self.setu
 # Stands in for the world room's players, each a Peer of seat and state, who are named by their
 # state, and its routes, which keep each field's handler in $routes.
 module MGQ_MpOverworldSync
-  module Peers; Peer = Struct.new(:seat, :state); end
+  module Peers; Peer = Struct.new(:seat, :state); def self.all; [$leader].select { |peer| peer.is_a?(Peer) }; end; end
   def self.route(field, _gate = nil, &handler); ($routes ||= {})[field] = handler; end
   def self.who(peer); peer.state["name"].to_s; end
 end
@@ -448,6 +450,45 @@ check("and puts back what it plans: the story's pictures erased, the screen's ef
 asked = $tells.asked("flow.plan").size
 $game_map.update
 check("only once", $tells.asked("flow.plan").size, asked)
+
+# #90: the player's own event hid their character before the leader's scene reached them, and the
+# scene shows it at its end. A telling that reached its end leaves what the scene set last; one
+# whose teller left is cut and puts back the state before it.
+plan.call({})
+$game_player.transparent = true
+leader.state["telling"] = true
+take.call("player.transparent", [false])
+take.call("screen.start_tone_change", [Tone.new(-68, -68, 0, 0), 30])
+leader.state["telling"] = "0"
+$frame_count += MGQ_MpCoopScene::STATE_GRACE_FRAMES
+lines = logged_lines { $game_map.update }
+ended = $tells.asked("flow.plan").last
+check("a telling that reached its end hands the guard what the scene set last, logged",
+      [ended["before"]["hidden"], ended["watch"].values_at("ended", "last_hidden", "last_tone"), lines.grep(/\(the telling reached its end\)/).size],
+      [true, [true, false, [-68, -68, 0, 0]], 1])
+leader.state["telling"] = true
+take.call("player.transparent", [true])
+$leader = nil
+$frame_count += MGQ_MpCoopScene::STATE_GRACE_FRAMES
+lines = logged_lines { $game_map.update }
+$leader = leader
+check("a scene whose teller left is cut, logged", [$tells.asked("flow.plan").last["watch"]["ended"], lines.grep(/\(the scene was cut\)/).size], [false, 1])
+$game_map.screen.start_tone_change(Tone.new(-34, -34, -34, 0), 0)
+$game_player.transparent = false
+
+# #104: what the guard puts back beneath a watched scene comes from the state the player's own
+# scene began from; one that began while the watched scene hid the character holds that hide, which
+# must not become the state before the scene, else its cut hides the character again.
+older = MGQ_MpFlowGuard.stamp
+leader.state["telling"] = true
+take.call("player.transparent", [true])
+MGQ_MpCoopScene.beneath({ "hidden" => true }, MGQ_MpFlowGuard.stamp)
+during = MGQ_MpCoopScene.instance_variable_get(:@before)["hidden"]
+MGQ_MpCoopScene.beneath({ "hidden" => true }, older)
+check("the guard's work goes beneath the leader's scene only from a state older than its first change",
+      [during, MGQ_MpCoopScene.instance_variable_get(:@before)["hidden"]], [false, true])
+MGQ_MpCoopScene.forget
+$game_player.transparent = false
 
 # The leader's scene reached the member first with its music on another map, then tinted the
 # member's screen on the map they stand on now, and the story brought them to another map before it

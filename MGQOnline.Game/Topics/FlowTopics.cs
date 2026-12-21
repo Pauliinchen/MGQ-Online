@@ -2,6 +2,9 @@
 //  FlowTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Read what a watched scene shows and the state beneath it for whether the player's own scene stands, and answered whether a cut restored that state
+//                            - Answered what goes back beneath a watched scene that still plays
+//      Paulinchen  2026-11-18: Read whether a watched telling reached its end and what it set last
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -32,19 +35,23 @@ public static class FlowTopics
     /// <c>refused</c> or <c>free</c>), <c>before</c> (a state or nil), <c>now</c> (a state),
     /// <c>owned</c> (picture numbers), <c>rest</c> (the commands the event would still run, a text
     /// only in scripts), <c>commons</c> (the commands of the common events they call, by id),
-    /// <c>whole</c>, <c>elsewhere</c> and <c>watch</c> (<c>screen</c>, <c>hidden</c>, <c>route</c>
-    /// and <c>pictures</c>, see <see cref="FlowWatch"/>) in, see
+    /// <c>whole</c>, <c>elsewhere</c> and <c>watch</c> (<c>screen</c>, <c>hidden</c>, <c>route</c>,
+    /// <c>pictures</c>, <c>ended</c>, <c>last_hidden</c> and <c>last_tone</c>, see
+    /// <see cref="FlowWatch"/>) in, see
     /// <see cref="FlowAsk"/>. Answers <c>needs</c> (the common events whose commands the request
     /// lacks) while a call names one it lacks, else the plan:
     /// <c>erase</c>, <c>fade_in</c>, <c>tone</c>, <c>hidden</c>, <c>followers</c>,
-    /// <c>release_party</c>, <c>music</c>, <c>lift</c>, <c>end_route</c>, <c>clear_effects</c> and
+    /// <c>release_party</c>, <c>music</c>, <c>lift</c>, <c>end_route</c>, <c>clear_effects</c>,
+    /// <c>beneath</c> (<c>tone</c> and <c>hidden</c>, see <see cref="FlowBeneath"/>), <c>restored</c> and
     /// <c>frames</c>, each part nil, empty or false when it stays as it is.
     /// </summary>
     public const string PlanTopic = "flow.plan";
 
     /// <summary>
     /// Tells whether the player's own scene still stands once none of its events runs (see
-    /// <see cref="FlowGuard.Stands"/>): <c>start</c> and <c>now</c> (states) in, true or false out.
+    /// <see cref="FlowGuard.Stands"/>): <c>start</c> and <c>now</c> (states), <c>watch</c> (what a
+    /// watched scene that still plays shows, as for <see cref="PlanTopic"/>, nil for none) and
+    /// <c>beneath</c> (the state beneath it, nil for none) in, true or false out.
     /// </summary>
     public const string StandsTopic = "flow.stands";
 
@@ -72,7 +79,7 @@ public static class FlowTopics
     {
         ArgumentNullException.ThrowIfNull(context);
         context.Register(PlanTopic, (_, request) => PlanOf(request.AsHash()));
-        context.Register(StandsTopic, (_, request) => FlowGuard.Stands(StateOf(request.AsHash()["start"]), StateOf(request.AsHash()["now"])));
+        context.Register(StandsTopic, (_, request) => StandsOf(request.AsHash()));
     }
 
     /// <summary>
@@ -101,13 +108,29 @@ public static class FlowTopics
         }
 
         FlowState? before = request["before"].IsNil ? null : StateOf(request["before"]);
-        FlowWatch watch = request["watch"] is RubyHash shown
-            ? new FlowWatch(Flag(shown["screen"]), Flag(shown["hidden"]), Flag(shown["route"]), NumbersOf(shown["pictures"]))
-            : FlowWatch.None;
         FlowPlan plan = FlowGuard.Plan(new FlowAsk(
-            cut, before, StateOf(request["now"]), NumbersOf(request["owned"]), rest, Flag(request["whole"]), Flag(request["elsewhere"]), watch));
+            cut, before, StateOf(request["now"]), NumbersOf(request["owned"]), rest, Flag(request["whole"]), Flag(request["elsewhere"]), WatchOf(request["watch"])));
         return PlanAnswer(plan);
     }
+
+    /// <summary>
+    /// Answers <see cref="StandsTopic"/>.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>Whether the player's own scene stands.</returns>
+    /// <exception cref="BridgeRequestException">A state is malformed.</exception>
+    private static bool StandsOf(RubyHash request) =>
+        FlowGuard.Stands(StateOf(request["start"]), StateOf(request["now"]), WatchOf(request["watch"]), request["beneath"].IsNil ? null : StateOf(request["beneath"]));
+
+    /// <summary>
+    /// Reads what a watched scene shows.
+    /// </summary>
+    /// <param name="value">Its Hash, nil for none.</param>
+    /// <returns>What it shows; <see cref="FlowWatch.None"/> for none.</returns>
+    private static FlowWatch WatchOf(RubyValue value) => value is RubyHash shown
+        ? new FlowWatch(Flag(shown["screen"]), Flag(shown["hidden"]), Flag(shown["route"]), NumbersOf(shown["pictures"]),
+            Flag(shown["ended"]), shown["last_hidden"] is RubyBool { Flag: var lastHidden } ? lastHidden : null, ToneOf(shown["last_tone"]))
+        : FlowWatch.None;
 
     /// <summary>
     /// Writes a plan for the scripts.
@@ -118,16 +141,33 @@ public static class FlowTopics
     {
         { "erase", new RubyArray(plan.Erase.Select(number => (RubyValue)number)) },
         { "fade_in", plan.FadeIn },
-        { "tone", plan.Tone is { } tone ? new RubyArray { Whole(tone.Red), Whole(tone.Green), Whole(tone.Blue), Whole(tone.Gray) } : RubyNil.Value },
-        { "hidden", plan.Hidden is { } hidden ? (RubyValue)hidden : RubyNil.Value },
-        { "followers", plan.Followers is { } followers ? (RubyValue)followers : RubyNil.Value },
+        { "tone", ToneAnswer(plan.Tone) },
+        { "hidden", SettingAnswer(plan.Hidden) },
+        { "followers", SettingAnswer(plan.Followers) },
         { "release_party", plan.ReleaseParty },
         { "music", plan.Music is { } music ? new RubyArray { music.Name, music.Volume, music.Pitch } : RubyNil.Value },
         { "lift", new RubyArray(plan.Lift.Select(ban => (RubyValue)ban)) },
         { "end_route", plan.EndRoute },
         { "clear_effects", plan.ClearEffects },
+        { "beneath", plan.Beneath is { } beneath ? new RubyHash { { "tone", ToneAnswer(beneath.Tone) }, { "hidden", SettingAnswer(beneath.Hidden) } } : RubyNil.Value },
+        { "restored", plan.Restored },
         { "frames", FlowPlan.Frames },
     };
+
+    /// <summary>
+    /// Writes a tint for the scripts.
+    /// </summary>
+    /// <param name="tone">The tint, <see langword="null"/> for none.</param>
+    /// <returns>Its four values, nil for none.</returns>
+    private static RubyValue ToneAnswer(FlowTone? tone) =>
+        tone is { } given ? new RubyArray { Whole(given.Red), Whole(given.Green), Whole(given.Blue), Whole(given.Gray) } : RubyNil.Value;
+
+    /// <summary>
+    /// Writes a setting for the scripts.
+    /// </summary>
+    /// <param name="setting">The setting, <see langword="null"/> for none.</param>
+    /// <returns>It, nil for none.</returns>
+    private static RubyValue SettingAnswer(bool? setting) => setting is { } given ? given : RubyNil.Value;
 
     /// <summary>
     /// Reads a state.

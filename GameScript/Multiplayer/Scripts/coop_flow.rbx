@@ -3,6 +3,9 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-20: Put back what an event the crash guard ended in a world would have
+#                            - Numbered the states the player's own scene began from, so only one older than a watched scene goes beneath it
+#                            - Judged whether the player's own scene stands with the character beneath a watched scene, kept the tint and character of a state older than a watched scene its cut restored, and numbered a resumed scene
+#                            - Laid what the guard puts back beneath a watched scene that still plays over the state before it
 #      Paulinchen  2026-11-07: Erased the pictures a loaded world save shows at once while no event runs
 #      Paulinchen  2026-11-05: Created
 #
@@ -54,7 +57,8 @@ module MGQ_MpFlowGuard
   SCRIPT_CODES = [355, 655]
 
   # The player's own scene, nil while none runs or stands: :start, its state as it began, see
-  # state_now; :run, the state as its latest event began; :owned, the numbers of the pictures its
+  # state_now; :run, the state as its latest event began; :start_stamp and :run_stamp, their
+  # numbers, see stamp; :owned, the numbers of the pictures its
   # running event showed and has not erased; :stood, what the DLL last answered of whether it
   # stands, with the parts of the state it was asked for, see stands?.
   @scene = nil
@@ -68,6 +72,9 @@ module MGQ_MpFlowGuard
 
   # The events kept from starting whose plan was asked, by their list and the state then.
   @skips = {}
+
+  # The number the last state taken got, see stamp.
+  @stamps = 0
 
   # The commands of the common events handed to the DLL, by id, while the game's common events stay
   # the same.
@@ -88,8 +95,9 @@ module MGQ_MpFlowGuard
     settle_load
     @last_event = MGQ_MpGame.get(interpreter, :event_id).to_i
     now = state_now
-    @scene ||= { :start => now, :owned => [] }
+    @scene ||= { :start => now, :start_stamp => stamp, :owned => [] }
     @scene[:run] = now
+    @scene[:run_stamp] = stamp
   rescue => e
     log_once(:started, "noting the player's own scene failed: #{e.class}: #{e.message}")
   end
@@ -126,15 +134,19 @@ module MGQ_MpFlowGuard
     log_once(:update, "following the player's own scene failed: #{e.class}: #{e.message}")
   end
 
-  # Asks the DLL whether the player's own scene still stands, again only once what it reads of the
-  # state changed: the temporary party, the hidden character, the followers and the pictures.
+  # Asks the DLL whether the player's own scene still stands, with what a watched scene that still
+  # plays shows and the state beneath it, again only once what it reads of them changed: the
+  # temporary party, the hidden character, the followers, the pictures and the character beneath.
   #
   # @return [Boolean] Whether it stands.
   def self.stands?
-    key = [temp_party?, $game_player.transparent ? true : false, $game_player.followers.visible ? true : false, pictures_shown($game_map.screen)]
+    beneath = MGQ_MpCoopScene.before
+    key = [temp_party?, $game_player.transparent ? true : false, $game_player.followers.visible ? true : false, pictures_shown($game_map.screen),
+           beneath && MGQ_MpCoopScene.hid?, beneath && beneath["hidden"], beneath && beneath["map"] == $game_map.map_id]
     return @scene[:stood][1] if @scene[:stood] && @scene[:stood][0] == key
 
-    answer = MGQ_Multiplayer::Bridge.call(STANDS_TOPIC, "start" => @scene[:start], "now" => state_now) == true
+    answer = MGQ_Multiplayer::Bridge.call(STANDS_TOPIC, "start" => @scene[:start], "now" => state_now,
+                                          "watch" => beneath ? MGQ_MpCoopScene.shown : nil, "beneath" => beneath) == true
     @scene[:stood] = [key, answer]
     answer
   end
@@ -151,7 +163,8 @@ module MGQ_MpFlowGuard
     return if now["pictures"].empty?
 
     start = now.merge("pictures" => [])
-    @scene = { :start => start, :run => start, :owned => [] }
+    number = stamp
+    @scene = { :start => start, :run => start, :start_stamp => number, :run_stamp => number, :owned => [] }
     return leave("the loaded world save shows picture(s) #{now['pictures'].join(', ')} on map #{now['map']} with no event running") if world_open? && free?
 
     log("the loaded save shows picture(s) #{now['pictures'].join(', ')} on map #{now['map']} with no scene the guard saw begin: " \
@@ -199,6 +212,14 @@ module MGQ_MpFlowGuard
     defined?(MGQ_MpWorld) && MGQ_MpWorld.open? ? true : false
   end
 
+  # Numbers a state as it is taken, here and by a watched scene (MGQ_MpCoopScene), so the two
+  # compare by age: a state taken later already holds what the earlier one changed.
+  #
+  # @return [Integer] The number, higher for a later state.
+  def self.stamp
+    @stamps += 1
+  end
+
   # Reports whether the player's own scene is under way.
   #
   # @return [Boolean] Whether it is.
@@ -216,7 +237,7 @@ module MGQ_MpFlowGuard
   def self.cut(list, index, reason)
     run = @scene ? @scene[:run] : nil
     owned = @scene ? @scene[:owned] : []
-    done = put_back("cut", "before" => run, "owned" => owned, "rest" => rows_of(list[index..-1] || []))
+    done = put_back("cut", { "before" => run, "owned" => owned, "rest" => rows_of(list[index..-1] || []) }, state_now, @scene ? @scene[:run_stamp] : nil)
     @scene[:owned] = [] if @scene
     log("put back what the player's own event would have, since #{reason}: #{done.empty? ? 'nothing' : done.join(', ')}")
   rescue => e
@@ -267,8 +288,9 @@ module MGQ_MpFlowGuard
   def self.leave(reason, whole = false, elsewhere = false)
     settle_load
     start = @scene ? @scene[:start] : nil
+    taken = @scene ? @scene[:start_stamp] : nil
     @scene = nil
-    done = put_back("leave", "before" => start, "whole" => whole ? true : false, "elsewhere" => elsewhere ? true : false)
+    done = put_back("leave", { "before" => start, "whole" => whole ? true : false, "elsewhere" => elsewhere ? true : false }, state_now, taken)
     log("took the player out of #{start ? 'their own scene' : 'their place'}, since #{reason}: #{done.empty? ? 'nothing to put back' : done.join(', ')}")
   rescue => e
     @scene = nil
@@ -282,34 +304,45 @@ module MGQ_MpFlowGuard
   # @param before [Hash, nil] The state before the scene reached the screen, see state_now; nil when
   #   it only gave the player's character a route.
   # @param shown [Hash] What of the scene reached the screen, see MGQ_MpCoopScene.shown.
+  # @param taken [Integer, nil] The number of the state before, see stamp; nil for none.
   # @return [Array<String>] What was put back, for the log.
-  def self.watched(before, shown)
+  def self.watched(before, shown, taken = nil)
     plan = ask("cut" => "watched", "before" => before, "watch" => shown, "now" => state_now)
     return [] unless plan
 
     done = apply(plan)
-    rebase(shown, plan)
+    rebase(shown, plan, taken)
     done
   end
 
   # Lays the tint, the character and the music a watched scene's end left over the states the
   # player's own scene and its latest event began from, for each the watched scene changed: an
   # event of the player's own that began while the watched scene showed would otherwise bring its
-  # leftovers back once the mod cuts it.
+  # leftovers back once the mod cuts it. A state older than the watched scene keeps its tint and
+  # character where the plan restored them as they were beneath the scene: that state holds what
+  # the player's own scene changed since, so laying them over would make its leftovers its start
+  # (#104).
   #
   # @param shown [Hash] What of the watched scene reached the screen, see MGQ_MpCoopScene.shown.
   # @param plan [Hash] What its end put back.
-  def self.rebase(shown, plan)
+  # @param taken [Integer, nil] The number of the state before the watched scene, see stamp; nil
+  #   for none.
+  def self.rebase(shown, plan, taken = nil)
     return unless @scene
 
     now = state_now
     values = {}
     values["tone"] = plan["tone"] || now["tone"] if shown["screen"]
     values["hidden"] = now["hidden"] if shown["hidden"]
-    values["music"] = now["music"] if shown["music"]
-    return if values.empty?
+    music = shown["music"] ? { "music" => now["music"] } : {}
+    return if values.empty? && music.empty?
 
-    [:start, :run].each { |part| @scene[part] = @scene[part].merge(values) if @scene[part] }
+    [[:start, :start_stamp], [:run, :run_stamp]].each do |part, number|
+      next unless @scene[part]
+
+      older = plan["restored"] && taken && @scene[number] && @scene[number] < taken
+      @scene[part] = @scene[part].merge(older ? music : values.merge(music))
+    end
     @scene[:stood] = nil
   end
 
@@ -354,7 +387,8 @@ module MGQ_MpFlowGuard
   # @return [Object] What the block returns.
   def self.resuming(before = nil)
     before ||= state_now
-    @scene = { :start => before, :run => before, :owned => [] }
+    number = stamp
+    @scene = { :start => before, :run => before, :start_stamp => number, :run_stamp => number, :owned => [] }
     result = yield
     @scene[:owned] |= state_now["pictures"] - before["pictures"] if @scene
     result
@@ -376,16 +410,22 @@ module MGQ_MpFlowGuard
   end
 
   # Asks the DLL what to put back and puts it back. What a watched scene that still plays shows goes
-  # with every request but the one of a watched scene that ended, which names its own.
+  # with every request but the one of a watched scene that ended, which names its own; what the plan
+  # puts back beneath such a scene goes beneath it, see MGQ_MpCoopScene.beneath.
   #
   # @param cut [String] How the mod interrupted the flow, see FlowTopics.PlanTopic.
   # @param fields [Hash] The request's other fields.
   # @param now [Hash] The state now, read here unless given.
+  # @param taken [Integer, nil] The number of the state the plan puts back, see stamp; nil for none.
   # @return [Array<String>] What was put back, for the log; empty when nothing.
-  def self.put_back(cut, fields, now = state_now)
+  def self.put_back(cut, fields, now = state_now, taken = nil)
     fields = { "watch" => MGQ_MpCoopScene.shown }.merge(fields)
     plan = ask(fields.merge("cut" => cut, "now" => now))
-    plan ? apply(plan) : []
+    return [] unless plan
+
+    done = apply(plan)
+    MGQ_MpCoopScene.beneath(plan["beneath"], taken) if plan["beneath"]
+    done
   end
 
   # Asks the DLL for the plan, handing over the commands of the common events the commands call

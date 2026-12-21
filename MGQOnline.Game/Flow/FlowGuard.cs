@@ -2,6 +2,10 @@
 //  FlowGuard.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Laid nothing beneath a watched scene from a cut of an event whose start the guard never read
+//      Paulinchen  2026-12-20: Judged the character of the player's own scene as a watched scene that hid or showed it leaves it, and told whether its cut restored the state before it
+//                            - Named what the player's screen and character go back to beneath a watched scene that still plays
+//      Paulinchen  2026-11-18: Kept the tint and the character as a watched telling that reached its end set them last
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -43,7 +47,11 @@ public enum FlowCut
 /// <param name="Hidden">Whether it hid or showed the player's character.</param>
 /// <param name="Route">Whether the player's character still walks a route it gave.</param>
 /// <param name="Pictures">The pictures it showed.</param>
-public sealed record FlowWatch(bool Screen, bool Hidden, bool Route, IReadOnlySet<int> Pictures)
+/// <param name="Ended">Whether the telling reached its end, rather than being cut by the teller leaving or the player moving away.</param>
+/// <param name="LastHidden">Whether the last change of the player's character it made hid it; <see langword="null"/> for none made.</param>
+/// <param name="LastTone">The last tint it changed the screen to; <see langword="null"/> for none.</param>
+public sealed record FlowWatch(
+    bool Screen, bool Hidden, bool Route, IReadOnlySet<int> Pictures, bool Ended = false, bool? LastHidden = null, FlowTone? LastTone = null)
 {
     /// <summary>
     /// Gets what no watched scene shows.
@@ -66,6 +74,15 @@ public sealed record FlowAsk(
     FlowCut Cut, FlowState? Before, FlowState Now, IReadOnlySet<int> Owned, FlowRest Rest, bool Whole, bool Elsewhere, FlowWatch Watch);
 
 /// <summary>
+/// What the player's screen and character go back to beneath a watched scene that still plays, as
+/// the guard ends the player's own scene or event; the state before that scene takes it, so the
+/// scene's end puts back the guard's work and not what the guard ended (#104).
+/// </summary>
+/// <param name="Tone">The tint, <see langword="null"/> to keep the one before.</param>
+/// <param name="Hidden">Whether the player's character is hidden, <see langword="null"/> to keep the one before.</param>
+public sealed record FlowBeneath(FlowTone? Tone, bool? Hidden);
+
+/// <summary>
 /// What the guard puts back of the game's flow. Each part that is <see langword="null"/>, empty or
 /// <see langword="false"/> stays as it is.
 /// </summary>
@@ -79,9 +96,11 @@ public sealed record FlowAsk(
 /// <param name="Lift">The bans to lift, see <see cref="FlowBans"/>.</param>
 /// <param name="EndRoute">Whether the forced move route of the player's character ends.</param>
 /// <param name="ClearEffects">Whether the screen's flash and shake end.</param>
+/// <param name="Beneath">What goes back beneath a watched scene that still plays, <see langword="null"/> for none.</param>
+/// <param name="Restored">Whether a watched scene's cut put the tint and the character back as they were beneath it, so a state the player's own scene took before that scene keeps its own.</param>
 public sealed record FlowPlan(
     IReadOnlyList<int> Erase, bool FadeIn, FlowTone? Tone, bool? Hidden, bool? Followers, bool ReleaseParty, FlowMusic? Music,
-    IReadOnlyList<string> Lift, bool EndRoute, bool ClearEffects)
+    IReadOnlyList<string> Lift, bool EndRoute, bool ClearEffects, FlowBeneath? Beneath = null, bool Restored = false)
 {
     /// <summary>
     /// Frames a fade or a tint the guard starts takes, half a second, as the game's own fades.
@@ -118,7 +137,7 @@ public static class FlowGuard
         {
             FlowCut.Skip => Skipped(ask.Now, ask.Rest),
             FlowCut.Refused or FlowCut.Free => FlowPlan.Nothing with { FadeIn = ask.Now.Dark },
-            FlowCut.Cut => Ended(ask.Before ?? ask.Now, ask.Now, ask.Owned, ask.Rest),
+            FlowCut.Cut => Ended(ask.Before, ask.Now, ask.Owned, ask.Rest),
             FlowCut.Leave => Left(ask.Before, ask.Now, ask.Whole, ask.Elsewhere),
             FlowCut.Watched => Unwatched(ask.Before ?? ask.Now, ask.Now, ask.Watch),
             _ => throw new ArgumentOutOfRangeException(nameof(ask), ask.Cut, "No such cut of the flow."),
@@ -129,12 +148,19 @@ public static class FlowGuard
     /// <summary>
     /// Tells whether the player's own scene still stands once none of its events runs: it left the
     /// player's character hidden, the followers hidden, a temporary party or a picture, each that was
-    /// not so as it began, as an ending's walk or a scene the mod stopped does.
+    /// not so as it began, as an ending's walk or a scene the mod stopped does. Where a watched scene
+    /// that still plays hid or showed the character, the character counts as that scene's end leaves it.
     /// </summary>
+    /// <remarks>
+    /// The watched scene's show is undone at its cut, so judging the character on screen closed the
+    /// scene that hid it, whose put-back then never came (#104).
+    /// </remarks>
     /// <param name="start">The state the scene began from.</param>
     /// <param name="now">The state now.</param>
+    /// <param name="watch">What a watched scene that still plays shows, <see langword="null"/> for none.</param>
+    /// <param name="beneath">The state beneath that watched scene, <see langword="null"/> for none.</param>
     /// <returns>Whether it stands.</returns>
-    public static bool Stands(FlowState start, FlowState now)
+    public static bool Stands(FlowState start, FlowState now, FlowWatch? watch = null, FlowState? beneath = null)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(now);
@@ -177,31 +203,44 @@ public static class FlowGuard
     /// those its rest erases go; the light comes back; the tint, the character, the followers and the
     /// music go back as the event began unless its rest sets the tint, shows the character or the
     /// followers itself; a temporary party it started or its rest ends goes; and the bans its rest
-    /// lifts are lifted.
+    /// lifts are lifted. The tint and the character it goes back to also go beneath a watched scene
+    /// that still plays, unless the event began from no state the guard read.
     /// </summary>
-    /// <param name="before">The state the event began from.</param>
+    /// <remarks>
+    /// Without the state the event began from, the plan takes the state now, which may hold a watched
+    /// scene's own tint or hidden character, so nothing of it goes beneath that scene.
+    /// </remarks>
+    /// <param name="began">The state the event began from, <see langword="null"/> for none the guard read.</param>
     /// <param name="now">The state now.</param>
     /// <param name="owned">The pictures the event showed.</param>
     /// <param name="rest">What the event's commands from where it ends leave.</param>
     /// <returns>The plan.</returns>
-    private static FlowPlan Ended(FlowState before, FlowState now, IReadOnlySet<int> owned, FlowRest rest) => new(
-        Erase: [.. now.Pictures.Where(number => owned.Contains(number) || rest.Erases(number)).Order()],
-        FadeIn: now.Dark,
-        Tone: Changed(rest.Tone ?? before.Tone, now.Tone),
-        Hidden: Changed(rest.Hidden == false ? false : before.Hidden, now.Hidden),
-        Followers: Changed(rest.Followers == true ? true : before.Followers, now.Followers),
-        ReleaseParty: now.TempParty && (rest.TempParty == false || !before.TempParty),
-        Music: before.Music is { } music && music != now.Music ? music : null,
-        Lift: Lifted(now, rest.Lifts),
-        EndRoute: false,
-        ClearEffects: false);
+    private static FlowPlan Ended(FlowState? began, FlowState now, IReadOnlySet<int> owned, FlowRest rest)
+    {
+        FlowState before = began ?? now;
+        FlowTone tone = rest.Tone ?? before.Tone;
+        bool hidden = rest.Hidden == false ? false : before.Hidden;
+        return new(
+            Erase: [.. now.Pictures.Where(number => owned.Contains(number) || rest.Erases(number)).Order()],
+            FadeIn: now.Dark,
+            Tone: Changed(tone, now.Tone),
+            Hidden: Changed(hidden, now.Hidden),
+            Followers: Changed(rest.Followers == true ? true : before.Followers, now.Followers),
+            ReleaseParty: now.TempParty && (rest.TempParty == false || !before.TempParty),
+            Music: before.Music is { } music && music != now.Music ? music : null,
+            Lift: Lifted(now, rest.Lifts),
+            EndRoute: false,
+            ClearEffects: false,
+            Beneath: began is null ? null : new(tone, hidden));
+    }
 
     /// <summary>
     /// Finds what to put back as the mod moves the player away: out of their own scene, every picture
     /// shown that was not as it began goes, the character and the followers show, and the temporary
     /// party it started, the tint and the music go back as it began; out of their place, onto another
     /// map, the followers show and the place's bans go, as walking out of it does; the light comes
-    /// back either way.
+    /// back either way. The tint and the character the scene goes back to also go beneath a watched
+    /// scene that still plays.
     /// </summary>
     /// <remarks>
     /// The pictures go by the screen as the scene began, not by those its events showed, since a scene
@@ -216,26 +255,33 @@ public static class FlowGuard
     private static FlowPlan Left(FlowState? before, FlowState now, bool whole, bool elsewhere)
     {
         bool scene = before is not null || whole;
+        bool? hidden = scene ? false : null;
         return new(
             Erase: before is null ? [] : [.. now.Pictures.Where(number => !before.Pictures.Contains(number)).Order()],
             FadeIn: now.Dark,
             Tone: before is null ? null : Changed(before.Tone, now.Tone),
-            Hidden: scene ? Changed(false, now.Hidden) : null,
+            Hidden: hidden is { } shown ? Changed(shown, now.Hidden) : null,
             Followers: scene || elsewhere ? Changed(true, now.Followers) : null,
             ReleaseParty: now.TempParty && (whole || (before is not null && !before.TempParty)),
             Music: before?.Music is { } music && music != now.Music ? music : null,
             Lift: elsewhere ? Lifted(now, FlowBans.OfPlace.Contains) : [],
             EndRoute: false,
-            ClearEffects: false);
+            ClearEffects: false,
+            Beneath: before is null && hidden is null ? null : new(before?.Tone, hidden));
     }
 
     /// <summary>
     /// Finds what to put back once a watched scene ends for the player: its pictures go, its flash
-    /// and shake end, a route it gave the player's character that still walks ends, and what it
-    /// changed of the screen and the character goes back as before it reached them; on another map
-    /// than the one it began on the tint goes and the character shows, since the scene's own may
-    /// still play there in the teller's game, as an ending does.
+    /// and shake end and a route it gave the player's character that still walks ends. On the map it
+    /// began on, a telling that reached its end leaves the tint and the character as it set them
+    /// last, and a cut one puts back what it changed of them as before it reached them; on another
+    /// map the tint goes and the character shows, since the scene's own may still play there in the
+    /// teller's game, as an ending does.
     /// </summary>
+    /// <remarks>
+    /// "Before" is taken at the scene's first change on the player's screen, so an event that hid the
+    /// character earlier would otherwise hide it again over the story's own show at its end.
+    /// </remarks>
     /// <param name="before">The state before the scene reached the player's screen.</param>
     /// <param name="now">The state now.</param>
     /// <param name="watch">What the scene showed on the player's screen.</param>
@@ -243,18 +289,33 @@ public static class FlowGuard
     private static FlowPlan Unwatched(FlowState before, FlowState now, FlowWatch watch)
     {
         bool here = before.Map == now.Map;
+        FlowTone? tone = !here ? FlowTone.None : watch.Ended ? watch.LastTone : before.Tone;
+        bool? hidden = HiddenAfter(before, now, watch);
         return new(
             Erase: [.. now.Pictures.Where(watch.Pictures.Contains).Order()],
             FadeIn: watch.Screen && now.Dark,
-            Tone: watch.Screen ? Changed(here ? before.Tone : FlowTone.None, now.Tone) : null,
-            Hidden: watch.Hidden ? Changed(here && before.Hidden, now.Hidden) : null,
+            Tone: watch.Screen && tone is { } wantedTone ? Changed(wantedTone, now.Tone) : null,
+            Hidden: watch.Hidden && hidden is { } wantedHidden ? Changed(wantedHidden, now.Hidden) : null,
             Followers: null,
             ReleaseParty: false,
             Music: null,
             Lift: [],
             EndRoute: watch.Route && now.Route,
-            ClearEffects: watch.Screen);
+            ClearEffects: watch.Screen,
+            Restored: here && !watch.Ended);
     }
+
+    /// <summary>
+    /// Gives whether the player's character is hidden once a watched scene ends: on the map it
+    /// began on as it set the character last if it reached its end, else as before it; on another
+    /// map shown.
+    /// </summary>
+    /// <param name="before">The state before the scene reached the player's screen.</param>
+    /// <param name="now">The state now.</param>
+    /// <param name="watch">What the scene showed on the player's screen.</param>
+    /// <returns>Whether it is hidden, <see langword="null"/> for as it is.</returns>
+    private static bool? HiddenAfter(FlowState before, FlowState now, FlowWatch watch) =>
+        before.Map != now.Map ? false : watch.Ended ? watch.LastHidden : before.Hidden;
 
     /// <summary>
     /// Lists the bans on now that a rule lifts, in their names' order.

@@ -2,6 +2,10 @@
 //  FlowGuardTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Checked that a cut outside every scene of the player's own lays nothing beneath a watched scene
+//      Paulinchen  2026-12-20: Checked that the player's own scene stands beneath a watched telling that shows the character, and that a cut telling says it restored the state before it
+//                            - Checked that a watched scene cut after the player left their own scene keeps the character the guard showed
+//      Paulinchen  2026-11-18: Checked that a watched telling that reached its end keeps what its scene set last
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-11-05: Covered what an early end, a move away, a watched scene's end and an event kept from starting put back beyond the reported cases
 //                            - Created
@@ -50,6 +54,24 @@ public sealed class FlowGuardTests
     }
 
     /// <summary>
+    /// Asserts that the player's own scene that hid their character stands while a watched telling
+    /// shows the character, since the telling's cut hides it again, and closes once the character
+    /// beneath the telling shows too or the player went to another map (#104: the scene closed at the telling's show, and the cut left
+    /// the character hidden).
+    /// </summary>
+    [Fact]
+    public void OwnScene_StandsBeneathAWatchedSceneThatShowsTheCharacter()
+    {
+        RubyHash start = State(hidden: false, tempParty: false);
+        RubyHash shown = State(hidden: false, tempParty: false);
+        RubyHash watch = new() { { "screen", false }, { "hidden", true }, { "route", false }, { "pictures", new RubyArray() } };
+
+        Assert.True(Stands(start, shown, watch, State(hidden: true, tempParty: false)));
+        Assert.False(Stands(start, shown, watch, State(hidden: false, tempParty: false)));
+        Assert.False(Stands(start, shown, watch, With(State(hidden: true, tempParty: false), ("map", 8))));
+    }
+
+    /// <summary>
     /// Asserts that a talk the mod ends early erases the picture it showed and brings back the light,
     /// the tint and the music it began with, while a talk on an ending's walk leaves the walk's
     /// temporary party and hidden character, unless its rest ends the party itself.
@@ -77,6 +99,23 @@ public sealed class FlowGuardTests
     }
 
     /// <summary>
+    /// Asserts that a cut of an event whose start the guard read lays its tint and character beneath a
+    /// watched scene, while a cut outside every scene of the player's own lays nothing there, as the
+    /// state now may hold the watched scene's own hidden character.
+    /// </summary>
+    [Fact]
+    public void Cut_LaysBeneathAWatchedSceneOnlyTheStateItsEventBeganFrom()
+    {
+        RubyHash now = State(hidden: true, tempParty: false);
+
+        RubyHash own = Plan(Ask("cut", now, State(hidden: false, tempParty: false), rest: [Command(0)]));
+        RubyHash none = Plan(Ask("cut", now, null, rest: [Command(0)]));
+
+        Assert.False(own["beneath"].AsHash()["hidden"].AsBool());
+        Assert.True(none["beneath"].IsNil);
+    }
+
+    /// <summary>
     /// Asserts that moving the player away with no scene of their own under way leaves their
     /// temporary party and hidden character, while leaving a scene a frozen fight's resume put back
     /// erases its CG and ends the party it began without.
@@ -96,7 +135,7 @@ public sealed class FlowGuardTests
     /// <summary>
     /// Asserts that a watched scene's end gives back the tint and the hidden character the player had
     /// on the map it began on, and on another map takes its tint off and shows the character, as an
-    /// ending that still plays there in the teller's game would leave them.
+    /// ending that still plays there in the teller's game would leave them; only the former restores them.
     /// </summary>
     [Fact]
     public void Watched_PutsBackTheMapsOwnTintOrNoneOnAnotherMap()
@@ -112,6 +151,61 @@ public sealed class FlowGuardTests
         Assert.True(here["hidden"].IsNil);
         Assert.Equal([0, 0, 0, 0], Numbers(elsewhere["tone"]));
         Assert.False(elsewhere["hidden"].AsBool());
+        Assert.Equal([true, false], [here["restored"].AsBool(), elsewhere["restored"].AsBool()]);
+    }
+
+    /// <summary>
+    /// Asserts that a watched telling that reached its end leaves the character and the tint as the
+    /// scene set them last, though the player's own event had hidden the character before the scene
+    /// reached them (#90: the boat's scene showed the party at its end and the guard hid them again),
+    /// while a cut one puts back the state before it and says it restored it.
+    /// </summary>
+    [Fact]
+    public void Watched_EndedTelling_KeepsWhatTheSceneSetLast()
+    {
+        RubyHash before = State(hidden: true, tempParty: false);
+        RubyHash now = With(State(hidden: false, tempParty: false), ("tone", Tone(-68, -68, 0, 0)));
+        RubyHash Watch(bool ended) => new()
+        {
+            { "screen", true }, { "hidden", true }, { "route", false }, { "pictures", new RubyArray() },
+            { "ended", ended }, { "last_hidden", false }, { "last_tone", Tone(-68, -68, 0, 0) },
+        };
+
+        RubyHash ended = Plan(Ask("watched", now, before, watch: Watch(ended: true)));
+        RubyHash cut = Plan(Ask("watched", now, before, watch: Watch(ended: false)));
+
+        Assert.True(ended["hidden"].IsNil);
+        Assert.True(ended["tone"].IsNil);
+        Assert.True(cut["hidden"].AsBool());
+        Assert.Equal([0, 0, 0, 0], Numbers(cut["tone"]));
+        Assert.Equal([false, true], [ended["restored"].AsBool(), cut["restored"].AsBool()]);
+    }
+
+    /// <summary>
+    /// Asserts that leaving the player's own scene while a watched scene plays names the shown
+    /// character as what goes beneath it, also where the watched scene keeps the character itself,
+    /// so the watched scene's end, cut as the teller moves maps before the player's follow landed,
+    /// keeps the character shown (#104: the ghost ship's own scene hid it and it came back hidden).
+    /// </summary>
+    [Fact]
+    public void Leave_WhileAWatchedScenePlays_KeepsTheCharacterShownAtItsCut()
+    {
+        RubyHash start = State(hidden: false, tempParty: false);
+        RubyHash hidden = State(hidden: true, tempParty: false);
+        RubyHash Watch(bool touched) => new() { { "screen", false }, { "hidden", touched }, { "route", false }, { "pictures", new RubyArray() } };
+
+        RubyHash left = Plan(Ask("leave", hidden, start, watch: Watch(touched: false)));
+        RubyHash kept = Plan(Ask("leave", hidden, start, watch: Watch(touched: true)));
+
+        Assert.False(left["hidden"].AsBool());
+        Assert.True(kept["hidden"].IsNil);
+        Assert.False(kept["beneath"].AsHash()["hidden"].AsBool());
+
+        // The watched scene's state before takes what goes beneath it, as coop_scene.rbx does.
+        RubyHash before = With(hidden, ("hidden", left["beneath"].AsHash()["hidden"]));
+        RubyHash cut = Plan(Ask("watched", start, before, watch: Watch(touched: true)));
+
+        Assert.True(cut["hidden"].IsNil);
     }
 
     /// <summary>
@@ -132,8 +226,13 @@ public sealed class FlowGuardTests
     /// </summary>
     /// <param name="start">The state the scene began from.</param>
     /// <param name="now">The state now.</param>
+    /// <param name="watch">What a watched scene that still plays shows, <see langword="null"/> for none.</param>
+    /// <param name="beneath">The state beneath that scene, <see langword="null"/> for none.</param>
     /// <returns>The answer.</returns>
-    private bool Stands(RubyHash start, RubyHash now) => _topics.Value(FlowTopics.StandsTopic, new RubyHash { { "start", start }, { "now", now } }).AsBool();
+    private bool Stands(RubyHash start, RubyHash now, RubyHash? watch = null, RubyHash? beneath = null) => _topics.Value(FlowTopics.StandsTopic, new RubyHash
+    {
+        { "start", start }, { "now", now }, { "watch", watch is null ? RubyNil.Value : watch }, { "beneath", beneath is null ? RubyNil.Value : beneath },
+    }).AsBool();
 
     /// <summary>
     /// Writes a state of the player on a lit map as the scripts read it.
