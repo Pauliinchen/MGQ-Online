@@ -2,6 +2,7 @@
 //  PlayerIniTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Took the raid bar's map switch as the sample switch, the Leader HUD's gone to the Mod Framework
 //      Paulinchen  2026-11-11: Dropped the slot to resume from the settings handed as values
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Covered the chat's size, the slot to resume and the switches handed as values
@@ -168,16 +169,16 @@ public sealed class PlayerIniTests : IDisposable
     [Fact]
     public void Topics_HandTheChatSizeAndTheSwitchesAsValues()
     {
-        File.WriteAllText(_path, "id=abc\nchat_size=450x8\nleader_hud=0\n");
+        File.WriteAllText(_path, "id=abc\nchat_size=450x8\nraid_bar_map=0\n");
         var context = new BridgeContext(1, new NoLog());
         SettingsTopics.Register(context, Open());
 
         var kept = (RubyHash)((RubyHash)Call(context, SettingsTopics.StateTopic, RubyNil.Value)["value"])["values"];
         var saved = (RubyHash)((RubyHash)Call(context, SettingsTopics.ChangeTopic, new RubyHash { { "party_box_small", true } })["value"])["values"];
 
-        Assert.Equal((new RubyArray { 450, 8 }, (RubyValue)false), (kept["chat_size"], kept["leader_hud"]));
+        Assert.Equal((new RubyArray { 450, 8 }, (RubyValue)false), (kept["chat_size"], kept["raid_bar_map"]));
         Assert.True(saved["party_box_small"].AsBool());
-        Assert.Equal("id=abc\nchat_size=450x8\nleader_hud=0\nparty_box_small=1\n", File.ReadAllText(_path));
+        Assert.Equal("id=abc\nchat_size=450x8\nraid_bar_map=0\nparty_box_small=1\n", File.ReadAllText(_path));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 #  single_player_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Picked the raid bar on the map instead of the Leader HUD, which the Mod Framework keeps now
 #      Paulinchen  2026-11-11: Checked that the rows apply at once, the restart offer and its resume gone
 #      Paulinchen  2026-11-07: Expected the rows without personal:, which the Mod Framework no longer takes
 #                            - Dropped the stand-in for Mod Config Remake, which nothing reads
@@ -17,8 +18,8 @@
 #
 #----------------------------------------------------------------
 
-# Covers ui_single_player.rbx with the scripts whose settings its rows show (ui_leader_hud.rbx,
-# ui_raid_bar.rbx, battles_raid_tiers.rbx): a row of MGQ Online SP picked in Settings > Mods in a game
+# Covers ui_single_player.rbx with the scripts whose settings its rows show (ui_raid_bar.rbx,
+# battles_raid_tiers.rbx): a row of MGQ Online SP picked in Settings > Mods in a game
 # of the player's own applies at once.
 
 require_relative "world_support"
@@ -30,10 +31,9 @@ load_script "battles_raid_bosses"
 load_script "battles_raid_pool"
 load_script "battles_raid_tiers"
 load_script "ui_raid_bar"
-load_script "ui_leader_hud"
 load_script "ui_single_player"
 
-hud = MGQ_MpLeaderHud
+raid_bar = MGQ_MpRaidBar
 tiers = MGQ_MpRaidTiers
 
 # Finds a row of the Mod Config.
@@ -44,11 +44,11 @@ def row(key)
   NWConst::Config::MOD_CONTENTS.find { |each| each[:key] == key }
 end
 
-# A game of the player's own, outside a world, on an empty Player.ini: the Leader HUD picked Off and
+# A game of the player's own, outside a world, on an empty Player.ini: Raid Bar on Map picked Off and
 # Raid Bosses picked On take effect at once, as the Options screen picks them.
 $open = false
 $player_ini = {}
-row(hud::SP_SHOWN_OPTION)[:on_change].call("Off")
+row(raid_bar::OPTIONS[:map])[:on_change].call("Off")
 row(tiers::OPTION)[:on_change].call("On")
 check("rows picked in a game of the player's own apply at once, and Player.ini keeps them",
-      [hud.on?, tiers.active?, $player_ini.values_at(hud::SP_SHOWN_SETTING, tiers::SETTING)], [false, true, [false, true]])
+      [raid_bar.shown?(:map), tiers.active?, $player_ini.values_at(raid_bar::SHOWN_SETTINGS[:map], tiers::SETTING)], [false, true, [false, true]])

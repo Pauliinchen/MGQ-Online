@@ -2,6 +2,7 @@
 #  core_game_access.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Dropped the map's top left windows, which the Mod Framework keeps below its boxes
 #      Paulinchen  2026-12-20: Named the warp's list of places
 #      Paulinchen  2026-12-14: Dropped the map spriteset's parallax, its name and its picture sprites, which the Mod Framework looks after
 #      Paulinchen  2026-11-14: Named the battler of an action result
@@ -173,10 +174,6 @@ module MGQ_MpGame
 
     # Scene_Map: whether the game's menu was asked for.
     :menu_calling => :@menu_calling,
-
-    # Scene_Map: the windows that open at the top left, which the Leader HUD moves below itself.
-    :map_name_window => :@map_name_window,
-    :gain_medal_window => :@gain_medal_window,
 
     # Game_Character: whether a forced move route moves the character instead of its own.
     :move_route_forcing => :@move_route_forcing,

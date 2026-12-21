@@ -2,6 +2,7 @@
 #  ui_single_player.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Left the Leader HUD row to the Mod Framework's UI Additions and named its own On and Off
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Dropped the offer to restart the game and its resume, since every row applies at once
 #      Paulinchen  2026-11-07: Dropped the check for a Mod Framework call older versions lacked
@@ -20,9 +21,8 @@
 #----------------------------------------------------------------
 
 # The Settings > Mods group of single player, MGQ Online SP (MGQ_Multiplayer::SP_PREFIX): its rows
-# in their order, the interface first (the Leader HUD and the raid bosses' bars, see
-# ui_leader_hud.rbx and ui_raid_bar.rbx), then Raid Bosses (battles_raid_tiers.rbx), each kept by
-# its own script. Every row applies as it changes, inside a world or outside.
+# in their order, the raid bosses' bars first (see ui_raid_bar.rbx), then Raid Bosses
+# (battles_raid_tiers.rbx), each kept by its own script. Every row applies as it changes, inside a world or outside.
 #
 # It must work without any connection.
 module MGQ_MpSinglePlayer
@@ -31,28 +31,30 @@ module MGQ_MpSinglePlayer
   # What starts this script's lines in the log.
   LOG_TAG = "single player"
 
+  # The values of every row of the group.
+  ON = "On"
+  OFF = "Off"
+
   # Lists the group's rows in their order: each row's key, name, help, how it reads its value and
   # how it takes the value picked.
   #
   # @return [Array<Array>] The rows.
   def self.rows
-    on_off = lambda { |on| on ? MGQ_MpLeaderHud::ON : MGQ_MpLeaderHud::OFF }
+    on_off = lambda { |on| on ? ON : OFF }
     [
-      [MGQ_MpLeaderHud::SP_SHOWN_OPTION, MGQ_MpLeaderHud::SHOWN_OPTION_NAME, MGQ_MpLeaderHud::SP_SHOWN_OPTION_HELP,
-       lambda { on_off.call(MGQ_MpLeaderHud.sp_shown?) }, lambda { |value| MGQ_MpLeaderHud.show_sp(value == MGQ_MpLeaderHud::ON) }],
       [MGQ_MpRaidBar::OPTIONS[:map], MGQ_MpRaidBar::OPTION_NAMES[:map], MGQ_MpRaidBar::OPTION_HELPS[:map],
-       lambda { on_off.call(MGQ_MpRaidBar.shown?(:map)) }, lambda { |value| MGQ_MpRaidBar.show_bar(:map, value == MGQ_MpLeaderHud::ON) }],
+       lambda { on_off.call(MGQ_MpRaidBar.shown?(:map)) }, lambda { |value| MGQ_MpRaidBar.show_bar(:map, value == ON) }],
       [MGQ_MpRaidBar::OPTIONS[:battle], MGQ_MpRaidBar::OPTION_NAMES[:battle], MGQ_MpRaidBar::OPTION_HELPS[:battle],
-       lambda { on_off.call(MGQ_MpRaidBar.shown?(:battle)) }, lambda { |value| MGQ_MpRaidBar.show_bar(:battle, value == MGQ_MpLeaderHud::ON) }],
+       lambda { on_off.call(MGQ_MpRaidBar.shown?(:battle)) }, lambda { |value| MGQ_MpRaidBar.show_bar(:battle, value == ON) }],
       [MGQ_MpRaidTiers::OPTION, MGQ_MpRaidTiers::OPTION_NAME, MGQ_MpRaidTiers::OPTION_HELP,
-       lambda { on_off.call(MGQ_MpRaidTiers.single_player?) }, lambda { |value| MGQ_MpRaidTiers.choose(value == MGQ_MpLeaderHud::ON) }],
+       lambda { on_off.call(MGQ_MpRaidTiers.single_player?) }, lambda { |value| MGQ_MpRaidTiers.choose(value == ON) }],
     ]
   end
 
   # Offers the group's rows in Settings > Mods, kept in Player.ini.
   def self.offer_rows
     added = rows.map do |key, name, help, read, write|
-      Mod_Framework::Options.keep(key, MGQ_Multiplayer::SP_PREFIX + name, help, lambda { [MGQ_MpLeaderHud::ON, MGQ_MpLeaderHud::OFF] }, read, write)
+      Mod_Framework::Options.keep(key, MGQ_Multiplayer::SP_PREFIX + name, help, lambda { [ON, OFF] }, read, write)
     end
     log(added.all? ? "added MGQ Online SP to Settings > Mods" : "no MGQ Online SP in Settings > Mods, see the Mod Framework's log")
   end

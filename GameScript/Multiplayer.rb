@@ -236,7 +236,7 @@ module MGQ_Multiplayer
     battles_sync battles_sync_wire battles_sync_recorder battles_sync_playback battles_sync_live battles_served
     battles_balance_pvp battles_pvp battles_pvp_backline battles_duel battles_team
     trade ui_trade
-    world_overview world_overview_pages ui_party_box ui_edge_arrows ui_raid_bar ui_raid_freeze ui_leader_hud ui_single_player ui_notices ui_bug_report
+    world_overview world_overview_pages ui_party_box ui_edge_arrows ui_raid_bar ui_raid_freeze ui_single_player ui_notices ui_bug_report
   ]
 
   # The scripts that load under the Mod Framework as the game starts: the log, the hooks, the

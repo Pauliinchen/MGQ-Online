@@ -67,7 +67,7 @@ check("the eight hotkeys are defined with their rows' names, keys and settings i
       defined.values.select { |hotkey| hotkey.store.equal?(MGQ_Multiplayer::Player) }.map { |hotkey| [hotkey.action, hotkey.name, hotkey.default, hotkey.setting] },
       [[:mgq_online_wheel, "[MGQ Online Hotkeys] Action Wheel", 0x42, "key_wheel"], [:mgq_online_chat, "[MGQ Online Hotkeys] Chat", 0x54, "key_chat"],
        [:mgq_online_overview, "[MGQ Online Hotkeys] World Overview", 0x7A, "key_overview"], [:mgq_online_emotes, "[MGQ Online Hotkeys] Emote Wheel", 0x45, "key_emotes"],
-       [:mgq_online_party_box, "[MGQ Online Hotkeys] Party Box Size", 0x4D, "key_party_box"], [:mgq_online_leader_hud, "[MGQ Online Hotkeys] Leader HUD Size", 0x48, "key_leader_hud"],
+       [:mgq_online_party_box, "[MGQ Online Hotkeys] Party Box Size", 0x4D, "key_party_box"],
        [:mgq_online_join_battle, "[MGQ Online Hotkeys] Join Battle", 0x4A, "key_join_battle"], [:mgq_online_bug_report, "[MGQ Online Hotkeys] Bug Report", 0x72, "key_bug_report"]])
 own = keys::HOTKEYS.values.map { |hotkey| hotkey.action }
 check("in WASD the Emote Wheel moves to G, since E confirms there, and the other hotkeys keep their keys",

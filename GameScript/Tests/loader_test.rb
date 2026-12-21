@@ -2,6 +2,7 @@
 #  loader_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Expected the single player rows after the scripts whose settings they show, the Leader HUD gone to the Mod Framework
 #      Paulinchen  2026-11-12: Took framework_too_old? along with framework_gap, which asks it
 #      Paulinchen  2026-11-11: Checked the gate against the Mod Framework version the mod requires, whichever it is
 #      Paulinchen  2026-11-06: Stood in for stay_off, which the stages test covers
@@ -103,7 +104,7 @@ check("the raid tiers load after the Mod Config rows, the push routes, the boss 
       [%w[ui_online overworld_sync battles_raid_bosses battles_raid_pool].all? { |name| scripts.index(name) < scripts.index("battles_raid_tiers") }, scripts.index("battles_raid_tiers") < scripts.index("ui_raid_bar")],
       [true, true])
 check("the single player rows load after the Mod Config rows, the world's sync and the scripts whose settings they show",
-      %w[ui_online overworld_sync battles_raid_tiers ui_raid_bar ui_leader_hud].all? { |name| scripts.index(name) < scripts.index("ui_single_player") }, true)
+      %w[ui_online overworld_sync battles_raid_tiers ui_raid_bar].all? { |name| scripts.index(name) < scripts.index("ui_single_player") }, true)
 boot = source[/BOOT_SCRIPTS = %w\[(.*?)\]/m, 1].split
 world = source[/WORLD_SCRIPTS = %w\[(.*?)\]/m, 1].split
 title = boot + world

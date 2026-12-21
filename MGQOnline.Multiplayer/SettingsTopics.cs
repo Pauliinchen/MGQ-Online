@@ -2,6 +2,7 @@
 //  SettingsTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Stopped handing the Leader HUD's switches, which the Mod Framework keeps now
 //      Paulinchen  2026-11-11: Dropped the slot to resume, since the single player settings no longer restart the game
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Handed the chat's size, the slot to resume and the switches as values, read from the texts every release wrote, and took a whole number or a switch to keep
@@ -75,8 +76,6 @@ internal static class SettingsTopics
     {
         ["chat_size"] = SizeOf,
         ["sp_raid_bosses"] = FlagOf,
-        ["leader_hud"] = FlagOf,
-        ["sp_leader_hud"] = FlagOf,
         ["party_box_small"] = FlagOf,
         ["raid_bar_small"] = FlagOf,
         ["raid_bar_map"] = FlagOf,

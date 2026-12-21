@@ -2,6 +2,7 @@
 #  ui_online.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Left the colors of the Leader HUD's bars to the Mod Framework, which names them
 #      Paulinchen  2026-11-14: Took the cancel reason the Mod Framework tells the list box, a right click going back from its Name field as the cancel key does, and logged each cancel
 #                            - Kept the Name field when a right click moves the focus onto the rows, so the cancel that follows only takes the field away
 #      Paulinchen  2026-11-08: Closed the list box on a click outside while its Name field shows
@@ -40,11 +41,6 @@ module MGQ_MpColors
   # and blue.
   COLORS = [
     [:mgq_online_own, :own], [:mgq_online_member, :ally], [:mgq_online_raid, :error], [:mgq_online_featured, :gold],
-    [:mgq_online_hp_left, [150, 20, 20]], [:mgq_online_hp_right, [230, 60, 50]],
-    [:mgq_online_mp_left, [30, 80, 170]], [:mgq_online_mp_right, [70, 150, 240]],
-    [:mgq_online_base_left, [200, 150, 40]], [:mgq_online_base_right, [255, 220, 110]],
-    [:mgq_online_job_left, [40, 150, 70]], [:mgq_online_job_right, [110, 220, 120]],
-    [:mgq_online_race_left, [130, 70, 190]], [:mgq_online_race_right, [200, 140, 255]],
     [:mgq_online_raid_top, [156, 32, 50]], [:mgq_online_raid_middle, [110, 16, 30]], [:mgq_online_raid_bottom, [70, 8, 18]]
   ]
 
@@ -89,7 +85,7 @@ module MGQ_MpShown
   # Shows a component once, and again after F12 took it away; a part the framework refused is
   # asked again a while later, or at once in another scene.
   #
-  # @param key [Object] What the part is, such as :leader_hud.
+  # @param key [Object] What the part is, such as :own_ping.
   # @param klass [Class] Its component class.
   # @param params [Hash] Its params.
   # @return [Object, nil] Its handle, nil while the framework refuses it.

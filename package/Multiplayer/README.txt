@@ -135,10 +135,10 @@ KEYBINDS
    T        chat: /g everyone, /m your map, /p your party, /w one player, /help
             (Alt + Left/Right switches tabs, Alt + drag resizes the chat)
    E        emote wheel
-   F11      World overview, in a world and in single player
+   O U L V  the Players, World, Quests or Unlocks window on the
+            Mod Framework's Bar
    Y / N    accept / decline the first invite among the notices
    M        make the party box small or full
-   H        make the Leader HUD at the top left small or large
    J        join the battle of a player next to you in a Raid World
    F3       report a bug, with a screenshot and your logs
 

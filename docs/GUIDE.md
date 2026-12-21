@@ -27,7 +27,6 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 | **F11** | Opens the World overview, in a world and in single player. |
 | **Y** / **N** | Accepts / declines the first invite among the notices, and answers a question box (see [Notices](#notices)). |
 | **M** | Makes the party box small or full. In a raid boss battle, shrinks the boss's HP bar to the bars alone, without its title and the names, or back. |
-| **H** | Makes the Leader HUD at the top left small or large (see [Interface](#interface)). |
 | **J** | Joins the battle of a player next to you in a Raid World, fights a raid boss alongside a full boss battle, or fights a raid boss again where it beat you, while the prompt below your character shows. |
 | **F3** | Opens the bug report, with a screenshot taken at the press. Works anywhere but the title and game over screens: in a menu it opens at once, in a battle after the battle, and on a busy map once you're free. |
 
@@ -46,12 +45,7 @@ Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wear
 
 **Moving and resizing.** Hold the left **Alt** to move and resize the mod's boxes, as for every mod on the Mod Framework: drag inside a box to move it, drag its edge or corner to resize it, and double-click it to put it back where it starts. Some boxes only change their width, since their height follows what they show.
 
-**Leader HUD.** On the map, the top left shows your Formation Leader: their name and level, their HP and MP, and three thin bars with how far they are to their next base, job and race level. It shows in single player too.
-
-- *Settings → Mods → MGQ Online Settings → Leader HUD* turns it **On** (the default) or **Off** inside worlds; *MGQ Online SP → Leader HUD* does the same in single player.
-- *Leader HUD Size* picks **Large** (the default), with their face and the numbers inside the HP and MP bars, or **Small**, with their map sprite and the bars alone. **H** switches between them on the map.
-- Hold the left **Alt** and drag it to move it, like the other boxes.
-- It hides while a message shows at the top of the screen. The map's name and a medal just won move below it while it sits at the top left.
+**Leader HUD and Bar.** The Leader HUD at the top left of the map and the Bar with its quickslots are the Mod Framework's, part of its [UI Additions](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#ui-additions), and turn on and off in *Settings → Mods → UI Additions*. MGQ Online puts its windows on the Bar (see [The Bar](#the-bar)). While it sits at the top left beside the full party box, the Leader HUD stops before it would reach the box.
 
 The boxes you can move: the chat (on the map, in battles and in shops, the casino and trades, each its own place), the Leader HUD, the party box, the world status lines, the World overview, the raid boss bar, the waiting box of a co-op battle and the list box of the world screen. Things that follow a character (names, bubbles, wheels, the bar above a raid boss) stay with it.
 
@@ -63,7 +57,6 @@ The boxes you can move: the chat (on the map, in battles and in shops, the casin
 
 Outside a world, the world features (chat, players, parties, trading) stay hidden, and what follows needs no connection. *Settings → Mods → MGQ Online SP* holds it:
 
-- **Leader HUD:** the [Leader HUD](#interface) in single player, **On** or **Off**; until you set it, it follows *MGQ Online Settings → Leader HUD*.
 - **Raid Bar on Map** and **Raid Bar in Battle:** the raid bosses' HP bars above the boss on the map and across the top of the battle, each **On** (the default) or **Off**. They count in single player and in Classic Worlds with raid bosses; a Raid World always shows both.
 - **Raid Bosses:** **On** lets the story bosses fight as raid bosses of their tier, far stronger, exactly as in a [Classic World with raid bosses](CLASSIC_WORLDS.md#raid-bosses). **Off** (the default) keeps them as the game has them.
 

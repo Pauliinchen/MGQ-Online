@@ -2,6 +2,7 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-16: Removed the Leader HUD Size keybind, whose size Alt and drag sets now
 #      Paulinchen  2026-11-15: Called the hotkeys keybinds in the help players read
 #                            - Renamed the Report a Bug hotkey Bug Report
 #      Paulinchen  2026-11-14: Gave the Emote Wheel G in the WASD layout, where E confirms
@@ -64,9 +65,6 @@ module MGQ_MpHotkeys
     :party_box => Hotkey.new(:mgq_online_party_box, 0x4D, "key_party_box", "Party Box Size",
                              "The keybind that makes the party box at the top right small, with only names and pings, and full again.\n" \
                              "In a raid boss battle, it shows the boss's HP bar with or without its title and name."),
-    :leader_hud => Hotkey.new(:mgq_online_leader_hud, 0x48, "key_leader_hud", "Leader HUD Size",
-                              "The keybind that makes the Leader HUD at the top left of the map small, with the map sprite and the bars alone,\n" \
-                              "and large again."),
     :join_battle => Hotkey.new(:mgq_online_join_battle, 0x4A, "key_join_battle", "Join Battle",
                                "The keybind that joins the battle of a player near you in a Raid World, while the prompt below your character shows."),
     :bug_report => Hotkey.new(:mgq_online_bug_report, 0x72, "key_bug_report", "Bug Report",
