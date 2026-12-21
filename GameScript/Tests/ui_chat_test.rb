@@ -2,6 +2,10 @@
 #  ui_chat_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Kept the log to the room the Mod Framework's docked boxes leave
+#      Paulinchen  2026-12-15: Told the placed boxes where the mod reads them, through their handles
+#      Paulinchen  2026-11-16: Expected the map chat's place in the room the Bar leaves on the bottom and the left edge
+#      Paulinchen  2026-11-15: Expected the map chat's place above the Bar
 #      Paulinchen  2026-11-11: Checked that a scene reaches the chat's model once, and a new one again
 #      Paulinchen  2026-11-08: Expected the chat places under their mgq_online_ ids
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
@@ -97,7 +101,13 @@ view("lines" => lines)
 map_frame
 check("a line shows the log in the map's own place", [chat.root && chat.root.open?, chat.place], [true, :mgq_online_chat])
 height = chat::TAB_ROW + chat::ROW * 6 + chat::BOX_ROW
-check("it starts at the bottom left, above the status line, 400 wide and 6 lines high", chat.default_place(:mgq_online_chat), [[8, 480 - 96 - height], [400, height]])
+# The room the framework's docked boxes leave, kept while a CG hides them: the Bar's band along the bottom.
+$free_rect = [0, 0, 640, 448]
+Mod_Framework::UI.define_singleton_method(:free_rect) { |kept = false| kept ? $free_rect : nil }
+check("it starts at the bottom left, above the status line and the Bar, 400 wide and 6 lines high", chat.default_place(:mgq_online_chat), [[8, 480 - 128 - height], [400, height]])
+$free_rect = [66, 0, 574, 480]
+check("with the Bar on the left edge it starts right of the Bar's band", chat.default_place(:mgq_online_chat)[0], [74, 480 - 96 - height])
+$free_rect = [0, 0, 640, 448]
 $player_ini["chat_size"] = [450, 8]
 check("a size kept in chat_size by earlier builds is its default", chat.default_place(:mgq_online_chat)[1], [450, chat::TAB_ROW + chat::ROW * 8 + chat::BOX_ROW])
 $player_ini["chat_size"] = [300, 2]

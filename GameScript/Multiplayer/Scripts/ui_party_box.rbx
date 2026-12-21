@@ -2,6 +2,8 @@
 #  ui_party_box.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
+#      Paulinchen  2026-11-15: Hid the box while any window of the Bar is open, as it hid under the World overview
 #      Paulinchen  2026-11-08: Widened the crown's column to a whole icon so the leader's crown shows
 #                            - Gave its UI ids the mgq_online_ prefix
 #                            - Kept the box at its own or the player's width, a long place or name cut to fit
@@ -122,7 +124,7 @@ module MGQ_MpPartyBox
     return "the action wheel is open" if MGQ_MpActions.wheel.open?
     return "the emote wheel is open" if MGQ_MpEmotes.wheel.open?
 
-    MGQ_MpWorldOverview.open? ? "the World overview is open" : nil
+    Mod_Framework::Additions::Bar.open_id ? "a Bar window is open" : nil
   end
 
   # Splits the players the box lists into the party and the others on the map: in a Classic world
@@ -237,12 +239,12 @@ module MGQ_MpPartyBox
     log("changing the box's size by a click failed: #{e.class}: #{e.message}")
   end
 
-  # Reads the players every READ_FRAMES, and at once when the World overview opens or closes, and
+  # Reads the players every READ_FRAMES, and at once when a window of the Bar opens or closes, and
   # tells what the box shows: a new object once the players, its size or the hotkey's key changed.
   #
   # @return [Array] What the box shows.
   def self.serial
-    overview = MGQ_MpWorldOverview.open?
+    overview = Mod_Framework::Additions::Bar.open_id ? true : false
     now = MGQ_Multiplayer::Bridge.frame_number
     read(overview) if @read_at.nil? || now - @read_at >= READ_FRAMES || now < @read_at || overview != @overview
     @shown

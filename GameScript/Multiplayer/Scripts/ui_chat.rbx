@@ -2,6 +2,9 @@
 #  ui_chat.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Kept the map's log to the room the Mod Framework's docked boxes leave, such as its Bar
+#      Paulinchen  2026-11-16: Kept the map chat's default place in the room the Bar leaves on any edge
+#      Paulinchen  2026-11-15: Kept the map chat's place above the Bar
 #      Paulinchen  2026-11-11: Staged the scene for the chat's model only when it changes
 #      Paulinchen  2026-11-08: Gave its UI ids the mgq_online_ prefix
 #      Paulinchen  2026-11-07: Greyed a player menu choice that cannot be taken through disabled:
@@ -225,8 +228,12 @@ module MGQ_MpChat
 
   # The places of the log, each kept on its own under its id: its name while the player arranges,
   # the room kept below it, and the layer it rests in while closed: the map's under the game's
-  # message, the battle's and the menus' above their scenes' windows.
+  # message, the battle's and the menus' above their scenes' windows. The map's stands in the room
+  # the Bar leaves, see default_place.
   PLACES = { :mgq_online_chat => ["Chat", 96, :hud], :mgq_online_battle_chat => ["Battle chat", 200, :over], :mgq_online_menu_chat => ["Menu chat", 8, :over] }
+
+  # The place whose log keeps to the room the Bar leaves.
+  MAP_PLACE = :mgq_online_chat
 
   # Room between the log and the screen's left edge where it starts.
   MARGIN = 8
@@ -401,15 +408,17 @@ module MGQ_MpChat
   end
 
   # Tells where a place's log starts: at the left, standing on the room kept below it, its size
-  # SIZE_SETTING's or DEFAULT_SIZE, never smaller than MIN_SIZE.
+  # SIZE_SETTING's or DEFAULT_SIZE, never smaller than MIN_SIZE. The map's keeps to the room the
+  # Bar leaves where it lies, also while the Bar hides in a cutscene, so the log does not jump then.
   #
   # @param place [Symbol] One of PLACES.
   # @return [Array(Array<Integer>, Array<Integer>)] Its left and top, and its width and height.
   def self.default_place(place)
+    free = place == MAP_PLACE ? UI.free_rect(true) : [0, 0, Graphics.width, Graphics.height]
     width, rows = size
-    width = [[width, MIN_SIZE[0]].max, Graphics.width - 2 * MARGIN].min
+    width = [[width, MIN_SIZE[0]].max, free[2] - 2 * MARGIN].min
     height = [TAB_ROW + ROW * rows + BOX_ROW, MIN_SIZE[1]].max
-    [[MARGIN, Graphics.height - PLACES[place][1] - height], [width, height]]
+    [[free[0] + MARGIN, [free[1] + free[3] - PLACES[place][1] - height, free[1]].max], [width, height]]
   end
 
   # Tells the scenes a place's log shows in: the map's on the map alone, so the live map behind a
@@ -868,6 +877,10 @@ module MGQ_MpChat
 
     watch { MGQ_MpChat.serial }
     watch { follow_tab }
+
+    # Renders the map's log anew once the room the Bar leaves changes, which its default place
+    # keeps to.
+    watch { place == MAP_PLACE ? UI.free_rect(true) : nil }
 
     # Names a tab's id in a place.
     #

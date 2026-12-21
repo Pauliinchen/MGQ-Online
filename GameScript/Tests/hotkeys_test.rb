@@ -2,11 +2,16 @@
 #  hotkeys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Expected no Quickslot keybinds, which the Mod Framework's Bar defines
 #      Paulinchen  2026-12-14: Kept the unreadable key in Player.ini from the start, since the Mod Framework reads a key again only once one is bound
 #                            - Named the key bound in the row instead of one written into Player.ini behind the framework
-#      Paulinchen  2026-11-15: Expected every help to call the binding a keybind
+#      Paulinchen  2026-11-16: Expected no Leader HUD Size keybind
+#      Paulinchen  2026-11-15: Expected Quickslot 1 to 10 on 1 to 0 after Bug Report
+#                            - Expected every help to call the binding a keybind
 #                            - Expected the bug report hotkey named Bug Report
-#      Paulinchen  2026-11-14: Checked that the Emote Wheel moves to G in WASD while the other hotkeys keep their keys
+#                            - Expected the Players, World, Quests and Unlocks hotkeys without World Overview, whose F11 is free
+#      Paulinchen  2026-11-14: Expected the Players, World, Quests and Unlocks Page hotkeys after World Overview
+#                            - Checked that the Emote Wheel moves to G in WASD while the other hotkeys keep their keys
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Held the keys in $down down too, as the Mod Framework reads a hotkey's key
 #                            - Reached the Mod Framework's engine under its own name
@@ -63,10 +68,13 @@ keys = MGQ_MpHotkeys
 defined = Mod_Framework::Hotkeys.instance_variable_get(:@hotkeys)
 
 # The hotkeys and their rows.
-check("the eight hotkeys are defined with their rows' names, keys and settings in Player.ini",
+check("the 10 keybinds are defined with their rows' names, keys and settings in Player.ini",
       defined.values.select { |hotkey| hotkey.store.equal?(MGQ_Multiplayer::Player) }.map { |hotkey| [hotkey.action, hotkey.name, hotkey.default, hotkey.setting] },
       [[:mgq_online_wheel, "[MGQ Online Hotkeys] Action Wheel", 0x42, "key_wheel"], [:mgq_online_chat, "[MGQ Online Hotkeys] Chat", 0x54, "key_chat"],
-       [:mgq_online_overview, "[MGQ Online Hotkeys] World Overview", 0x7A, "key_overview"], [:mgq_online_emotes, "[MGQ Online Hotkeys] Emote Wheel", 0x45, "key_emotes"],
+       [:mgq_online_overview_players, "[MGQ Online Hotkeys] Players", 0x4F, "key_overview_players"],
+       [:mgq_online_overview_world, "[MGQ Online Hotkeys] World", 0x55, "key_overview_world"],
+       [:mgq_online_overview_quests, "[MGQ Online Hotkeys] Quests", 0x4C, "key_overview_quests"],
+       [:mgq_online_overview_unlocks, "[MGQ Online Hotkeys] Unlocks", 0x56, "key_overview_unlocks"], [:mgq_online_emotes, "[MGQ Online Hotkeys] Emote Wheel", 0x45, "key_emotes"],
        [:mgq_online_party_box, "[MGQ Online Hotkeys] Party Box Size", 0x4D, "key_party_box"],
        [:mgq_online_join_battle, "[MGQ Online Hotkeys] Join Battle", 0x4A, "key_join_battle"], [:mgq_online_bug_report, "[MGQ Online Hotkeys] Bug Report", 0x72, "key_bug_report"]])
 own = keys::HOTKEYS.values.map { |hotkey| hotkey.action }
@@ -89,9 +97,9 @@ end
 $down = []
 
 # Binding.
-keys.bind(:overview, 0x4C)
-check("a key bound in the row goes to Player.ini", [$player_ini["key_overview"], keys.code(:overview)], ["76", 0x4C])
-$player_ini["key_chat"] = "junk"
+keys.bind(:bug_report, 0x7A)
+check("a key bound in the row goes to Player.ini and is read back and named, F11 among them now that no hotkey holds it",
+      [$player_ini["key_bug_report"], keys.code(:bug_report), keys.label(:bug_report)], ["122", 0x7A, "F11"])
 check("an unreadable setting falls back to the default", keys.code(:chat), 0x54)
 
 # The help texts.

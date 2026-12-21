@@ -2,9 +2,11 @@
 #  battles_coop_join.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #                            - Told the DLL the battle, the map and a press once they changed and took what it answers as it tells it
+#      Paulinchen  2026-11-15: Refused to join while a window of the Bar is open, as while the World overview was
 #      Paulinchen  2026-11-11: Took why the player is busy from the reason duels and trades share, before the player's own request
 #      Paulinchen  2026-11-08: Handed the DLL the tiles of the bosses and the frozen fights, which it picks within the hotkey's reach
 #      Paulinchen  2026-11-06: Turned the Join Battle hotkey off while the Mod Framework leaves it unbound
@@ -170,7 +172,7 @@ module MGQ_MpBattlesJoin
     after = if MGQ_MpChat.typing? then "the chat box is open"
             elsif MGQ_MpActions.wheel.open? then "the action wheel is open"
             elsif MGQ_MpEmotes.wheel.open? then "the emote wheel is open"
-            elsif defined?(MGQ_MpWorldOverview) && MGQ_MpWorldOverview.open? then "the World overview is open"
+            elsif Mod_Framework::Additions::Bar.open_id then "a Bar window is open"
             end
     [before, after]
   end

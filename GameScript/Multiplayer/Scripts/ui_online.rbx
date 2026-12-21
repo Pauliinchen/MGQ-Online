@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Left the colors of the Leader HUD's bars to the Mod Framework, which names them
+#      Paulinchen  2026-12-15: Told where a kept part lies through its handle
+#                            - Kept the handle of a part the framework refuses, which tells where the part lay last
 #      Paulinchen  2026-11-14: Took the cancel reason the Mod Framework tells the list box, a right click going back from its Name field as the cancel key does, and logged each cancel
 #                            - Kept the Name field when a right click moves the focus onto the rows, so the cancel that follows only takes the field away
 #      Paulinchen  2026-11-08: Closed the list box on a click outside while its Name field shows
@@ -101,6 +103,17 @@ module MGQ_MpShown
     @handles[key] = handle
   end
 
+  # Tells where a kept part lies, as the framework placed it, while it hides and after F12 took it
+  # away too.
+  #
+  # @param key [Object] What the part is.
+  # @return [Array, nil] [x, y, width, height, edge, whether it shows] (see UI.place), nil before it
+  #   first had a place.
+  def self.place(key)
+    handle = @handles[key]
+    handle && handle.place
+  end
+
   # Counts a keep of a refused part, telling whether it still waits: until RETRY_FRAMES keeps
   # passed, or the scene changed.
   #
@@ -121,7 +134,6 @@ module MGQ_MpShown
   # @return [nil] Always.
   def self.refused(key, klass)
     log("the UI layer refused to show #{klass} (#{key.is_a?(Array) ? key[0] : key}); asking again every #{RETRY_FRAMES} frames and in each new scene") unless @refused.key?(key)
-    @handles.delete(key)
     @refused[key] = [RETRY_FRAMES, SceneManager.scene]
     nil
   end

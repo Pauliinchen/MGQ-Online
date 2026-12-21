@@ -2,6 +2,8 @@
 #  notices_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
+#      Paulinchen  2026-11-15: Hid the stack under a window of the Bar, as under the World overview before
 #      Paulinchen  2026-11-06: Checked the offers and toasts the facade hands the framework's notice stack, leaving the stack to the framework
 #      Paulinchen  2026-11-05: Handed the other players' states as the DLL reads them
 #      Paulinchen  2026-11-01: Checked the invites, the world's messages, the World overview and the announcement on the Mod Framework's notification box
@@ -32,14 +34,14 @@
 
 # Covers MGQ Online's part of the framework's notice stack, ui_notices.rbx: the invites it offers
 # from anywhere in the world while they stand, answered through the DLL, the messages the other
-# scripts post as toasts, which go with the world they were posted in, the World overview hiding
+# scripts post as toasts, which go with the world they were posted in, a window of the Bar hiding
 # the stack, the relay's announcement and the notice that Player.ini cannot be read. The stack's
 # own rules (time, fades, rows, hotkeys) are the framework's tests' and the in-game suite's.
 
 require_relative "world_support"
 
-# Stands in for the World overview, open while $overview_open is.
-module MGQ_MpWorldOverview; def self.open?; $overview_open; end; end
+# Stands in for the Mod Framework's Bar, a window of which is open while $bar_window is set.
+Mod_Framework::Additions::Bar.define_singleton_method(:open_id) { $bar_window }
 # Stands in for battles_duel.rbx, keeping the answer to a challenge in $duel_answer.
 module MGQ_MpBattlesDuel
   # The color a challenge is listed in.
@@ -120,10 +122,10 @@ answer.call(:decline)
 check("which tells the challenger", $duel_answer, [:decline, "Cid", "no"])
 SceneManager.scene = Scene_Map.new
 
-# The World overview hides the stack.
-$overview_open = true
-check("the World overview hides the stack", notices.shown?, false)
-$overview_open = false
+# A window of the Bar hides the stack.
+$bar_window = :mgq_online_quests
+check("a window of the Bar hides the stack", notices.shown?, false)
+$bar_window = nil
 check("closed, the stack shows again", notices.shown?, true)
 
 # An accept the inviter's game turns down shows the invite again at once.

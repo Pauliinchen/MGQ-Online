@@ -9,7 +9,7 @@ What every world shares, such as the world screen, the chat, parties, co-op batt
 - [The story](#the-story)
 - [Behind the world's story](#behind-the-worlds-story)
 - [The Great Decision](#the-great-decision)
-- [World overview](#world-overview)
+- [The Bar](#the-bar)
 - [Battles](#battles)
 - [Raid bosses](#raid-bosses)
 - [Every raid boss](#every-raid-boss)
@@ -40,7 +40,7 @@ Pick *Raid* as the *World type* in the create form (see [Creating a world](GUIDE
 - **What stays yours:** your party and companions, your side (Alice or Ilias), your own answers to the story's choices, and your chests. That includes the Navy or the Pirates at Navy Headquarters: each player's side brings their own companions and their own ship, and a save that was already past it before this choice existed is asked once when you enter. The chests that hold the story's key items are the world's: each opens once, for everyone, in each player's own game, as if they had opened it themselves; one your party cannot unlock yet waits until it can.
 - **Choices in another player's events:** when another player's event plays in your game, it asks you each of its choices that changes your own story or what you get, with the event's own answers, in a box titled with that player's name once you stand free on the map. Cancel answers what the game's own cancel answers in that choice; where the choice has none, cancel puts the question off until you stand free again after a message, menu, battle or map change. Whom you take along in Iliasville is always your own pick.
 - **Key items:** every key item the world's story gives or takes reaches every player, whatever part of the story they're in.
-- **No list of gifts:** the catch-up hands out what you're owed without a message listing it; the World overview's Unlocks page shows what each level brings. A companion who joins or leaves, and moving on to the world's story, still say so.
+- **No list of gifts:** the catch-up hands out what you're owed without a message listing it; the Unlocks window of the Bar shows what each level brings. A companion who joins or leaves, and moving on to the world's story, still say so.
 - **Side quests:** a side quest moves on for the whole world, like the story, so whoever does a step does it for everyone. Its gifts come to every other player once the world passed that step, such as Amira's Informant Papers once anyone started her Phoenix Tail investigation, or a companion's reward on the Pocket Castle's board. A gift you got yourself doesn't come twice.
 - **Ores and blacksmiths:** the forging ores (Lump of Iron to Meteorite, and the Final Chapter's Scarletite to Final Ore) count as key items: once anyone in the world finds one, every player holds it, so every town's blacksmith and Papi forge the same for everyone. Papi's training and the Final Chapter's forge levels are part of the world's story.
 - **Randolphs:** the Randolphs anyone found count for everyone; your count always matches the Randolphs the world found.
@@ -60,7 +60,7 @@ Pick *Raid* as the *World type* in the create form (see [Creating a world](GUIDE
 - **Telling the story:** a story event starts only while nobody else on your map tells one; otherwise you read "\<name> is telling the story here." Everyone on the map whose story stands where the teller's stood watches the scene, its dialogue, pictures and fades, and stands still while it plays, though not while the teller fights the story's battle. A player whose story stands elsewhere sees the NPCs move, but not the scene.
 - **Two at once:** when two players on one map start a story event at the same moment, the one who came onto the map first goes on, and the other's event stops.
 - **Following the story:** when the story moves its teller to another map, the players watching it come along at once, as long as that part moves the world's story on. Everyone else who was on that map, a player behind the world's story included, and the players watching a part that doesn't, such as a minigame, read "\<name>'s story moved on to \<place>. Follow?" in a notice: **Y** follows, **N** dismisses it. The offer stands while that story is still being told, for a minute at most.
-- **Teleport to the story** at the bottom left of the action wheel, or on your own row of the World overview, takes you where the world's story was last told, once you're free on the map. It's closed while you're behind.
+- **Teleport to the story** at the bottom left of the action wheel, or on your own row of the Players window, takes you where the world's story was last told, once you're free on the map. It's closed while you're behind.
 
 ## Behind the world's story
 
@@ -89,11 +89,11 @@ A character below the world's catch-up level gains more experience from battles,
 - **No reset:** the Reaper can't turn back time in a Raid World ("Time cannot be reset in a Raid World.").
 - **The Central Tartarus waits for the world:** on the Chaos route, nobody enters the Central Tartarus until the world finished all ten chains the true ending needs: Chaos Ilias Temple, Chaos Dark God's Castle, Kagetsumugi's Return, Administrator's Tower, White Rabbit's Revival, Koron, Ilias's Power-up, Alice's Power-up, Hero of the North and Granberia's Nightmare. Until then the airship offers only to prepare, and a notice names the chains still missing.
 
-## World overview
+## The Bar
 
-The [World overview](GUIDE.md#world-overview) shows more in a Raid World. Its title names the world's difficulty ("World | Raid | Hard").
+The [Bar](GUIDE.md#the-bar) shows more in a Raid World: its **Unlocks** window, and the World window's title names the world's difficulty ("World | Raid | Hard").
 
-**The World page** also shows:
+**The World window** also shows:
 
 - **Where the world's story stands** in its head ("Story: Part 2: Alice side", *Not told yet* before anyone moved it).
 - **The objective** first in the list: what to do next, as Amira would tell you when you ask her for information, also before her information network is ready; the pane shows all she says about it.
@@ -161,7 +161,7 @@ Every raid boss has a tier, from 9 for the story's first bosses to 0 for Chaos a
 
 ## Every raid boss
 
-Every raid boss, listed as the World overview's World page lists them: by part of the story, in the order the story meets them, each with its tier and what its tier multiplies. Where the story meets a boss more than once, its name carries the level cap of that fight, such as *Tamamo (cap 61)*. A fight of several phases or enemies is one raid boss. The lists name bosses from the whole story, so each part stays closed until you open it.
+Every raid boss, listed as the World window lists them: by part of the story, in the order the story meets them, each with its tier and what its tier multiplies. Where the story meets a boss more than once, its name carries the level cap of that fight, such as *Tamamo (cap 61)*. A fight of several phases or enemies is one raid boss. The lists name bosses from the whole story, so each part stays closed until you open it.
 
 <details>
 <summary><b>Part 1</b> (10 bosses)</summary>

@@ -2,6 +2,8 @@
 //  SquadTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Answered every place of the frontline, the own lead too
+//      Paulinchen  2026-11-16: Answered the frontline the Bar's party frames show
 //      Paulinchen  2026-10-23: Shared writing squad settings with the local worlds
 //                            - Answered the squad math and the team fit
 //                            - Created
@@ -84,6 +86,14 @@ public static class SquadTopics
     public const string PastCap = "squad.past_cap";
 
     /// <summary>
+    /// Forms the frontline the party frames of the Mod Framework's Bar show, see
+    /// <see cref="FrontlinePreview"/>: <c>rules</c> (nil outside a Raid World) and <c>players</c> ([id,
+    /// leads, count of characters listed or nil] each) in; <c>shares</c> ([player, front] each, in the
+    /// battle's order) and <c>frames</c> ([player, place] each) out.
+    /// </summary>
+    public const string Frontline = "squad.frontline";
+
+    /// <summary>
     /// Registers the topics on a context.
     /// </summary>
     /// <param name="context">The context the handshake opened.</param>
@@ -99,6 +109,28 @@ public static class SquadTopics
         context.Register(Raid, (_, request) => RaidOf(request.AsHash()));
         context.Register(Arrange, (_, request) => ArrangeOf(request.AsHash()));
         context.Register(PastCap, (_, request) => PastCapOf(request.AsHash()));
+        context.Register(Frontline, (_, request) => FrontlineOf(request.AsHash()));
+    }
+
+    /// <summary>
+    /// Answers <see cref="Frontline"/>.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The shares and the frames' places.</returns>
+    private static RubyHash FrontlineOf(RubyHash request)
+    {
+        FrontlineMember[] players = [.. request["players"].AsArray().Select(player =>
+        {
+            RubyArray fields = player.AsArray();
+            return new FrontlineMember(fields[0].AsText(), fields[1].AsBool(), fields[2].IsNil ? null : fields[2].AsInt());
+        })];
+        IReadOnlyList<(int Player, int Front)> shares = FrontlinePreview.Shares(RulesOf(request["rules"]), players);
+        IReadOnlyList<FrontlinePlace> frames = FrontlinePreview.Frames(shares);
+        return new RubyHash
+        {
+            { "shares", new RubyArray(shares.Select(share => (RubyValue)new RubyArray { share.Player, share.Front })) },
+            { "frames", new RubyArray(frames.Select(frame => (RubyValue)new RubyArray { frame.Player, frame.Place })) },
+        };
     }
 
     /// <summary>

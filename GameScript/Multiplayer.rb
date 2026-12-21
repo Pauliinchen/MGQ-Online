@@ -2,6 +2,8 @@
 #  Multiplayer.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Left the Leader HUD to the Mod Framework's UI Additions
+#                            - Left the Bar and its quickslots to the Mod Framework's UI Additions
 #      Paulinchen  2026-12-15: Took the hooks of a sleeping mod out of the game's methods as it falls asleep, instead of asking at each of their calls
 #                            - Loaded only what asks for its update under an older Mod Framework than the mod needs
 #                            - Staged what the DLL reads every frame only once it changed
@@ -9,6 +11,9 @@
 #                            - Stated its Title tag and the Mod Framework as its requirement in its code
 #                            - Dropped the Discord invite carried through the restart, since going back to the title no longer
 #                              starts the game again
+#      Paulinchen  2026-11-15: Loaded ui_party_frames.rbx after ui_party_box.rbx
+#                            - Loaded ui_quickslots.rbx after ui_bar.rbx
+#                            - Loaded ui_bar.rbx after ui_actions.rbx
 #      Paulinchen  2026-11-14: Required the Mod Framework 0.2.0, whose WASD layout and hotkeys per layout the mod uses
 #      Paulinchen  2026-11-12: Offered the Mod Framework update on Multiplayer when only the framework is older than the mod needs
 #      Paulinchen  2026-11-11: Required the Mod Framework 0.1.1, whose memory reading the live map weighs by
@@ -236,7 +241,7 @@ module MGQ_Multiplayer
     battles_sync battles_sync_wire battles_sync_recorder battles_sync_playback battles_sync_live battles_served
     battles_balance_pvp battles_pvp battles_pvp_backline battles_duel battles_team
     trade ui_trade
-    world_overview world_overview_pages ui_party_box ui_edge_arrows ui_raid_bar ui_raid_freeze ui_single_player ui_notices ui_bug_report
+    world_overview world_overview_pages ui_party_box ui_party_frames ui_edge_arrows ui_raid_bar ui_raid_freeze ui_single_player ui_notices ui_bug_report
   ]
 
   # The scripts that load under the Mod Framework as the game starts: the log, the hooks, the

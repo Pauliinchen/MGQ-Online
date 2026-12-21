@@ -2,11 +2,13 @@
 //  GameBridge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Left the topics of the Bar's quickslots and shapes to the Mod Framework
 //      Paulinchen  2026-12-20: Handed the catch-up what tells whether the save played a page already, and the keys that close a page
 //                            - Handed the guard of the game's flow the maps the game's split party plays on
 //      Paulinchen  2026-11-18: Registered the count of slow frames
 //                            - Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
 //      Paulinchen  2026-11-16: Registered the topics of the Leader HUD's steps
+//      Paulinchen  2026-11-15: Registered the topics of the Bar's quickslots
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
 //                            - Handed the catch-up the gifts of key items the save was seen holding
 //                            - Handed the catch-up the key items the save was seen holding

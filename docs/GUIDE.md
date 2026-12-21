@@ -24,13 +24,13 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 | **B** | Opens the action wheel. |
 | **T** | Opens the chat. |
 | **E** | Opens the emote wheel; **G** in the WASD layout, where **E** confirms. |
-| **F11** | Opens the World overview, in a world and in single player. |
+| **O** / **U** / **L** / **V** | Opens the *Players*, *World*, *Quests* or *Unlocks* window of the [Bar](#the-bar), switches to it from another, and closes it again. *Players* and *World* are only in a world, *Unlocks* only in a Raid World. |
 | **Y** / **N** | Accepts / declines the first invite among the notices, and answers a question box (see [Notices](#notices)). |
 | **M** | Makes the party box small or full. In a raid boss battle, shrinks the boss's HP bar to the bars alone, without its title and the names, or back. |
 | **J** | Joins the battle of a player next to you in a Raid World, fights a raid boss alongside a full boss battle, or fights a raid boss again where it beat you, while the prompt below your character shows. |
 | **F3** | Opens the bug report, with a screenshot taken at the press. Works anywhere but the title and game over screens: in a menu it opens at once, in a battle after the battle, and on a busy map once you're free. |
 
-This guide names the default hotkeys. To bind others, open *Options → Mods → MGQ Online Hotkeys*, confirm the hotkey's row (*Action Wheel*, *Chat*, *World Overview*, *Emote Wheel*, *Party Box Size*, *Leader HUD Size*, *Join Battle* or *Report a Bug*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under *Mod Framework Hotkeys*, since they answer the notices and question boxes of every mod.
+This guide names the default keys. To bind others, open *Settings → Keybinds*, confirm the keybind's row under MGQ Online (*Action Wheel*, *Chat*, *Players*, *World*, *Quests*, *Unlocks*, *Emote Wheel*, *Party Box Size*, *Join Battle* or *Bug Report*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under its title, since they answer the notices and question boxes of every mod. The quickslots' **1** to **0** are the Mod Framework's too, under *UI Additions*.
 
 - The keys that can't be bound, and what happens when you pick a key another keybind already uses, are in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#keybinds).
 - Your keybinds are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the keys you bound. The Classic and WASD layouts of *Settings → Keybinds → Layout* each keep their own keys.
@@ -41,13 +41,13 @@ Every screen, box and wheel of the mod is drawn by the Mod Framework, so it wear
 
 **Closing.** Every screen, box, wheel and question of the mod closes with the game's cancel key as you bound it in *F1* (**X** and **Esc** unless you changed them) and with numpad **0**, Num Lock on or off; the hints name the key you bound. While you type into a text box, **Esc** and numpad **0** close it, and a letter you bound to cancel types its letter.
 
-**Scrolling.** The mouse wheel scrolls the list or text it points at: the world list and its choices, the players, mods and description boxes, the mod picker, the trade offers and your bag, the open chat log, a description you type, and every page of the World overview. A thin scrollbar shows beside each of them while it holds more than fits.
+**Scrolling.** The mouse wheel scrolls the list or text it points at: the world list and its choices, the players, mods and description boxes, the mod picker, the trade offers and your bag, the open chat log, a description you type, and every window of the Bar. A thin scrollbar shows beside each of them while it holds more than fits.
 
 **Moving and resizing.** Hold the left **Alt** to move and resize the mod's boxes, as for every mod on the Mod Framework: drag inside a box to move it, drag its edge or corner to resize it, and double-click it to put it back where it starts. Some boxes only change their width, since their height follows what they show.
 
 **Leader HUD and Bar.** The Leader HUD at the top left of the map and the Bar with its quickslots are the Mod Framework's, part of its [UI Additions](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#ui-additions), and turn on and off in *Settings → Mods → UI Additions*. MGQ Online puts its windows on the Bar (see [The Bar](#the-bar)). While it sits at the top left beside the full party box, the Leader HUD stops before it would reach the box.
 
-The boxes you can move: the chat (on the map, in battles and in shops, the casino and trades, each its own place), the Leader HUD, the party box, the world status lines, the World overview, the raid boss bar, the waiting box of a co-op battle and the list box of the world screen. Things that follow a character (names, bubbles, wheels, the bar above a raid boss) stay with it.
+The boxes you can move: the chat (on the map, in battles and in shops, the casino and trades, each its own place), the party box, the world status lines, the windows of the Bar, the raid boss bar, the waiting box of a co-op battle and the list box of the world screen. Things that follow a character (names, bubbles, wheels, the bar above a raid boss) stay with it.
 
 - A box never gets smaller than it needs to show everything it holds, and never leaves the screen.
 - *Settings → Display → Interface Positions → Default* puts every box back, those of other mods too.
@@ -205,7 +205,7 @@ A world with *Turn off other mods* is played with the mods it names and nothing 
 ![The action wheel, with a chat bubble and the party box](images/action-wheel.png)
 
 - **Other players** on your map walk around with their name above them and an icon for what they're doing: fighting, talking or watching an event, typing (a keyboard), in a menu, the inventory or their equipment, shopping, at the casino, in the Library, sailing, flying, or away. They walk through everything and trigger nothing.
-- **Player colors:** your own name is yellow, your party's members are green, and everyone else is white. The party box, the World overview, the chat and co-op battles use the same colors. A companion following them whose picture your game lacks, such as one from a hero pack you don't have, shows as an outline: green for your party's members, white for anyone else.
+- **Player colors:** your own name is yellow, your party's members are green, and everyone else is white. The party box, the Players window, the chat and co-op battles use the same colors. A companion following them whose picture your game lacks, such as one from a hero pack you don't have, shows as an outline: green for your party's members, white for anyone else.
 - **Ping** shows after each player's name, and yours above your head: green up to 100 ms, yellow up to 200 ms, red beyond; past 999 ms it says "999+ ms".
 - **Above your own head** the mod says what you're waiting for, with the seconds it still stands: "Inviting to a party (12 s) . . .", "Asking \<name> to teleport (45 s) . . .", "Challenging to a duel (9 s) . . ." and the like.
 - **The bottom left** tells who joined and left, and when the connection is being restored. A player whose connection drops stays in the world and in their party for 15 seconds, so a short break changes nothing.
@@ -213,11 +213,11 @@ A world with *Turn off other mods* is played with the mods it names and nothing 
 
 ### Where the others are
 
-A small triangle at the edge of the screen points at every party member on your map who is off the screen, in their color, with their name and how many tiles away they are. In a Raid World everyone on your map gets one, the nearest eight at most. The arrows fade out while a wheel, the World overview, the chat or a screen of another mod is open and while a message shows.
+A small triangle at the edge of the screen points at every party member on your map who is off the screen, in their color, with their name and how many tiles away they are. In a Raid World everyone on your map gets one, the nearest eight at most. The arrows keep clear of the Bar and fade out while a wheel, a window of the Bar, the chat or a screen of another mod is open and while a message shows.
 
 ### Action wheel
 
-Press **B** on the map. Its choices sit in a ring around your character. The wheel opens on the middle: the globe over your character, which opens the World overview. Hold an arrow, or two for a diagonal, to point at a choice; it stays picked when you let go, and a direction without a choice goes back to the middle. Confirm takes the choice pointed at, and **B**, cancel or numpad **0** closes the wheel; a hint below the wheel says so. With the mouse, point at a box and click it; a click outside the boxes closes the wheel. Grey choices can't be taken right now and tell you why. The wheel fades in and out.
+Press **B** on the map. Its choices sit in a ring around your character. The wheel opens on the middle: *Players (O)* over your character, which opens the Players window. Hold an arrow, or two for a diagonal, to point at a choice; it stays picked when you let go, and a direction without a choice goes back to the middle. Confirm takes the choice pointed at, and **B**, cancel or numpad **0** closes the wheel; a hint below the wheel says so. With the mouse, point at a box and click it; a click outside the boxes closes the wheel. Grey choices can't be taken right now and tell you why. The wheel fades in and out.
 
 ### Chat
 
@@ -269,42 +269,42 @@ The empty box names the controls, and shows the **Alt** ones while you hold it.
 
 Press **E** on the map for a ring of eight emotes around your character: a jump, or a balloon such as a heart, a music note or a light bulb. Hold an arrow, or two for a diagonal, to point at one, like a joystick; it stays pointed at when you let go. Confirm or a click plays the emote pointed at, or closes the wheel before you pointed at any; **E**, cancel, numpad **0** or a click outside closes it too, as the hint below the wheel says. The players on your map see it on your character too.
 
-### World overview
+### The Bar
 
-![The World overview](images/world-overview.png)
+The Bar is the Mod Framework's, one of its [UI Additions](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#ui-additions): a framed bar, by default in the middle of the bottom of the map, with ten quickslots, an icon for each window mods put on it and the frames of your party. Its guide tells how to move and reshape it and how the quickslots work. MGQ Online adds the icons **Players** (**O**), **World** (**U**), **Quests** (**L**) and in a Raid World **Unlocks** (**V**); in single player only **Quests** shows. **B** also closes the open window, and the world keeps running behind it.
 
-Press **F11** or pick the middle of the action wheel; **F11**, **B**, cancel, numpad **0** or a click outside closes it. The world keeps running behind it. The title names the world, its type and a Raid World's difficulty ("World | Raid | Hard") and your party's size, and the tabs below it hold the pages **Players**, **World**, **Quests** and in a Raid World **Unlocks**: **Left** and **Right**, or a click on a tab, switch between them. Outside a world, in single player, **F11** opens it too, titled *Single player*, with the **Quests** page. Other mods can add pages of their own as further tabs, in a world and in single player. The mouse wheel scrolls whatever it points at, and a scrollbar shows wherever there is more than fits.
+**Party frames.** In a party the Bar's three frames show the frontline of a normal battle as it would stand if every member of your party joined, the party's leader first; your own lead character is left out while the Leader HUD shows them and takes the first frame while it is off. Alone or in single player they show your own characters, as the Mod Framework's guide tells. Pointing at a frame shows the player's name while you're in a party, the character's name and its level. A member whose connection dropped shows greyed until they're back. A member whose game runs an older MGQ Online shows empty frames until they update.
 
-**The Players page:**
+**The Players window:**
 
 - **Every player online**, grouped by where they are, yours first: the map sprite of the character who leads their team, as on the map, then their name in their color, the highest level in their formation, where they are in the story ("Part 2: Alice side") and their ping.
 - Party leaders have a crown, a party's size shows as "2 / 4", and your party's members are green, you yellow. A player whose invite or challenge reaches you shows "Invites you to a party" or "Challenges you to a duel" in their row.
 - **Pick a player** with the arrow keys and confirm, or click them, to invite them to your party or accept their invite, and to challenge them to a duel or accept theirs, wherever in the world they are. A party invite from afar stands for a minute; "Inviting to a party (58 s) . . ." above your head counts it down. As your party's leader you also remove members here, after a question ("Remove \<name> from the party?"). On your own row you can leave your party, after a question too, or stop inviting.
 
-**The World, Quests and Unlocks pages** share one layout: a head at the top with a picture, a list at the left and a reading pane at the right that shows all of what you picked. **Up** and **Down** or a click pick from the list, **Page Up** and **Page Down** read on in the pane, and the mouse wheel scrolls the list or the pane it points at.
+**The World, Quests and Unlocks windows** share one layout: a head at the top with a picture, a list at the left and a reading pane at the right that shows all of what you picked. **Up** and **Down** or a click pick from the list, **Page Up** and **Page Down** read on in the pane, and the mouse wheel scrolls the list or the pane it points at.
 
-**The World page:**
+**The World window** is titled with the world's name, its type and a Raid World's difficulty ("World | Raid | Hard"):
 
 - **The head:** the world's name, its type and difficulty ("Raid | Hard", *Per player* in a Classic world), its players online of its seats (Players online 3 / 8) and where the world's story stands.
-- **The list:** the **objective**, what to do next in the story, then in a Raid World every **raid boss** under a heading per part of the story, each with a thin gauge of the HP the world left it. The pane shows a boss's part, its tier and what the tier gives its enemies, a larger gauge and who last hurt it. See [World overview](RAID_WORLDS.md#world-overview) of the Raid World page.
-- While you look at another page, a gold dot on the *Players* tab tells you an invite, challenge or trade offer waits there; **Y** and **N** answer it once you're back on the Players page or have closed the overview.
+- **The list:** the **objective**, what to do next in the story, then in a Raid World every **raid boss** under a heading per part of the story, each with a thin gauge of the HP the world left it. The pane shows a boss's part, its tier and what the tier gives its enemies, a larger gauge and who last hurt it. See [The Bar](RAID_WORLDS.md#the-bar) of the Raid World page.
+- While the Players window is closed, a gold dot on its icon tells you an invite, challenge or trade offer waits there; **Y** and **N** answer it once no window of the Bar is open.
 
-**The Quests page** shows the quests under way in your game, in every world:
+**The Quests window** shows the quests under way in your game, in every world:
 
-![The Quests page](images/quests.png)
+![The Quests window](images/quests.png)
 
 - **Main quest**, at the top next to Amira: the first sentence of what she tells you to do next in the story.
 - **The list** at the left: the **side quests** Amira tips you about, numbered, and your **companion quests**, the requests on the bulletin board in the Pocket Castle, each with the companion's name. Each shows its first sentence.
 - **The reading pane** at the right: the whole text of the quest you picked, each message as its own paragraph, under a companion quest the companion asking for help, with their portrait in a circle.
 - *Settings → Mods → MGQ Online Settings → Quest Portraits* shows Amira and the companions by their map **Sprites** (the default) or their **Faces**. A companion whose name the translation hasn't reached yet has no portrait.
 
-The main quest at the top can be picked too. On the World, Quests and Unlocks pages every group in the list folds: confirm or a click on its title (▾ open, ▸ folded) hides or shows its rows. The page shows the quests whether or not Amira's information network or the Pocket Castle is ready yet, and in the game's language, so parts the translation hasn't reached show in Japanese.
+The main quest at the top can be picked too. In the World, Quests and Unlocks windows every group in the list folds: confirm or a click on its title (▾ open, ▸ folded) hides or shows its rows. The window shows the quests whether or not Amira's information network or the Pocket Castle is ready yet, and in the game's language, so parts the translation hasn't reached show in Japanese.
 
-**The Unlocks page** (Raid Worlds only) shows Luka with your formation's catch-up experience at the top, and what catching up gives you by level: the levels you passed fold away under *Passed*, the others follow under *Coming up*, and the pane lists everything a level brings, in groups of as many columns as their names fit. See [World overview](RAID_WORLDS.md#world-overview) of the Raid World page.
+**The Unlocks window** (Raid Worlds only) shows Luka with your formation's catch-up experience at the top, and what catching up gives you by level: the levels you passed fold away under *Passed*, the others follow under *Coming up*, and the pane lists everything a level brings, in groups of as many columns as their names fit. See [The Bar](RAID_WORLDS.md#the-bar) of the Raid World page.
 
 ### Notices
 
-The mod's invites and messages show among the Mod Framework's notices, in the corner you pick in *Options → Mods → Mod Framework → Notice Corner*, on the map, in menus and in battles. The invites that reach you, such as party invites, duel challenges, trade offers and teleport requests, from anywhere in the world, show as offers with *Accept* and *Decline* for as long as they stand. Messages show for a moment, such as a party member meeting enemies; "Enemies! \<name> is in a battle." stays as long as you stand still for that battle, and goes as soon as you may walk on. The notices hide while the World overview is open.
+The mod's invites and messages show among the Mod Framework's notices, in the corner you pick in *Settings → Display → Notice Corner*, on the map, in menus and in battles. The invites that reach you, such as party invites, duel challenges, trade offers and teleport requests, from anywhere in the world, show as offers with *Accept* and *Decline* for as long as they stand. Messages show for a moment, such as a party member meeting enemies; "Enemies! \<name> is in a battle." stays as long as you stand still for that battle, and goes as soon as you may walk on. The notices hide while a window of the Bar is open.
 
 **Y** accepts the first offer (a challenge only on the map) and **N** declines it, or click an offer's *Accept* or *Decline*. A declined invite's player reads that you declined, and it stays away until they invite you anew. The cancel key never answers an offer.
 
@@ -314,7 +314,7 @@ The mod's invites and messages show among the Mod Framework's notices, in the co
 
 ![A party of two at the casino, with the party box at the top right](images/party-casino.png)
 
-A party holds up to four players. Its leader is the player who made it: only they invite more and remove members (in the World overview). In a [Classic World](CLASSIC_WORLDS.md) the party plays its leader's story together; in a [Raid World](RAID_WORLDS.md) everyone plays the world's story, and a party gets the first places in each other's battles.
+A party holds up to four players. Its leader is the player who made it: only they invite more and remove members (in the Players window). In a [Classic World](CLASSIC_WORLDS.md) the party plays its leader's story together; in a [Raid World](RAID_WORLDS.md) everyone plays the world's story, and a party gets the first places in each other's battles.
 
 ### Forming a party
 
@@ -347,8 +347,8 @@ Your Formation screens show your whole team: your share of the Frontline as the 
 
 Everyone goes where they like. In a Classic World the leader's story scenes bring the party together, see [Story scenes](CLASSIC_WORLDS.md#story-scenes); in a Raid World, the world's story offers to take you along, see [The story](RAID_WORLDS.md#the-story).
 
-- **Teleport to the leader:** *Teleport to \<leader>* takes the place of *Invite to a party* at the top of the wheel, and the leader's row in the World overview offers it too. It brings you over as soon as you're free on the map.
-- **Teleport to another member:** *Ask to teleport to \<name>* in that member's row of the World overview; the leader asks this way too. They allow or decline it among the notices ("\<name> asks to teleport to you") or in your row of their World overview; once allowed, you come over as soon as you're free. A request stands for a minute, counted down above your head ("Asking \<name> to teleport (45 s) . . ."), and *Stop asking to teleport* in your own row takes it back.
+- **Teleport to the leader:** *Teleport to \<leader>* takes the place of *Invite to a party* at the top of the wheel, and the leader's row in the Players window offers it too. It brings you over as soon as you're free on the map.
+- **Teleport to another member:** *Ask to teleport to \<name>* in that member's row of the Players window; the leader asks this way too. They allow or decline it among the notices ("\<name> asks to teleport to you") or in your row of their Players window; once allowed, you come over as soon as you're free. A request stands for a minute, counted down above your head ("Asking \<name> to teleport (45 s) . . ."), and *Stop asking to teleport* in your own row takes it back.
 - **Busy when it's allowed:** an allowed teleport, to the leader or another member, waits up to a minute while you're in an event, a message or a menu, then lapses with "You were too busy to teleport to \<name>." Both teleports work in Classic and Raid Worlds alike.
 
 ## Co-op battles
@@ -370,8 +370,8 @@ When a battle starts for a party member, whether a random encounter, a wandering
 
 ## Duels
 
-- **Challenge** the players next to you with *Challenge to a duel* at the top right of the action wheel, or one player anywhere through the World overview. "Challenges you to a duel (B)" shows above your head on their screen for 15 seconds, and "Challenging to a duel (15 s) . . ." above your own head counts them down.
-- **Accept** in the wheel next to them, or in the World overview; accepting takes back a challenge of your own. "Waiting for \<name>'s duel (6 s) . . ." shows above your head until their game starts it. The duel is the same battle as a [PvP battle](#pvp-battles): your team against theirs, each commanding their own, and both games are put back as they were afterwards. The challenger's *PvP Backline* option decides whether the Backline takes part; a challenge "with Backline" says so.
+- **Challenge** the players next to you with *Challenge to a duel* at the top right of the action wheel, or one player anywhere through the Players window. "Challenges you to a duel (B)" shows above your head on their screen for 15 seconds, and "Challenging to a duel (15 s) . . ." above your own head counts them down.
+- **Accept** in the wheel next to them, or in the Players window; accepting takes back a challenge of your own. "Waiting for \<name>'s duel (6 s) . . ." shows above your head until their game starts it. The duel is the same battle as a [PvP battle](#pvp-battles): your team against theirs, each commanding their own, and both games are put back as they were afterwards. The challenger's *PvP Backline* option decides whether the Backline takes part; a challenge "with Backline" says so.
 - **Team duels:** when a party's leader duels, their whole party fights, and so does the other player's party when they lead one. Everyone gets ready on the map; the duel starts once all are ready, or after 10 seconds with those who are. The challenger reads "Getting the sides ready (10 s) . . ." above their head, everyone called "Ready for the duel (16 s) . . ." once they are. Each player brings their share of the Frontline and commands their own characters; a player alone brings their whole Frontline. The Backline stays out of a team duel. Whoever leaves the duel leaves their characters to the next player of their side.
 - **A script error** that stops your game in a duel ends it as fleeing does: you forfeit, and the other side wins.
 
@@ -379,8 +379,8 @@ When a battle starts for a party member, whether a random encounter, a wandering
 
 Trade items and gold with another player on your map. Nothing changes hands until you both confirm the same offers.
 
-- **Offer** a trade to the players next to you with *Trade* at the right of the action wheel, or to one player on your map through the World overview. "Wants to trade (B)" shows above your head on their screen for 15 seconds, or 60 when you picked them in the overview; "Offering a trade (15 s) . . ." above your own head counts them down.
-- **Accept** in the wheel next to them, in the World overview, or with **Y** among the notices; accepting takes back an offer of your own. "Waiting for \<name>'s trade (6 s) . . ." shows above your head until their game opens it. The trade screen opens for both of you.
+- **Offer** a trade to the players next to you with *Trade* at the right of the action wheel, or to one player on your map through the Players window. "Wants to trade (B)" shows above your head on their screen for 15 seconds, or 60 when you picked them in the Players window; "Offering a trade (15 s) . . ." above your own head counts them down.
+- **Accept** in the wheel next to them, in the Players window, or with **Y** among the notices; accepting takes back an offer of your own. "Waiting for \<name>'s trade (6 s) . . ." shows above your head until their game opens it. The trade screen opens for both of you.
 - **The screen:** both offers side by side at the top, yours at the left and the other player's at the right, which changes as they change it; below them the bag's tabs *Items*, *Weapons*, *Armor* and *Stones* with *Gold*, *Confirm* and *Cancel*, and your bag. The cursor starts on the *Items* tab; **Left** and **Right**, or a gamepad's shoulder buttons, pick a tab.
 - **Put your offer together:** in your bag, **Right** and **Left** offer one more or one fewer, **Q** and **W** ten (**Q** and **R** in the WASD layout), and confirm offers all or none; **Page Up** and **Page Down** page the bag. *Gold* opens a box to type the gold you offer, or step it with **Up** and **Down**; more than you have is lowered to what you have. To look through a long offer, move the cursor up into it.
 - **What can be traded:** everything in your bag but key items, also enchanted and socketed equipment, which arrives with all its enchantments and stones. Equipped items and items in the storehouse aren't offered; unequip or take them out first. A trade holds a few hundred enchanted copies at most; past that, confirming says "The offers hold too many items for one trade. Take some out."

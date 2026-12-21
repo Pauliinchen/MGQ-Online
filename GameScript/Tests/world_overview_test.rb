@@ -2,6 +2,23 @@
 #  world_overview_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Checked a click on the badge's room beside the Players plate
+#                            - Checked the four windows on the Mod Framework's Bar, which covers its own buttons, keys, badge and slots
+#                            - Checked the key each window button shows on its box, rebound and unbound
+#                            - Expected the buttons held back for the reason the stand-in of the Mod Framework's DLL gives
+#      Paulinchen  2026-12-20: Checked that the Bar holds the keybind of a button another mod appends
+#      Paulinchen  2026-12-15: Told the placed boxes where the mod reads them, through their handles
+#                            - Read the player's state by its values
+#      Paulinchen  2026-11-18: Placed the Bar at its default shape widened for the boxes of its window icons
+#      Paulinchen  2026-11-16: Placed the Bar where the framework puts its default shape
+#                            - Left the game's boxes beside the Bar to bar_room_test.rb
+#      Paulinchen  2026-11-15: Dropped the checks of key steps between the Bar's windows, as the Bar is mouse only
+#                            - Checked that the Players button asks the DLL for no players' lists
+#                            - Checked the Players, World, Quests and Unlocks windows through the Bar: its buttons, hotkeys, refusals, steps and tooltip
+#                            - Checked a button another mod appends to the Bar through UI.patch
+#                            - Checked the game's message, gold and key item windows standing on the Bar
+#      Paulinchen  2026-11-15: Checked the page hotkeys' lines as the WASD controls name them
+#      Paulinchen  2026-11-14: Checked the page hotkeys: open on a page, turn to another, close there, and refuse a page that is not there
 #      Paulinchen  2026-11-11: Dropped the checks of the shortening of places, which no box calls any more
 #      Paulinchen  2026-11-09: Read the World page's head values with their captions apart from its lines
 #                            - Dropped the marks of the groups' rows, which the DLL no longer writes
@@ -86,8 +103,8 @@
 #
 #----------------------------------------------------------------
 
-# Covers the World overview, world_overview.rbx and world_overview_pages.rbx: what the player tells
-# the others, the Players page's rows with their menus, the gate that keeps the window open, the
+# Covers the windows MGQ Online puts on the Mod Framework's Bar, world_overview.rbx and
+# world_overview_pages.rbx: their buttons, keybinds and refusals, what the player tells the others, the Players window's rows with their menus, the gate that keeps a window open, the
 # party box and the map box it feeds, the World, Quests and Unlocks pages' rows, heads and panes,
 # and the question box before leaving the party or removing a member. The DLL's models answer with
 # the values each check sets (overview_support.rb): the script tests check what goes to them and
@@ -258,10 +275,17 @@ require_relative "party_support"
 answer_party(rules_bridge)
 
 overview = MGQ_MpWorldOverview
+bar = Mod_Framework::Additions::Bar
+# Tells what a block logged: MGQ Online's lines, then the Mod Framework's Bar's, which go to the framework's log.
+logged_with_bar = lambda do |&block|
+  kept = $framework_log.size
+  logged_lines(&block) + $framework_log[kept..-1].grep(/\Abar: /)
+end
 
 # What the player tells the others: the DLL asks every three seconds in a world, and the script
 # reads the formation's highest level, a Raid World's Frontline's and the place in the story.
-check("the wheel's middle is the overview's globe", [MGQ_MpActions.wheel_options[:CENTER].text, MGQ_MpActions.wheel_options[:CENTER].icon], ["World (F11)", 3988])
+check("the wheel's middle is the Players window's, named with its key and its icon",
+      [MGQ_MpActions.wheel_options[:CENTER].text, MGQ_MpActions.wheel_options[:CENTER].icon], ["Players (O)", 187])
 $game_switches[4] = true
 $game_variables[1001] = 39
 $game_variables[1141] = 3
@@ -304,7 +328,7 @@ set_lists = lambda do |member_place, party|
 end
 set_lists.call("Ilias Village", false)
 
-# The Players page lays the players out by place as the DLL lines them up.
+# The Players window lays the players out by place as the DLL lines them up.
 other = { "id" => "other", "name" => "member", "map" => 5, "x" => 30, "y" => 30, "d" => 2, "scene" => "menu", "place" => "Ilias Village", "lv" => 12, "progress" => "1", "ping" => 40 }
 friend = { "id" => "friend", "name" => "Friend", "sprite" => "Hero03_cip", "index" => 1, "map" => 7, "x" => 1, "y" => 1, "d" => 2, "scene" => "battle", "place" => "Forest", "lv" => 30, "progress" => "2:ilias", "ping" => 250 }
 $inbox << entry("seat", 0) << entry("in", 2) << entry("message", 2, told(friend)) << entry("in", 3) << entry("message", 3, told(other))
@@ -317,25 +341,38 @@ check("a player's row", [friend_row.level, friend_row.story, friend_row.ping[0],
 check("the script asks again with the serial of the lists it holds, which the DLL answers with nothing while they stay",
       [overview.rows.size, $overviews.asked("overview.rows").last["serial"].nil?, overview.rows.size], [3, false, 3])
 
-# The UI layer's window and menu, as far as the overview's checks need them: UI.open of the overview
-# opens it as the window's setup and on_open do once its gate lets it, its close tells why as
-# on_close does, and UI.menu keeps its choices, its params and its block in $menu. How the layer
-# draws the overview is the in-game suite's (33_step9_overview_*.rb).
-class StandInOverview
-  # Closes the window, telling the overview why.
-  #
-  # @param why [Symbol, String] Why.
+# The Bar as the map shows it: the framework mounts the buttons MGQ Online put on it, in their order.
+bar.keep
+10.times { Mod_Framework::UI::Engine::Layer.frame }
+tree_frame
+# Lists the names of the buttons on the Bar now.
+on_bar = lambda { bar.instance_variable_get(:@buttons).select { |button| bar.on_bar?(button.window) }.map(&:name) }
+check("in a Classic world the Bar holds Players, World and Quests, Unlocks waiting for a Raid World", on_bar.call, %w[Players World Quests])
+
+# The UI layer's windows and menu, as far as the checks need them: UI.open of a window opens it as
+# its on_open does once its gate lets it; its close tells
+# its page and the Bar why, as on_close and UI.open's block do; UI.menu keeps its choices, its
+# params and its block in $menu. How the layer draws them is the in-game suite's.
+class StandInWindow
+  # The window's id.
+  attr_reader :id
+  # Opens a window of the Bar.
+  def initialize(klass, block)
+    @klass = klass
+    @block = block
+    @id = MGQ_MpWorldOverview::PAGES.assoc(klass::PAGE)[2]
+    MGQ_MpWorldOverview.opened(klass::PAGE)
+  end
+  # Closes the window, telling its page and the Bar why.
   def close(why = :script)
-    MGQ_MpWorldOverview.closed(why)
+    MGQ_MpWorldOverview.closed(@klass::PAGE)
+    @block.call(nil, why)
   end
 end
-Mod_Framework::UI.define_singleton_method(:open) do |klass, _params = {}, &_block|
-  next nil unless klass == MGQ_MpWorldOverview::WorldOverview && MGQ_MpWorldOverview.open_reason.nil?
+Mod_Framework::UI.define_singleton_method(:open) do |klass, params = {}, &block|
+  next nil if klass < MGQ_MpWorldOverview::OverviewWindow && MGQ_MpWorldOverview.open_reason
 
-  view = StandInOverview.new
-  MGQ_MpWorldOverview.start_page
-  MGQ_MpWorldOverview.opened(view)
-  view
+  StandInWindow.new(klass, block)
 end
 $menu = nil
 Mod_Framework::UI.define_singleton_method(:menu) { |choices, params = {}, &block| $menu = [choices, params, block]; true }
@@ -351,20 +388,59 @@ pick = lambda do |index, event|
 end
 # Closes the menu open without a choice.
 cancel_menu = lambda { block = $menu[2]; $menu = nil; block.call(nil, nil) }
-# Opens the overview as its hotkey has the framework do.
-open_overview = lambda { Mod_Framework::UI.open(MGQ_MpWorldOverview::WorldOverview) }
-# Closes the open overview as its window does, telling why.
-close_overview = lambda { |why| overview.instance_variable_get(:@view).close(why) }
-# Tells the headings and the names of the Players page's list.
+# Presses a button's hotkey in a frame of its own, as the map asks the Bar.
+press_hotkey = lambda do |name|
+  $pressed = MGQ_MpHotkeys.code(name)
+  bar.on_map
+  $pressed = nil
+end
+# Opens the Players window as a click on its button does, unless it is open.
+open_overview = lambda { bar.press(overview::PlayersWindow, "click") unless bar.open_window == overview::PlayersWindow }
+# Closes the window open as the framework does, telling why.
+close_overview = lambda { |why| bar.instance_variable_get(:@open)[1].close(why) }
+# Tells whether a window of the Bar is open.
+open_now = lambda { !bar.open_id.nil? }
+# Tells the headings and the names of the Players window's list.
 shown = lambda { overview.player_rows.map { |row| row[:heading] || row[:cells][1][:text] } }
 # Tells the place of a player's row in the list.
 row_named = lambda { |name| overview.player_rows.index { |row| row[:cells] && row[:cells][1][:text] == name } }
-# Opens the menu of a row of the Players page, as confirm on it does.
+# Opens the menu of a row of the Players window, as confirm on it does.
 submit = lambda { |index| overview.open_menu(overview.player_rows[index], index) }
+
+# The Bar's buttons: a hotkey opens its window, a click on another switches, the hotkey closes.
+opening = logged_with_bar.call { press_hotkey.call(:overview_players) }
+check("O opens the Players window, which the log says with the players online",
+      [bar.open_window, bar.open_id, overview.page, opening.grep(/bar: Players|overview: the Players/)],
+      [overview::PlayersWindow, :mgq_online_players, :players, ["overview: the Players window lists 3 player(s) online", "bar: Players (O) opened mgq_online_players by keybind"]])
+check("its tooltip names its key, and its key help no step to another window, as the Bar is mouse only",
+      [bar.tooltip(overview::PlayersWindow), overview.key_entries(:players).first], ["Players (O)", { :button => :C, :text => "invite, duel or trade" }])
+switching = logged_with_bar.call { bar.press(overview::QuestsWindow, "click") }
+check("a click on Quests switches to it in one step, one window open",
+      [bar.open_window, overview.page, switching.grep(/bar: /)],
+      [overview::QuestsWindow, :quests, ["bar: mgq_online_players closed: switching to Quests", "bar: Quests (L) switched from mgq_online_players to mgq_online_quests by click"]])
+closing = logged_with_bar.call { press_hotkey.call(:overview_quests) }
+check("its keybind closes it again", [open_now.call, overview.page, closing.grep(/bar: /)], [false, nil, ["bar: mgq_online_quests closed: Quests (L) by keybind"]])
+$sounds = []
+refusing = logged_with_bar.call { press_hotkey.call(:overview_unlocks) }
+check("V outside a Raid World buzzes and says Unlocks is not on the Bar", [open_now.call, $sounds, refusing.grep(/bar: /)],
+      [false, ["buzzer"], ["bar: Unlocks (V) refused by keybind: not on the Bar now"]])
+$game_message.busy = true
+$sounds = []
+refusing = logged_with_bar.call { press_hotkey.call(:overview_quests) }
+check("while a message shows every button dims with why, and a hotkey buzzes and logs it",
+      [bar.refusal, bar.tooltip(overview::QuestsWindow), open_now.call, $sounds, refusing.grep(/bar: /)],
+      [BAR_HELD, "Quests (L)\n#{BAR_HELD}", false, ["buzzer"], ["bar: Quests (L) refused by keybind: #{BAR_HELD}"]])
+$game_message.busy = false
+typing = while_typing { logged_with_bar.call { press_hotkey.call(:overview_quests) } }
+check("while the player types a hotkey's key is a letter: nothing opens and nothing is logged", [open_now.call, typing.grep(/bar: |hotkey/)], [false, []])
+MGQ_MpActions.wheel_options[:CENTER].run.call
+check("the action wheel's middle opens the Players window through the Bar, no menu open", [bar.open_id, overview.page, $menu], [:mgq_online_players, :players, nil])
+closing = logged_with_bar.call { $pressed = MGQ_MpHotkeys.code(:wheel); overview.on_map; $pressed = nil }
+check("the action wheel's keybind closes it, which the log says", [open_now.call, closing.grep(/bar: /)], [false, ["bar: mgq_online_players closed: the action wheel's keybind"]])
+
+# The Players window and its menus.
 opening = logged_lines { open_overview.call }
-check("the hotkey opens the overview on the Players page in a world, which the log says with the players online",
-      [overview.open?, overview.page, opening.grep(/overview: opened/)], [true, :players, ["overview: opened through its hotkey, 3 player(s) online"]])
-check("on the Players page, a heading per place and its players, the player's own row first", shown.call, ["Ilias Village", "Me (you)", "member", "Forest", "Friend"])
+check("on the Players window, a heading per place and its players, the player's own row first", shown.call, ["Ilias Village", "Me (you)", "member", "Forest", "Friend"])
 friend_cells = overview.player_rows[4][:cells]
 check("a player's row: what they do, their name, their party, their level, their story and their ping in its color",
       [friend_cells.map { |cell| cell[:icons] || cell[:text] }, friend_cells[5].values_at(:color, :align)],
@@ -393,45 +469,37 @@ check("a choice taken runs", [$party_calls.last, MGQ_MpCoop::Party.targets], [["
 submit.call(4)
 check("the menu then says the invite stands", menu.call.first[0], "Invited to party")
 cancel_menu.call
-check("closing the menu leaves the overview open", [$menu, overview.open?], [nil, true])
+check("closing the menu leaves the window open", [$menu, open_now.call], [nil, true])
 submit.call(1)
 check("the player's own menu stops the invite", menu.call.map(&:first), ["Stop inviting"])
 cancel_menu.call
-closing = logged_lines { close_overview.call(:cancel) }
-check("cancel closes the overview, which the log says", [overview.open?, closing.grep(/overview: closed/)], [false, ["overview: closed: cancel"]])
-open_overview.call
-$pressed = MGQ_MpHotkeys.code(:wheel)
-closing = logged_lines { overview.on_map }
-$pressed = nil
-check("the action wheel's hotkey closes the overview, which the log says",
-      [overview.open?, closing.grep(/overview: closed/)], [false, ["overview: closed: the action wheel's hotkey"]])
+closing = logged_with_bar.call { close_overview.call(:cancel) }
+check("cancel closes the window, which the log says", [open_now.call, closing.grep(/bar: /)], [false, ["bar: mgq_online_players closed: cancel"]])
 
-# The emote wheel keeps the overview shut, and a player nothing is offered with gets a menu that
-# says so.
-$emotes_open = true
-check("the overview stays shut while the emote wheel is open, its gate telling why", [open_overview.call, overview.open?, overview.open_reason], [nil, false, "a wheel is open"])
-$emotes_open = false
+# A player nothing is offered with gets a menu that says so.
 registered = MGQ_MpActions.offers.dup
 MGQ_MpActions.offers.clear
 check("a player nothing is offered with gets a menu that says so", overview.menu_options(friend_row).map { |option| [option.text, option.run] }, [["Nothing to do", nil]])
 MGQ_MpActions.offers.concat(registered)
 
-# An invite from a player elsewhere shows on their row and is accepted from the overview.
+# An invite from a player elsewhere shows on their row and is accepted from the Players window.
 $inbox << entry("message", 2, told(friend.merge("party" => "friend-p", "invite" => 1, "invite_to" => "me")))
 take_party("me-p", [], -1, "inviting" => true, "invite_ends" => 900, "targets" => ["friend"], "inviters" => [2], "parties" => { "me-p" => [1, -1], "friend-p" => [1, 2] })
 MGQ_MpOverworldSync.tick
-check("an invite naming the player is accepted from the overview", MGQ_MpCoop::Offers.peer_option(MGQ_MpOverworldSync::Peers.at(2)).text, "Accept party invite")
-# Finds the row of the player in a seat on the Players page.
+check("an invite naming the player is accepted from the Players window", MGQ_MpCoop::Offers.peer_option(MGQ_MpOverworldSync::Peers.at(2)).text, "Accept party invite")
+# Finds the row of the player in a seat on the Players window.
 row_at = lambda { |seat| overview.rows.find { |row| row.player != :me && row.player.seat == seat } }
 check("and shows on the inviter's row in place of the story", row_at.call(2).call[0], "Invites you to a party")
 check("but not on another player's", row_at.call(3).call, nil)
 check("outside a party the player's own row is white", [overview.rows.first.member, overview.party_rows], [false, []])
 
-# The Players tab marks the invite while another page shows; the inviter's menu takes it.
+# The Players button marks the invite while another window is open; the inviter's menu takes it.
+bar.press(overview::WorldWindow, "click")
+check("a call waits for the player, which marks the Players button while the World window is open", [overview.page, overview.call_waiting?], [:world, true])
+asked_rows = $overviews.asked("overview.rows").size
+overview::PlayersWindow.badge?
+check("the Players button, asked every frame, asks the DLL for no players' lists", $overviews.asked("overview.rows").size, asked_rows)
 open_overview.call
-overview.turned(:world)
-check("a call waits for the player, which marks the Players tab while the World page shows", [overview.page, overview.call_waiting?], [:world, true])
-overview.turned(:players)
 submit.call(row_named.call("Friend"))
 check("confirm on the inviter's row opens their menu with the invite to accept", menu.call.map(&:first), ["Accept party invite", "Duel"])
 $party_answer = party_view("friend-p", [MGQ_MpOverworldSync::Peers.at(2)], 2, "admitted_me" => false)
@@ -471,18 +539,17 @@ $pressed = MGQ_MpHotkeys.code(:party_box)
 MGQ_MpPartyBox.on_map
 check("then makes it full again", [MGQ_MpPartyBox.small?, $player_ini["party_box_small"]], [false, false])
 
-# The action wheel's middle opens the overview, and a choice that leaves closes it.
-MGQ_MpActions.wheel_options[:CENTER].run.call
-check("the action wheel's middle opens the overview on the Players page, no menu open", [overview.open?, overview.page, $menu], [true, :players, nil])
+# A choice that leaves closes the window.
+open_overview.call
 taken = []
 leaving = MGQ_MpActions::Option.new("Teleport to Friend", lambda { taken << :teleport }, nil, nil, true)
 friend_now = overview.rows.find { |row| row.name == "Friend" }
-closing = logged_lines { overview.choose(leaving, friend_now) }
-check("a choice that leaves runs and closes the overview", [taken, overview.open?, closing.grep(/overview: closed/)],
-      [[:teleport], false, ["overview: closed: the choice leaves it"]])
+closing = logged_with_bar.call { overview.choose(leaving, friend_now) }
+check("a choice that leaves runs and closes the window", [taken, open_now.call, closing.grep(/bar: /)],
+      [[:teleport], false, ["bar: mgq_online_players closed: the choice leaves it"]])
 
-# An event, a message or the chat box starting, or leaving the map, has the window's gate close the
-# overview, the log naming why.
+# An event, a message or the chat box starting, or leaving the map, has the window's gate close it,
+# the log naming why.
 open_overview.call
 $game_message.busy = true
 message_reason = overview.open_reason
@@ -496,8 +563,8 @@ map_frame
 check("a message, leaving the map and the chat box each have the gate answer why",
       [message_reason, scene_reason, MGQ_MpChat.typing?, overview.open_reason],
       ["an event, a message or the chat box took over", "the map was left", true, "an event, a message or the chat box took over"])
-closing = logged_lines { close_overview.call(overview.open_reason) }
-check("the log names the gate's answer", [overview.open?, closing.grep(/overview: closed/)], [false, ["overview: closed: an event, a message or the chat box took over"]])
+closing = logged_with_bar.call { close_overview.call(overview.open_reason) }
+check("the log names the gate's answer", [open_now.call, closing.grep(/bar: /)], [false, ["bar: mgq_online_players closed: an event, a message or the chat box took over"]])
 
 # Only the party's leader invites and removes.
 friend_peer = MGQ_MpOverworldSync::Peers.at(2)
@@ -637,8 +704,7 @@ $overviews.set("overview.world", page_of.call(["Each party plays its leader's st
 
 # Turning to the World page reads it.
 MGQ_MpChat.stop_typing
-open_overview.call
-overview.turned(:world)
+bar.press(overview::WorldWindow, "click")
 world = overview.model(:world)
 check("turning to the World page reads it, headed by the world's name with its type and difficulty, the DLL laying out the rest from the seats and the story the script hands",
       [overview.page, world.head.title, world.head.note, $overviews.asked("overview.world").last.values_at("seats", "story", "main"), world.head.fields, world.head.lines, world.rows],
@@ -671,7 +737,7 @@ level_40 = ["entry", ["Level 40", "Super Vibro Blade", nil, false, nil], ["level
 unlocks_head = { "title" => "Catch-up EXP", "note" => "Your level 30" }
 unlocks_folded = page_of.call(["Starts once the world's story raises the level cap."], [passed_fold, coming_fold, level_25, level_40], [0, 1, 2, 3], unlocks_head)
 $overviews.set("overview.unlocks", unlocks_folded)
-overview.turned(:unlocks)
+overview.opened(:unlocks)
 unlocks = overview.model(:unlocks)
 check("in a Raid World the Unlocks page, the DLL laying it out from the levels the script hands",
       [overview.page, $overviews.asked("overview.unlocks").last, unlocks.head.title, unlocks.head.note, unlocks.head.lines, unlocks.head.grid],
@@ -734,7 +800,7 @@ boss_row = lambda do |section, name, share, parts, defeated, by, tier|
 end
 bandits = boss_row.call("Part 1", "Four bandits", "100%", 1_000_000, false, nil, "Tier 9: enemies have HP x5.")
 $overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (1)", nil, false, nil], ["fold", "Part 1", "Part 1 (1)", true]], bandits], [0, 1], "fields" => [online, ["Story", "Part 2"]]))
-overview.turned(:world)
+overview.opened(:world)
 world = overview.model(:world)
 sections = MGQ_MpRaidBosses.sections
 asked_world = $overviews.asked("overview.world").last
@@ -867,7 +933,7 @@ $raid = true
 $data_actors[540] = LooksActor.new(540, "Amira", "Civlian01_cip", 0, "amira_fc1", 0)
 $data_actors[56] = LooksActor.new(56, "Rami", "Evil01_cip", 5, "rami_fc", 1)
 overview.instance_variable_set(:@looks_by_name, nil)
-overview.turned(:quests)
+overview.opened(:quests)
 quests = overview.model(:quests)
 check("the Quests page heads Amira by her map sprite with the main quest's first sentence, the whole quest in the pane of the head",
       [overview.page, quests.head.title, quests.head.lines, quests.head.actor.equal?($data_actors[540]), overview.image_of(quests.head.actor), overview.pick_pane(quests, :head).lines],
@@ -903,7 +969,7 @@ $overviews.set("overview.quests", page_of.call(["None right now."], [["fold", [n
 overview.fold(:quests, "side", false)
 check("the quest groups fold too, through the DLL", [$overviews.asked("overview.fold").last, overview.entry_row(overview.model(:quests).rows.first)[:open]],
       [{ "page" => "quests", "key" => "side", "open" => false }, false])
-overview.turned(:world)
+overview.opened(:world)
 $frame = $frame.to_i + overview::READ_FRAMES
 $overviews.set("overview.quest_walk", walked)
 $data_common_events = nil
@@ -946,11 +1012,12 @@ check("its pane: its section, its tier, a gauge with its share and who last hurt
       ["Queen Harpy", nil, [[:text, "Part 1"], [:text, "Tier 9: enemies have HP x5."], [:gauge, 0.4, "40%"], [:text, "Last hurt by Player A."]]])
 check("the title says the world's name, its type and difficulty after it, and the party", [overview.world_name, overview.title_tail, overview.party_text],
       ["Test World", " | Raid | Hard", "Party 2 / 4"])
-check("the invite from afar still waits on the Players page, which marks its tab while the World page shows", overview.call_waiting?, true)
+check("the invite from afar still waits in the Players window, which marks its button while the World window is open",
+      [overview.page, overview::PlayersWindow.badge?, bar.badge?(overview::PlayersWindow)], [:world, true, true])
 $inbox << entry("message", 2, told(friend.merge("party" => "friend-p", "invite" => 0)))
 take_party("me-p2", [member_peer])
 MGQ_MpOverworldSync.tick
-check("without a call the tab has no mark", overview.call_waiting?, false)
+check("without a call the button has no mark", overview::PlayersWindow.badge?, false)
 $pools = {}
 $raid = false
 
@@ -975,7 +1042,7 @@ open_overview.call
 submit.call(row_named.call("Me (you)"))
 check("the player's own menu offers to leave", menu.call.first[0], "Leave the party")
 pick.call(0, nil)
-check("leaving asks first, closing the menu, and the overview stays", [confirm.open?, confirm.instance_variable_get(:@question), menu.call, overview.open?], [true, "Leave the party?", nil, true])
+check("leaving asks first, closing the menu, and the window stays", [confirm.open?, confirm.instance_variable_get(:@question), menu.call, open_now.call], [true, "Leave the party?", nil, true])
 answer_confirm(false)
 check("no keeps the party", [confirm.open?, MGQ_MpCoop::Party.id.nil?], [false, false])
 leave_option = MGQ_MpCoop::Offers.party_options(true).first
@@ -991,11 +1058,12 @@ notices = MGQ_MpOverworldSync::Status.lines.size
 answer_confirm(true)
 check("yes once the party dissolved under the box leaves nothing, so nothing says so", [confirm.open?, MGQ_MpOverworldSync::Status.lines.size], [false, notices])
 
-# Outside a world the hotkey opens the overview too, as Single player, on the Quests page.
+# Outside a world the Bar holds Quests alone: L opens it, U buzzes.
 $open = false
-open_overview.call
-check("outside a world the hotkey opens the overview on the Quests page, titled Single player",
-      [overview.open?, overview.page, overview.world_name, overview.title_tail], [true, :quests, "Single player", ""])
+refusing = logged_with_bar.call { press_hotkey.call(:overview_world) }
+press_hotkey.call(:overview_quests)
+check("in single player the Bar holds Quests, which L opens, and U says World is not on the Bar",
+      [on_bar.call, bar.open_id, overview.page, refusing.grep(/bar: /)], [%w[Quests], :mgq_online_quests, :quests, ["bar: World (U) refused by keybind: not on the Bar now"]])
 $open = true
 check("a world opening under it has the gate close it", overview.open_reason, "a world opened")
 close_overview.call(overview.open_reason)

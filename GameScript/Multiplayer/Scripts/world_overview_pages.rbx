@@ -31,8 +31,8 @@
 #
 #----------------------------------------------------------------
 
-# The World overview's pages laid out with a head, a list and a reading pane: the World page, the
-# Quests page and a Raid World's Unlocks page, each a page view of the Mod Framework's UI layer
+# The Bar's windows laid out with a head, a list and a reading pane: the World window, the
+# Quests window and a Raid World's Unlocks window, each a page view of the Mod Framework's UI layer
 # (OverviewPage). The DLL lays each page out (OverviewPages in MGQOnline.Game) from what the script
 # reads of the game; the script adds the pictures and the panes that name the game's things, and the
 # view shows it and tells the folds.
@@ -530,7 +530,7 @@ module MGQ_MpWorldOverview
     portraits == FACES && !actor.face_name.to_s.empty? ? :face : :sprite
   end
 
-  # An own page of the overview, World, Quests or Unlocks: a page view of a head, the model's rows
+  # The page of the World, Quests or Unlocks window: a page view of a head, the model's rows
   # in their groups, and a reading pane of the entry or the head picked.
   class OverviewPage < UI::Component
     # Side of a portrait or an icon in the head.

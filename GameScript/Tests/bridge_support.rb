@@ -2,6 +2,7 @@
 #  bridge_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Stood in for the shapes and the held back buttons of the Mod Framework's Bar
 #      Paulinchen  2026-12-15: Stood in for the events the DLL's frame posts once they changed
 #      Paulinchen  2026-11-07: Typed into a text box of the Mod Framework while a block runs
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
@@ -606,6 +607,7 @@ def open_fake_ui(&typed)
   FakeWheels.new(fake, ui)
   FakeLayout.new(fake)
   answer_framework_ini(fake)
+  answer_bar(fake)
   StandInConfirm.install
   open_framework(fake)
   MGQ_Multiplayer::Bridge.open(fake)
@@ -637,6 +639,23 @@ def answer_framework_ini(fake)
   $framework_ini ||= {}
   fake.answer("ini.read") { |(_path)| $framework_ini.dup } unless fake.instance_variable_get(:@handlers).key?("ini.read")
   fake.answer("ini.write") { |(_path, values)| $framework_ini = values.dup; true } unless fake.instance_variable_get(:@handlers).key?("ini.write")
+end
+
+# Why the stand-in of the Mod Framework's DLL holds the Bar back while the map is not free.
+BAR_HELD = "Not now."
+
+# Answers the Bar of the Mod Framework's UI Additions on a FakeBridge as its DLL does: one strip
+# along the bottom with the measures its groups draw with, held back with BAR_HELD while an event
+# runs, anything types or a wheel or a dialog is open.
+#
+# @param fake [FakeBridge] The bridge.
+def answer_bar(fake)
+  shape = { "size" => [520, 32], "slots" => [10, 1, 278], "icons" => [117, 1], "frames" => [94, 1], "stacked" => false, "beside" => false }
+  measures = { "slot" => 26, "line" => 28, "frame" => 30, "cell_gap" => 2, "border" => 6, "first_gap" => 10, "second_gap" => 9, "flat_gap" => 8 }
+  fake.answer("ui.bar.shapes") do |_request|
+    { "edges" => { "bottom" => [[520, 32, "10x1 side"]] }, "shapes" => { "10x1 side" => shape }, "default" => [520, 32, "10x1 side"], "measures" => measures }
+  end
+  fake.answer("quickslots.gate") { |gates| !gates["map_free"] || gates["typing"] || gates["busy"] ? BAR_HELD : nil }
 end
 
 # Registers the boxes the scripts registered while the bridge was still closed once more, as the

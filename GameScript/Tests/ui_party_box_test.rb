@@ -2,6 +2,8 @@
 #  ui_party_box_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
+#      Paulinchen  2026-11-15: Hid the box under a window of the Bar, as under the World overview before
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Read the rows the box lists, leaving what it shows to the in-game suite
 #                            - Named M as the size hotkey in its checks
@@ -76,7 +78,7 @@ $sections = [party, []]
 $raid = false
 $overview_open = false
 MGQ_MpPartyBox.define_singleton_method(:sections) { $sections }
-MGQ_MpWorldOverview.define_singleton_method(:open?) { $overview_open }
+Mod_Framework::Additions::Bar.define_singleton_method(:open_id) { $overview_open ? :mgq_online_players : nil }
 MGQ_MpCoop.define_singleton_method(:in_party?) { true }
 
 box = MGQ_MpPartyBox
@@ -135,12 +137,12 @@ check("small, the rows without levels and places", lines.call.map { |line| line[
       [[long_name, "999 ms"], ["Me", "40 ms"], ["Stranger", "80 ms"]])
 MGQ_MpPartyBox.instance_variable_set(:@small, false)
 
-# Hiding while the World overview is open or nobody is listed.
+# Hiding while a window of the Bar is open or nobody is listed.
 read.call
 check("it shows while it lists anyone", MGQ_MpPartyBox.hidden?, false)
 $overview_open = true
 box.serial
-check("the World overview hides it at once", MGQ_MpPartyBox.hidden?, true)
+check("a window of the Bar hides it at once", MGQ_MpPartyBox.hidden?, true)
 $overview_open = false
 box.serial
 $sections = [[], []]
@@ -186,6 +188,6 @@ check("a click on the size hint makes it small too", MGQ_MpPartyBox.small?, true
 $overview_open = true
 refused = logged_lines { MGQ_MpPartyBox.click_size }
 $overview_open = false
-check("with the hotkey's refusals, logged", [MGQ_MpPartyBox.small?, refused.grep(/World overview/).size], [true, 1])
+check("with the hotkey's refusals, logged", [MGQ_MpPartyBox.small?, refused.grep(/a Bar window is open/).size], [true, 1])
 MGQ_MpPartyBox.click_size
 check("a click again makes it full", [MGQ_MpPartyBox.small?, $player_ini["party_box_small"]], [false, false])

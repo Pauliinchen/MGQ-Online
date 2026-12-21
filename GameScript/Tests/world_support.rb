@@ -2,7 +2,10 @@
 #  world_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Left the Bar, its quickslots and the game's windows it placed to the Mod Framework
 #      Paulinchen  2026-12-09: Took the game's rectangle from framework_support.rb
+#      Paulinchen  2026-11-15: Loaded ui_quickslots.rbx and ui_party_frames.rbx after ui_bar.rbx
+#                            - Loaded ui_bar.rbx and stood in for the game's message, gold and key item windows it places
 #      Paulinchen  2026-11-06: Held a key while it is pressed and triggered it the same all frame, as the Mod Framework's keys do
 #                            - Dropped the stand-ins of the mouse and the held buttons, which no check reads
 #                            - Reached the Mod Framework's engine under its own name
@@ -77,9 +80,11 @@ class Game_Message; attr_accessor :busy, :visible; def busy?; @busy; end; end
 # Stands in for the map's interpreter, which never runs.
 class Interpreter; def running?; false; end; end
 # Stands in for the map scene, which allows a change of scene unless $scene_change_ok is false.
-class Scene_Map; def update; end; def update_scene; end; def scene_changing?; false; end; def scene_change_ok?; $scene_change_ok != false; end; end
+class Scene_Map; def update; end; def update_scene; end; def terminate; end; def scene_changing?; false; end; def scene_change_ok?; $scene_change_ok != false; end; end
 # Stands in for the game's window base unless a test defined one already.
 class Window_Base; def initialize(*); end; end unless defined?(Window_Base)
+# Stands in for a window's place and size.
+class Window_Base; attr_accessor :y, :height; end
 # Stands in for the battle scene.
 class Scene_Battle; def update_basic; end; end
 # Stands in for the battle's spriteset.
@@ -207,6 +212,7 @@ load_script "core_hotkeys"
 load_script "ui_online"
 load_script "overworld_sync"
 load_script "ui_actions"
+load_script "ui_party_frames"
 load_script "ui_chat"
 load_script "overworld"
 load_script "coop"

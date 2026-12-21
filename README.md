@@ -10,7 +10,7 @@ Play Monster Girl Quest! Paradox RPG together with friends over the internet, wi
   <img src="docs/images/action-wheel.png" alt="Two players in a world, with the action wheel open" width="48%">
   <img src="docs/images/chat.png" alt="The open chat, with its tabs and an unread Party tab glowing" width="48%">
   <img src="docs/images/world-list.png" alt="The world screen, with the list of worlds and a world's details" width="48%">
-  <img src="docs/images/quests.png" alt="The World overview's Quests page, with the main quest next to Amira, the side and companion quests, and the picked quest's whole text" width="48%">
+  <img src="docs/images/quests.png" alt="The Quests window, with the main quest next to Amira, the side and companion quests, and the picked quest's whole text" width="48%">
 </p>
 
 - **Worlds:** up to 32 players on the same maps, with emotes, and windows on the Mod Framework's Bar for everyone online and your quests under way: the main quest, Amira's side quests and your companions' requests. A world is *Classic*, where each party plays its own story, or a *Raid World*.
@@ -23,7 +23,7 @@ Play Monster Girl Quest! Paradox RPG together with friends over the internet, wi
 - **Duels:** your team against a friend's, live, inside a world.
 - **Trading:** swap items, equipment, stones and gold with a player on your map; a disconnect never loses or copies anything.
 - **World mods:** a world names the mods it needs, in the versions its creator has, and entering it installs them from the [website](https://mgqonline.org/mods) through the Mod Framework.
-- **Your interface:** the mod is drawn by the Mod Framework and wears its look, and every box of the mod moves and resizes while you hold the left **Alt**. The Leader HUD and the World overview show your characters' pictures.
+- **Your interface:** the mod is drawn by the Mod Framework and wears its look, and every box of the mod moves and resizes while you hold the left **Alt**. The windows it puts on the Mod Framework's Bar show your characters' pictures.
 
 Worlds, Raid Worlds, parties and co-op battles are a **prototype**: expect bugs, and please [report them](https://github.com/Pauliinchen/MGQ-Online/issues/new?template=bug_report.yml).
 
@@ -64,10 +64,10 @@ While the mod is installed, the game keeps running when its window is in the bac
 
 | Keybind | What it does |
 |---|---|
-| **B** | Action wheel: invite, duel, trade, chat, report a bug, teleport to the leader (other members from the World overview) |
+| **B** | Action wheel: invite, duel, trade, chat, report a bug, teleport to the leader (other members from the Players window) |
 | **T** | Chat: **/g** everyone, **/m** your map, **/p** your party, **/w** one player, **/help** |
 | **E** | Emote wheel (**G** in the WASD layout) |
-| **F11** | World overview, in a world and in single player |
+| **O** / **U** / **L** / **V** | The Players, World, Quests or Unlocks window on the Mod Framework's Bar, by default at the bottom of the map |
 | **Y** / **N** | Accept / decline the first invite among the notices, or answer a question box |
 | **M** | Make the party box small or full; in a raid boss battle, shrink the boss's HP bar to the bars alone or back |
 | **J** | Join the battle of a player next to you in a Raid World, fight a raid boss alongside a full boss battle, or fight a raid boss again where it beat you |

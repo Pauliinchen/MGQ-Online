@@ -2,10 +2,15 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Named the key bound to an action as a button shows it, empty while none is bound
+#                            - Left the Quickslot 1 to 10 keybinds to the Mod Framework's Bar
 #      Paulinchen  2026-11-16: Removed the Leader HUD Size keybind, whose size Alt and drag sets now
-#      Paulinchen  2026-11-15: Called the hotkeys keybinds in the help players read
+#      Paulinchen  2026-11-15: Added the Quickslot 1 to 10 keybinds on 1 to 0, which the Bar reads
+#                            - Called the hotkeys keybinds in the help players read
 #                            - Renamed the Report a Bug hotkey Bug Report
-#      Paulinchen  2026-11-14: Gave the Emote Wheel G in the WASD layout, where E confirms
+#                            - Folded the World Overview hotkey into Players on O and named the page hotkeys after the windows of the Bar, which reads them
+#      Paulinchen  2026-11-14: Added the Players, World, Quests and Unlocks Page hotkeys, which tell their presses to the script that listens
+#                            - Gave the Emote Wheel G in the WASD layout, where E confirms
 #      Paulinchen  2026-11-06: Read whether a mod types through the UI layer
 #                            - Moved the Party Box Size hotkey from Tab to M
 #      Paulinchen  2026-10-31: Defined the hotkeys through the Mod Framework, whose own Accept and Decline the notices read
@@ -58,8 +63,14 @@ module MGQ_MpHotkeys
                          "The keybind that opens and closes the action wheel on the map of a world."),
     :chat => Hotkey.new(:mgq_online_chat, 0x54, "key_chat", "Chat",
                         "The keybind that opens the chat box of a world, on the map and in battles."),
-    :overview => Hotkey.new(:mgq_online_overview, 0x7A, "key_overview", "World Overview",
-                            "The keybind that opens and closes the World overview, in a world and in single player."),
+    :overview_players => Hotkey.new(:mgq_online_overview_players, 0x4F, "key_overview_players", "Players",
+                                    "The keybind that opens and closes the Players window: the players online in your world. In a world."),
+    :overview_world => Hotkey.new(:mgq_online_overview_world, 0x55, "key_overview_world", "World",
+                                  "The keybind that opens and closes the World window. In a world."),
+    :overview_quests => Hotkey.new(:mgq_online_overview_quests, 0x4C, "key_overview_quests", "Quests",
+                                   "The keybind that opens and closes the Quests window."),
+    :overview_unlocks => Hotkey.new(:mgq_online_overview_unlocks, 0x56, "key_overview_unlocks", "Unlocks",
+                                    "The keybind that opens and closes the Unlocks window. In a Raid World."),
     :emotes => Hotkey.new(:mgq_online_emotes, 0x45, "key_emotes", "Emote Wheel",
                           "The keybind that opens and closes the emote wheel on the map of a world: jump, or show a balloon above your character.", 0x47),
     :party_box => Hotkey.new(:mgq_online_party_box, 0x4D, "key_party_box", "Party Box Size",
@@ -81,7 +92,7 @@ module MGQ_MpHotkeys
 
   # Defines every hotkey of HOTKEYS through the Mod Framework.
   def self.define_all
-    refused = HOTKEYS.reject do |_, hotkey|
+    refused = HOTKEYS.reject do |_name, hotkey|
       options = { :key => hotkey.key, :name => GROUP + hotkey.name, :help => hotkey.help, :store => MGQ_Multiplayer::Player,
                   :setting => hotkey.setting, :log => self }
       options[:wasd_key] = hotkey.wasd_key if hotkey.wasd_key
@@ -168,6 +179,16 @@ module MGQ_MpHotkeys
   # @return [String] The key's name, such as "T".
   def self.label(name)
     Mod_Framework::Hotkeys.label(action(name))
+  end
+
+  # Names the key bound to a Mod Framework action as a button or a slot shows it on itself and in
+  # its tooltip, MGQ Online's and another mod's alike.
+  #
+  # @param action [Symbol, nil] The action, nil for a button without one.
+  # @return [String] The key's name, such as "O"; empty while no key is bound.
+  def self.bound_key(action)
+    key = action ? Mod_Framework::Hotkeys.label(action).to_s : ""
+    key == Mod_Framework::Options::Keys::NONE ? "" : key
   end
 end
 

@@ -3,6 +3,8 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Named the kinds of a Classic leader story's revision, a member's run numbers and open runs, and whether a member is inside a scene of their own
+//      Paulinchen  2026-11-16: Named the kind of the first characters a state tells in place of the lead character, HP and MP
+//      Paulinchen  2026-11-15: Named the kinds of the lead character, HP and MP a state tells for the party frames
 //      Paulinchen  2026-11-05: Read whether a telling moves the world's story on as a flag
 //                            - Named the kinds of the relay's pushes of a world's difficulty, raid bosses and mods rule
 //                            - Created
@@ -159,6 +161,9 @@ public static class MessageFields
         ["trail"] = MessageFieldKind.Value,
         ["emote"] = MessageFieldKind.Number,
         ["sq"] = MessageFieldKind.Number,
+
+        // The first characters a state tells for the party frames, each a list of its fields.
+        ["front"] = MessageFieldKind.Value,
 
         // What the relay pushes of a world's settings: its difficulty, whether its story bosses
         // fight as raid bosses and whether it turns other mods off.

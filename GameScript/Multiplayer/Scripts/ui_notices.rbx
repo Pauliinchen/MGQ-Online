@@ -2,6 +2,8 @@
 #  ui_notices.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
+#      Paulinchen  2026-11-15: Hid the stack while any window of the Bar is open, as it hid under the World overview
 #      Paulinchen  2026-11-06: Showed the messages as toasts and the invites as offers of the Mod Framework's notice stack through its UI layer
 #      Paulinchen  2026-11-01: Built the box on the Mod Framework's notification box, keeping the invites, the world's messages and the World overview here
 #                            - Left the notice that the Mod Framework's settings cannot be read to the Mod Framework
@@ -39,7 +41,7 @@
 # reach the player in a world from wherever they were sent, offers listed by their sender's name
 # through MGQ_MpActions.offers; the messages the other scripts post under the names they know,
 # toasts at the corner the player picks; and the rules of a world: what was posted in a world goes
-# when it closes, and the stack hides while the World overview is open. MGQ Online draws nothing
+# when it closes, and the stack hides while a window of the Bar is open. MGQ Online draws nothing
 # of it.
 #
 # It must never interrupt the game, so every entry point rescues.
@@ -53,8 +55,8 @@ module MGQ_MpNotices
   # The group of what was posted in a world, which goes when the world closes.
   WORLD_GROUP = :mgq_online_world
 
-  # The name the World overview hides the stack under.
-  OVERVIEW = :mgq_online_overview
+  # The name a window of the Bar hides the stack under.
+  BAR_WINDOW = :mgq_online_bar_window
 
   # Frames in a second, which the callers count a message's time in.
   FRAMES_PER_SECOND = 60
@@ -127,20 +129,20 @@ module MGQ_MpNotices
   end
 
   # Tells whether the stack shows in the scene running: not on the title, the game over or a novel
-  # scene, nor while the World overview is open.
+  # scene, nor while a window of the Bar is open.
   #
   # @return [Boolean] Whether it does.
   def self.shown?
     scene = SceneManager.scene
     hidden = [:Scene_Title, :Scene_Gameover, :Scene_Novel].any? { |name| Object.const_defined?(name) && scene.is_a?(Object.const_get(name)) }
-    !hidden && !overview_open?
+    !hidden && !bar_window_open?
   end
 
-  # Tells whether the World overview is open over the map, which hides the stack.
+  # Tells whether a window of the Bar is open over the map, which hides the stack.
   #
-  # @return [Boolean] Whether it is.
-  def self.overview_open?
-    SceneManager.scene.is_a?(Scene_Map) && MGQ_MpWorldOverview.open? ? true : false
+  # @return [Boolean] Whether one is.
+  def self.bar_window_open?
+    SceneManager.scene.is_a?(Scene_Map) && Mod_Framework::Additions::Bar.open_id ? true : false
   end
 
   # Lists the invites that stand in the world open, by their sender's name, as offers of the stack.
@@ -193,7 +195,7 @@ end
 
 begin
   Mod_Framework::UI.offers(MGQ_MpNotices::SOURCE, :log => MGQ_MpNotices) { MGQ_MpNotices.invites }
-  Mod_Framework::UI.notices_hidden_while(MGQ_MpNotices::OVERVIEW) { MGQ_MpNotices.overview_open? }
+  Mod_Framework::UI.notices_hidden_while(MGQ_MpNotices::BAR_WINDOW) { MGQ_MpNotices.bar_window_open? }
   MGQ_MpOverworldSync.on_tick { |in_world| MGQ_MpNotices.tick(in_world) }
 rescue => e
   MGQ_MpNotices.log("overworld sync FAILED: #{e.class}: #{e.message}")

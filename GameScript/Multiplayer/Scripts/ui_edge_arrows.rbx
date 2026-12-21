@@ -4,6 +4,8 @@
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the DLL what the arrows read of the map only once it changed and took its picks as it tells them
+#      Paulinchen  2026-11-16: Left keeping the arrows clear of the Bar on any edge to the framework's markers
+#      Paulinchen  2026-11-15: Kept the arrows above the Bar at the bottom of the screen
 #      Paulinchen  2026-11-06: Made each arrow a marker of the Mod Framework's UI layer
 #      Paulinchen  2026-11-01: Made each arrow a marker of the Mod Framework, the players picked and logged by the DLL
 #                            - Hid the arrows while any mod's screen holds the game, as the Mod Framework tells
@@ -37,6 +39,11 @@ module MGQ_MpEdgeArrows
 
   # How the plate reads: the name, then the tiles away.
   LABEL = "%s %d"
+
+  # The room an arrow keeps from the edges of the room the docks leave, in units of 4 px as [top,
+  # right, bottom, left]: the framework's 3.5 everywhere, since markers keep clear of the Bar on
+  # any edge by themselves.
+  MARGIN = [3.5, 3.5, 3.5, 3.5]
 
   # The seats of the players the DLL picked last, nearest first.
   @seats = []
@@ -153,7 +160,7 @@ module MGQ_MpEdgeArrows
     # Describes the arrow.
     def render
       marker target: -> { tile }, text: -> { MGQ_MpEdgeArrows.label_of(peer) }, color: -> { MGQ_MpPlayerColor.role(peer) },
-             hide_while: -> { !MGQ_MpEdgeArrows.hidden_reason.nil? }
+             hide_while: -> { !MGQ_MpEdgeArrows.hidden_reason.nil? }, margin: MARGIN
     end
 
     private
