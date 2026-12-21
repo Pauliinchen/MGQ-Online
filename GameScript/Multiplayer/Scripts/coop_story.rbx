@@ -2,6 +2,7 @@
 #  coop_story.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-20: Caught a member as far along as the leader up with the key, job and race items of the leader's story alone
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote the leader's kept values and the route's side switches through the story's one writer past the game's setters
@@ -99,11 +100,12 @@
 # is the one truth: its changes reach the members by value, a member's writes of it go to the
 # leader as requests, and what each run of the leader's gives reaches every member who follows the
 # story by replaying the run in their own game (coop_events.rbx hand_entry). A member as far along
-# as the leader keeps what they play together. A member behind the leader keeps the leader's story
-# and catches up once with its history from before the log, as a Raid World's history: the frozen
-# rows the leader's story is past and theirs is not, of their own side, the world chests and the key
-# items' party chests the leader's story opened, played in their own game, and the closures of their
-# own keys. Nothing is copied from what the leader holds. Every decision of this is the DLL's
+# as the leader keeps what they play together, and gets the key, job and race items of the leader's
+# history. A member behind the leader keeps the leader's story and catches up once with its history
+# from before the log, as a Raid World's history: the frozen rows the leader's story is past and
+# theirs is not, of their own side, the world chests the leader's story opened, played in their own
+# game, the key, job and race items by silent runs of the events that gave them, and the closures of
+# their own keys. Nothing is copied from what the leader holds. Every decision of this is the DLL's
 # (ClassicStory, CatchupEngine.Classic, SidePick, KeyItemLoan, ClassicMerge); this script hooks in,
 # asks and carries out the answers.
 # A member not synced plays their own story throughout, while still sharing the party. What is the
@@ -1122,17 +1124,22 @@ module MGQ_MpCoopStory
   # Catches a member who starts following the leader's story up with the leader's history from
   # before the log, which no run of the leader's reaches them with, as a Raid World's history, when
   # the DLL answered they catch up: what the one catch-up engine answers in its Classic settings
-  # (CatchupEngine.Classic in the DLL), carried out in their own game. From then on every run of the
-  # leader's story reaches them by replay, so a member as far along or ahead catches up with nothing.
+  # (CatchupEngine.Classic in the DLL), carried out in their own game. A member as far along as the
+  # leader gets the key, job and race items of the leader's history alone (#100). From then on every
+  # run of the leader's story reaches them by replay, so a member ahead catches up with nothing.
   #
   # @param leader [MGQ_MpOverworldSync::Peers::Peer] The leader.
   def self.catch_up(leader)
-    unless catches_up?
-      return log("no catch-up with #{MGQ_MpOverworldSync.who(leader)}'s story: the player is #{@mode['mode'] == 'keep' ? 'as far along as' : 'ahead of'} the leader, so the leader's runs from now on bring all they get")
+    who = MGQ_MpOverworldSync.who(leader)
+    if catches_up?
+      log("catching up with #{who}'s story by the frozen rows, the player was behind")
+      take_rows(leader)
+    elsif @mode['mode'] == 'keep'
+      log("catching up with the key, job and race items of #{who}'s story alone, the player is as far along as the leader")
+      take_rows(leader, true)
+    else
+      log("no catch-up with #{who}'s story: the player is ahead of the leader, so the leader's runs from now on bring all they get")
     end
-
-    log("catching up with #{MGQ_MpOverworldSync.who(leader)}'s story by the frozen rows, the player was behind")
-    take_rows(leader)
   end
 
   # Catches the member up again once they answered a choice the leader's story is past, whose rows
@@ -1151,15 +1158,17 @@ module MGQ_MpCoopStory
   # anything twice.
   #
   # @param leader [MGQ_MpOverworldSync::Peers::Peer] The leader.
-  def self.take_rows(leader)
-    answer = rows_due
+  # @param items_only [Boolean] Whether the member is as far along as the leader, who gets the key,
+  #   job and race items alone.
+  def self.take_rows(leader, items_only = false)
+    answer = rows_due(items_only)
     return unless answer
 
     @catchup_notes = answer["ledger"] if answer["ledger"]
     learned = []
     joined = []
     items = []
-    chests = 0
+    runs = 0
     Array(answer["actions"]).each do |name, *fields|
       case name
       when "give"
@@ -1171,15 +1180,15 @@ module MGQ_MpCoopStory
       when "teach" then MGQ_MpStoryState.teach(fields[0], fields[1])
       when "class" then MGQ_MpStoryState.give_class(fields[0], fields[1], fields[2])
       when "replay"
-        chests += 1
-        MGQ_MpStoryReplay.derive(fields[0], "the leader's story ran #{fields[0]['chest']} before the player followed it")
+        runs += 1
+        MGQ_MpStoryReplay.derive(fields[0], "the leader's story ran #{fields[0]['chest'] || fields[0]['site']} before the player followed it")
       when "log" then log(fields[0].gsub(/\{actor:(\d+)\}/) { MGQ_MpStoryState.actor_label($1.to_i) })
       end
     end
     learned.compact!
     joined.compact!
     items.compact!
-    log("caught up: learned #{learned.size} skills, #{joined.size} companions joined, got #{items.size} items, #{chests} chests play")
+    log("caught up: learned #{learned.size} skills, #{joined.size} companions joined, got #{items.size} items, #{runs} runs play")
     name = leader.state["name"]
     MGQ_MpOverworldSync.notice("#{$game_actors[MGQ_MpStoryState::HERO].name} learned #{key_list(learned, 'skills')} to catch up with #{name}'s story.") unless learned.empty?
     MGQ_MpOverworldSync.notice("#{key_list(joined, 'companions')} joined you to catch up with #{name}'s story.") unless joined.empty?
@@ -1189,9 +1198,10 @@ module MGQ_MpCoopStory
   # Asks the DLL's catch-up engine what the leader's story laid over the member's own gives, with
   # the notes of its last answer.
   #
+  # @param items_only [Boolean] Whether the member gets the key, job and race items alone.
   # @return [Hash, nil] The answer, see CatchupEngine.Classic in the DLL; nil while the story mapping
   #   has not come.
-  def self.rows_due
+  def self.rows_due(items_only)
     keys = MGQ_Multiplayer::Bridge.call(KEYS_TOPIC)
     return log("no catch-up by the frozen rows: the story mapping has not come") unless keys.is_a?(Hash) && @own && @leader_story
 
@@ -1204,7 +1214,8 @@ module MGQ_MpCoopStory
     roster = MGQ_MpStoryState.roster_ids.map { |id| MGQ_MpStoryState.main_id(id) }.uniq.map { |id| [id, id, 0, nil] }
     selves = { "leader" => @leader_story[2].keys.select { |key| @leader_story[2][key] }, "own" => @own[2].keys.select { |key| @own[2][key] } }
     answer = MGQ_Multiplayer::Bridge.call(CATCHUP_TOPIC, "before" => rows_values(@own, keys), "leader" => rows_values(@leader_story, keys), "pick" => pick_now,
-                                                         "roster" => roster, "items" => counts, "lent" => @lent || {}, "selves" => selves, "ledger" => @catchup_notes)
+                                                         "roster" => roster, "items" => counts, "lent" => @lent || {}, "selves" => selves, "ledger" => @catchup_notes,
+                                                         "items_only" => items_only)
     answer.is_a?(Hash) ? answer : nil
   end
 

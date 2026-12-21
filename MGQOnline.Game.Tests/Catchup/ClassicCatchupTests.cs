@@ -2,6 +2,8 @@
 //  ClassicCatchupTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-20: Checked that a member, also one as far along as the leader, gets a key item of the leader's history by a silent run of its event
+//                            - Checked that a party chest the leader opened plays whole in the member's game only where it gave a key item the member lacks, with no run of the item alone, also for a member as far along
 //      Paulinchen  2026-11-07: Walked a member past the Great Decision catching up with the rows of the leader's side
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //                            - Walked a member behind catching up with both sides' rows and their own side's
@@ -40,7 +42,7 @@ public sealed class ClassicCatchupTests
               {"kind": "skill", "id": 12, "amount": 1, "site": "map:50:4:1", "part": "1", "step": 10, "side": "ilias", "marks": [["v", 1001, 10]], "ran": true}]}
             """);
 
-        RubyArray actions = CatchupEngine.Classic(tables, Request("alice"), ClassicParty.None)["actions"].AsArray();
+        RubyArray actions = new CatchupEngine().Classic(tables, Request("alice"), ClassicParty.None)["actions"].AsArray();
 
         Assert.Equal([13L, 11L], Skills(actions));
     }
@@ -64,33 +66,79 @@ public sealed class ClassicCatchupTests
         request["leader"].AsHash()["s"] = new RubyArray { 5 };
         request["leader"].AsHash()["v"].AsArray().Add(new RubyArray { 1141, 1 });
 
-        RubyArray actions = CatchupEngine.Classic(tables, request, ClassicParty.None)["actions"].AsArray();
+        RubyArray actions = new CatchupEngine().Classic(tables, request, ClassicParty.None)["actions"].AsArray();
 
         Assert.Equal([22L], Skills(actions));
     }
     /// <summary>
-    /// Asserts that the second look, once a member behind chose their side, gives no key item again
-    /// that the first look gave: the World Seed the member used up since is not given back.
+    /// Asserts that a member gets a key item of the leader's history by a silent run of the event
+    /// that gave it, which keeps the item alone, as a Raid World's history brings it: behind the
+    /// leader, and as far along as the leader with nothing else of the history (#100: a member as far
+    /// along lacked the Soul of the Warrior God the King of Remina gave the leader). An item the save
+    /// was seen holding by that gift never comes back.
     /// </summary>
     [Fact]
-    public void SideLook_GivesNoUsedUpWorldSeedAgain()
+    public void KeyItemOfTheLeadersHistory_ComesByASilentRunOfItsEvent()
     {
         CatchupTables tables = Read("""
-            {"key_items": [{"item": 610, "amount": 1, "site": "map:5:9:1", "part": "1", "step": 10, "side": null, "marks": [["v", 1001, 10]], "ran": true}]}
+            {"key_items": [{"item": 610, "amount": 1, "site": "map:5:9:1", "part": "1", "step": 10, "side": null, "marks": [["v", 1001, 10]], "ran": true}],
+             "rewards": [{"kind": "skill", "id": 13, "amount": 1, "site": "map:50:1:1", "part": "1", "step": 10, "side": null, "marks": [["v", 1001, 10]], "ran": true}]}
             """);
-        RubyHash Look(RubyValue ledger, string? pick)
-        {
-            RubyHash request = Request(pick);
-            request["ledger"] = ledger;
-            return CatchupEngine.Classic(tables, request, ClassicParty.None);
-        }
+        var run = new RubyHash { { "site", new RubyArray { "map", 5, 9, 1 } }, { "only", new RubyArray { new RubyArray { 610, 1 } } }, { "start", new RubyArray { new RubyArray { 1, 1001, 10 } } } };
+        RubyHash alongside = Request(null);
+        alongside["before"] = Story(20);
+        alongside["items_only"] = true;
 
-        RubyHash first = Look(RubyNil.Value, null);
-        RubyHash second = Look(first["ledger"], "alice");
+        RubyArray behind = new CatchupEngine().Classic(tables, Request(null), ClassicParty.None)["actions"].AsArray();
+        RubyArray along = new CatchupEngine().Classic(tables, alongside, ClassicParty.None)["actions"].AsArray();
+        RubyArray held = new CatchupEngine { KeyItemHeld = _ => true }.Classic(tables, alongside, ClassicParty.None)["actions"].AsArray();
 
-        Assert.Contains(first["actions"].AsArray(), action => action.AsArray() is [RubyString { Text: "give" }, RubyString { Text: "i" }, var item, ..] && item.AsLong() == 610);
-        Assert.DoesNotContain(second["actions"].AsArray(), action => action.AsArray()[0].AsText() == "give");
+        Assert.Contains(behind, action => IsRun(action, run));
+        Assert.DoesNotContain(behind, action => action.AsArray() is [RubyString { Text: "give" }, RubyString { Text: "i" }, ..]);
+        Assert.True(IsRun(Assert.Single(along, action => action.AsArray()[0].AsText() != "log"), run));
+        Assert.DoesNotContain(held, action => action.AsArray()[0].AsText() == "replay");
     }
+
+    /// <summary>
+    /// Asserts that a party chest the leader's story opened plays whole in the game of a member
+    /// behind where its page gave the leader a key item the member lacks, once, with no silent run
+    /// of that item alone, one the world's chests list too, while a party chest that gave none stays
+    /// shut and a closure of the member's own that is no chest plays (#100: like a Raid World). A
+    /// member as far along as the leader gets that party chest whole too, and nothing else of it.
+    /// </summary>
+    [Fact]
+    public void PartyChestsTheLeaderOpened_PlayWholeOnlyWhereTheyGaveAnItemTheMemberLacks()
+    {
+        CatchupTables tables = Read("""
+            {"key_items": [{"item": 610, "amount": 1, "site": "map:5:9:1", "part": "1", "step": 10, "side": null, "marks": [["v", 1001, 10]], "ran": true}],
+             "chests": [{"key": "ss6.4.A", "items": [611], "part": "1", "step": 12}],
+             "party_chests": [{"key": "ss5.9.A"}, {"key": "ss6.4.A"}, {"key": "ss7.2.A"}]}
+            """);
+        RubyHash request = Request(null);
+        request["leader"].AsHash()["ss"] = new RubyArray { new RubyArray { 5, 9, "A" }, new RubyArray { 6, 4, "A" }, new RubyArray { 7, 2, "A" }, new RubyArray { 8, 1, "A" } };
+        request["items"].AsHash()["i611"] = 0;
+        request["selves"] = new RubyHash { { "leader", request["leader"].AsHash()["ss"] }, { "own", new RubyArray() } };
+
+        RubyHash[] Runs(RubyHash asked) => [.. new CatchupEngine().Classic(tables, asked, new ClassicParty(_ => true))["actions"].AsArray()
+            .Select(action => action.AsArray()).Where(action => action[0].AsText() == "replay").Select(action => action[1].AsHash())];
+        RubyHash[] behind = Runs(request);
+        request["items_only"] = true;
+        RubyHash[] along = Runs(request);
+
+        Assert.Equal<RubyValue>([StoryPlain.Plain(StoryKey.SelfSwitch(6, 4, "A")), StoryPlain.Plain(StoryKey.SelfSwitch(5, 9, "A")), StoryPlain.Plain(StoryKey.SelfSwitch(8, 1, "A"))],
+            behind.Select(run => run["chest"]));
+        Assert.All(behind, run => Assert.True(run["only"].IsNil));
+        Assert.Contains(along, run => run["chest"].Equals(StoryPlain.Plain(StoryKey.SelfSwitch(5, 9, "A"))) && run["only"].IsNil);
+        Assert.DoesNotContain(along, run => run["chest"].Equals(StoryPlain.Plain(StoryKey.SelfSwitch(7, 2, "A"))) || run["chest"].Equals(StoryPlain.Plain(StoryKey.SelfSwitch(8, 1, "A"))));
+    }
+
+    /// <summary>
+    /// Tells whether an action is a run.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    /// <param name="run">The run's fields.</param>
+    /// <returns>Whether it is.</returns>
+    private static bool IsRun(RubyValue action, RubyHash run) => action.AsArray() is [RubyString { Text: "replay" }, var fields, ..] && fields.Equals(run);
 
     /// <summary>
     /// Asserts that the Noble Orb the leader bought from the Medal King (job item 662, switch 2336)
@@ -106,7 +154,7 @@ public sealed class ClassicCatchupTests
         RubyHash request = Request(null);
         request["leader"].AsHash()["s"] = new RubyArray { 2336 };
 
-        RubyArray actions = CatchupEngine.Classic(tables, request, ClassicParty.None)["actions"].AsArray();
+        RubyArray actions = new CatchupEngine().Classic(tables, request, ClassicParty.None)["actions"].AsArray();
 
         Assert.DoesNotContain(actions, action => action.AsArray()[0].AsText() == "give");
     }

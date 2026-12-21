@@ -2,8 +2,10 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Covered the split party a save holds off its maps ending in a world alone
+//      Paulinchen  2026-12-21: Covered the runs a player caught up with told in one notice once none of them is due
+//                            - Covered the split party a save holds off its maps ending in a world alone
 //                            - Covered what a replay leaves out, named from the channel tables
+//                            - Dropped the check of the party chests a member behind played for a key item, which nothing asks for any more
 //      Paulinchen  2026-12-20: Gave the save repair the collab's last step it reads
 //      Paulinchen  2026-12-15: Took whether a run waits as an event
 //      Paulinchen  2026-11-18: Covered a run that stopped with nothing of the player's own that can change being given up at once, and such a wait of an older save judged again
@@ -604,24 +606,6 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
-    /// Asserts that a member behind who lacks the Makina the leader's chest gave plays that chest in
-    /// their own game, the whole chest, and that a chest still shut in the leader's story brings
-    /// nothing.
-    /// </summary>
-    [Fact]
-    public void KeyChests_HandAMemberBehindTheLeadersChestThatGaveAKeyItem()
-    {
-        RubyHash Ask(RubyArray opened) => Call(StoryTopics.ReplayKeyChestsTopic, new RubyHash { { "items", new RubyArray { 606 } }, { "opened", opened } }).AsHash();
-
-        RubyHash found = Ask([new RubyArray { 1, 7, "A" }]);
-        RubyHash entry = found["entries"].AsArray().Single().AsHash();
-
-        Assert.Equal(new RubyArray { 606 }, found["items"]);
-        Assert.Equal(("derived:map:1:7:1", new RubyArray { Row(Self(1, 7, "A"), false) }), (entry["id"].AsText(), entry["keys"]));
-        Assert.Equal(new RubyHash { { "entries", new RubyArray() }, { "items", new RubyArray() } }, Ask([new RubyArray { 1, 9, "A" }]));
-    }
-
-    /// <summary>
     /// Asserts that a chest of the player's own history is played from their own values: its page is
     /// the one that closes it, its party key is no start value, and it is taken like any entry.
     /// </summary>
@@ -633,6 +617,38 @@ public sealed class StoryReplayTopicsTests
         Assert.Equal(("derived:map:1:7:1", "derived", true), (derived["id"].AsText(), derived["stream"].AsText(), derived["derived"] is RubyBool { Flag: true }));
         Assert.Equal((new RubyArray { Row(Self(1, 7, "A"), false) }, new RubyArray()), (derived["keys"], derived["start"]));
         Assert.Equal("replay", Take(derived, [Row(Self(1, 7, "A"), false), Row(Variable(1001), 5)])["do"].AsText());
+    }
+
+    /// <summary>
+    /// Asserts that the runs a catch-up hands the player tell what they gave in one notice, summed by
+    /// item, which the ask for the next run answers once no run is due any more, instead of one
+    /// notice each (a catch-up of 95 runs showed 95 notices in a row).
+    /// </summary>
+    [Fact]
+    public void Done_TellsTheRunsThePlayerCaughtUpWithInOneNotice()
+    {
+        RubyHash Chest(int eventId, string letter) => Call(StoryTopics.ReplayDeriveTopic, new RubyHash { { "chest", Self(1, eventId, letter) }, { "party", true } }).AsHash();
+        RubyArray values = [Row(Self(1, 7, "A"), false), Row(Self(1, 13, "B"), false), Row(Variable(1001), 5)];
+        RubyValue Run() => Call(StoryTopics.ReplayNextTopic, new RubyHash { { "values", values } });
+        RubyValue Played(RubyHash entry, RubyArray had, RubyArray has) => Call(StoryTopics.ReplayDoneTopic, new RubyHash
+        {
+            { "entry", entry }, { "reached", true }, { "before", new RubyArray() }, { "reads", new RubyArray() }, { "had", had }, { "has", has },
+        }).AsHash()["notice"];
+        RubyHash first = Chest(7, "A");
+        RubyHash second = Chest(13, "B");
+        Call(StoryTopics.ReplayQueueTopic, first);
+        Call(StoryTopics.ReplayQueueTopic, second);
+        RubyArray stone = [new RubyArray { "i665", 1, "Wind Stone", false }];
+
+        Run();
+        RubyValue firstNotice = Played(first, [], stone);
+        Run();
+        RubyValue lastNotice = Played(second, stone, [new RubyArray { "i665", 2, "Wind Stone", false }, new RubyArray { "i666", 1, "Seed of Race", false }]);
+        RubyValue summed = Run();
+
+        Assert.Equal((true, true), (firstNotice.IsNil, lastNotice.IsNil));
+        Assert.Equal(new RubyHash { { "notice", "Caught up: Wind Stone x2, Seed of Race." } }, summed);
+        Assert.True(Run().IsNil);
     }
 
     /// <summary>

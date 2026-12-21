@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-20: Asked whether the player's own save played a page already, and read the keys that close each recruit page
+//                            - Answered a Classic member's catch-up with what this engine reads of the save's log, its key, job and race items by silent runs of the history
 //      Paulinchen  2026-11-14: Asked whether a run a look names was derived already
 //                            - Asked whether the save was seen holding a key item by the gift a step names, and handed on the gift steps a look found in the bag
 //                            - Read the key items the save was seen holding, and handed on those a look found in the bag
@@ -225,17 +226,21 @@ public sealed class CatchupEngine
     /// Answers the one catch-up of a Classic party's member who starts keeping the leader's story from
     /// behind it, the leader's history from before the member followed it: the rows the leader's
     /// story is past and the member's own is not, of the member's own side and choices, the world
-    /// chests the leader's story opened, the party chests that gave the key items the member lacks
-    /// and the closures of the member's own keys, in the Classic settings, with notes of the
-    /// catch-up's own, never the save's. A second look with those notes gives only what the first did
-    /// not, such as the rows of a side or a choice the member answered since.
+    /// chests the leader's story opened, the key, job and race items by silent runs of the events
+    /// that gave them, as a Raid World's history brings them, and the closures of the member's own
+    /// keys, in the Classic settings, with notes of the catch-up's own, never the save's, and what
+    /// this engine reads of the save's log. A second look with those notes gives only what the first
+    /// did not, such as the rows of a side or a choice the member answered since.
     /// </summary>
     /// <param name="tables">The tables.</param>
-    /// <param name="request">"before" (the member's own story) and "leader" (the leader's), as the snapshot holds a story; "pick" (the save's note of the side the member took along: "alice", "ilias", "" for none of their own, nil while unknown), "roster", "items" (the counts the bag holds), "lent" ({id => count} of the key items the leader lent), "selves" ({"leader", "own"}, every self switch on in each story, [map, event, letter] each) and "ledger" (the notes the catch-up's last answer brought, nil for a first).</param>
+    /// <param name="request">"items_only" (true for a member as far along as the leader, who gets the items alone), "before" (the member's own story) and "leader" (the leader's), as the snapshot holds a story; "pick" (the save's note of the side the member took along: "alice", "ilias", "" for none of their own, nil while unknown), "roster", "items" (the counts the bag holds), "lent" ({id => count} of the key items the leader lent), "selves" ({"leader", "own"}, every self switch on in each story, [map, event, letter] each) and "ledger" (the notes the catch-up's last answer brought, nil for a first).</param>
     /// <param name="party">What the catch-up reads of the party beyond its tables.</param>
     /// <returns>"actions" (as <see cref="Check"/> answers them; a "replay" of a closure names the leader's "letters" of its event) and "ledger".</returns>
-    public static RubyHash Classic(CatchupTables tables, RubyHash request, ClassicParty party) =>
-        new CatchupLook(new CatchupEngine(), tables, request, CatchupSettings.Classic, party).Classic();
+    public RubyHash Classic(CatchupTables tables, RubyHash request, ClassicParty party)
+    {
+        var own = new CatchupEngine { HistoryGivenUp = HistoryGivenUp, KeyItemHeld = KeyItemHeld, KeyItemsSeen = KeyItemsSeen, ReplayDerived = ReplayDerived, Played = Played };
+        return new CatchupLook(own, tables, request, CatchupSettings.Classic, party).Classic();
+    }
 
     /// <summary>
     /// Writes a note of the world's story into the save's notes: the checkpoint the player took

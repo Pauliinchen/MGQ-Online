@@ -2,9 +2,11 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Logged the step of a run of the player's own that answered a choice on the way to a recruit's join without changing a shared key
+//      Paulinchen  2026-12-21: Told what the runs the player caught up with gave in one notice once no run is due any more
+//                            - Logged the step of a run of the player's own that answered a choice on the way to a recruit's join without changing a shared key
 //                            - Named what a replay leaves out from the channel tables, the one list of them
 //                            - Repaired the collab's temporary party and the split party of a save in a world alone
+//                            - Dropped the topic of the party chests a member behind played for a key item, which nothing asks for any more
 //      Paulinchen  2026-12-20: Ended in the save repair the split party a save holds off the maps it plays on, waiting while the player stands on one
 //                            - Answered the choices of a derived run toward the command a catch-up names, as a missed companion's recruit toward the join
 //                            - Released in the save repair the collab's temporary party a save holds past the collab's end
@@ -111,15 +113,6 @@ internal sealed partial class StoryTopics
     public const string ReplayDeriveTopic = "story.replay_derive";
 
     /// <summary>
-    /// The topic that hands a Classic member behind the leader the party chests that gave the leader a
-    /// key item they lack, see <see cref="PartyRewards.KeyItemChests"/>: {"items" ([id, ...]),
-    /// "opened" ([[map, event, letter], ...] of the leader's story)}; answers {"entries" (each an
-    /// entry of the member's history), "items" (the key items they bring)}, nil before the list came
-    /// or without an events database.
-    /// </summary>
-    public const string ReplayKeyChestsTopic = "story.replay_key_chests";
-
-    /// <summary>
     /// The topic of the one-time repair of a save (see <see cref="SaveRepair"/>): {"world" (whether
     /// a world is open), "raid", "party" (the companions of the temporary party), "collab_map"
     /// (whether the player stands on a map of the collab), "split_party" (whether the game's split
@@ -189,7 +182,8 @@ internal sealed partial class StoryTopics
     /// <summary>
     /// The topic that takes the one run due now of those the save's log holds waiting to be taken
     /// (see <see cref="RunLog.Next"/>): {"values" (the rows of the player's own things asked for: keys
-    /// and companions, see <see cref="StoryPlain"/>)}. Answers {"needs"=>[[kind, key], ...]}, nil while no run is due, or the run's "entry"
+    /// and companions, see <see cref="StoryPlain"/>)}. Answers {"needs"=>[[kind, key], ...]}, nil while no run is due, {"notice"} once
+    /// no run is due and the summed notice of the runs the player caught up with waits (see <see cref="ReplayNotice.CaughtUp"/>), or the run's "entry"
     /// with {"do"=>"done"}, {"do"=>"pending", "why"}, {"do"=>"replay", "page" (from 1, nil for a
     /// common event), "sibling", "inputs" (the entry's, less the answers of the choices that are the
     /// receiver's, whom the replay asks them), "recorded" (the entry's every input, those an earlier
@@ -218,7 +212,8 @@ internal sealed partial class StoryTopics
     /// "before" (the rows of the value the replay found of each key of the step), "reads" (the rows
     /// of the player's own things it read), "had" and "has" (what the player held before and after:
     /// [[key, amount, name, sum], ...]), "found" ([[item, change], ...] of the found items the kept
-    /// replay gave or used up, nil for none)}. Answers {"notice"} (nil for none).
+    /// replay gave or used up, nil for none)}. Answers {"notice"} (nil for none; a run the player caught
+    /// up with tells what it gave in the summed notice <see cref="ReplayNextTopic"/> answers once no run is due).
     /// </summary>
     public const string ReplayDoneTopic = "story.replay_done";
 
@@ -340,6 +335,13 @@ internal sealed partial class StoryTopics
     private bool _replayAsks;
 
     /// <summary>
+    /// What the runs the player caught up with changed since their summed notice was told last, see
+    /// <see cref="ReplayNotice.Changes"/>; while it holds any, the scripts are told a run waits, so
+    /// <see cref="ReplayNext"/> tells the notice once no run is due.
+    /// </summary>
+    private readonly List<ReplayHolding> _caughtUp = [];
+
+    /// <summary>
     /// Gets or sets how many runs given up the catch-up repaired, see
     /// <see cref="CatchupEngine.Repairs"/>.
     /// </summary>
@@ -395,7 +397,7 @@ internal sealed partial class StoryTopics
                 topics._log.Release(RunHold.Question);
             }
 
-            drained.Events.PostChanged(ReplayWaitsEvent, topics.NextRun() is not null);
+            drained.Events.PostChanged(ReplayWaitsEvent, topics.NextRun() is not null || topics._caughtUp.Count > 0);
         });
         context.Register(ReplayDoneTopic, (_, request) => topics.ReplayDone(request.AsHash()));
         context.Register(ReplayDueTopic, (_, request) => topics.ReplayDue(request.AsHash()));
@@ -417,7 +419,6 @@ internal sealed partial class StoryTopics
         context.Register(ReplayWireTopic, (_, request) => ReplayWire.Write(ReplayEntry.Read(request)));
         context.Register(ReplayUnwireTopic, (_, request) => ReplayWire.Read(request.AsText()).Write());
         context.Register(ReplayDeriveTopic, (_, request) => topics.ReplayDerive(request.AsHash()));
-        context.Register(ReplayKeyChestsTopic, (_, request) => topics.ReplayKeyChests(request.AsHash()));
         context.Register(RepairTopic, (_, request) => topics.Repair(request.AsHash()));
         context.Register(SyncTopic, (_, _) => topics.SyncSummary());
     }
@@ -476,35 +477,6 @@ internal sealed partial class StoryTopics
             + (split ? $"; the save holds the split party on map {map}, where it never plays, which ends" : string.Empty)
             + (waits ? $"; the save holds a party on map {map}, which may still play it, so the repair waits until the player leaves it" : string.Empty));
         return new RubyHash { { "switches", new RubyArray(switches.Select(id => (RubyValue)id)) }, { "release_party", release }, { "end_split_party", split }, { "later", waits } };
-    }
-
-    /// <summary>
-    /// Answers <see cref="ReplayKeyChestsTopic"/>.
-    /// </summary>
-    /// <param name="request">{"items", "opened"}.</param>
-    /// <returns>{"entries", "items"}, nil when they cannot be named yet.</returns>
-    private RubyValue ReplayKeyChests(RubyHash request)
-    {
-        EventStore store = Events().Store;
-        if (ScopesOf(true) is not { } scopes || !store.IsUsable)
-        {
-            return RubyNil.Value;
-        }
-
-        int[] items = [.. request["items"].AsArray().Select(item => item.AsInt())];
-        StoryKey[] opened = [.. request["opened"].AsArray().Select(key => key.AsArray() is { Count: 3 } fields
-            ? StoryKey.SelfSwitch(fields[0].AsInt(), fields[1].AsInt(), fields[2].AsText())
-            : throw new BridgeRequestException("An opened chest is [map, event, letter]."))];
-        var entries = new RubyArray();
-        var brought = new SortedSet<int>();
-        foreach (KeyItemChest chest in PartyRewards.KeyItemChests(store, opened, items))
-        {
-            entries.Add(ChestEntry(store, chest.Site, [chest.Key], [chest.Key.Letter], scopes).Write());
-            brought.UnionWith(chest.Items);
-            Log.Write($"replay: the leader's chest {chest.Site} gave the key items {string.Join(", ", chest.Items)}, which the member's game plays");
-        }
-
-        return new RubyHash { { "entries", entries }, { "items", new RubyArray(brought.Select(id => (RubyValue)id)) } };
     }
 
     /// <summary>
@@ -1022,7 +994,7 @@ internal sealed partial class StoryTopics
             return answer;
         }
 
-        return RubyNil.Value;
+        return CaughtUpNotice() is { } notice ? new RubyHash { { "notice", notice } } : RubyNil.Value;
     }
 
     /// <summary>
@@ -1375,9 +1347,33 @@ internal sealed partial class StoryTopics
             _log.KeyItems(queued, FoundChanges(request["found"], false));
         }
 
-        string? notice = ReplayNotice.Text(entry, ReplayNotice.Read(request["had"]), ReplayNotice.Read(request["has"]));
+        IReadOnlyList<ReplayHolding> had = ReplayNotice.Read(request["had"]);
+        IReadOnlyList<ReplayHolding> has = ReplayNotice.Read(request["has"]);
+        string? notice = ReplayNotice.Text(entry, had, has);
         Log.Write($"replay: entry {entry.Id} of {entry.Site} replayed{(notice is null ? string.Empty : $": {notice}")}");
-        return DoneAnswer(notice);
+        if (!ReplayNotice.IsCaughtUp(entry))
+        {
+            return DoneAnswer(notice);
+        }
+
+        _caughtUp.AddRange(ReplayNotice.Changes(had, has));
+        return DoneAnswer(null);
+    }
+
+    /// <summary>
+    /// Takes the summed notice of the runs the player caught up with since it was told last.
+    /// </summary>
+    /// <returns>The notice, <see langword="null"/> for none.</returns>
+    private string? CaughtUpNotice()
+    {
+        string? notice = ReplayNotice.CaughtUp(_caughtUp);
+        _caughtUp.Clear();
+        if (notice is not null)
+        {
+            Log.Write($"replay: told the runs the player caught up with in one notice: {notice}");
+        }
+
+        return notice;
     }
 
     /// <summary>
@@ -1537,6 +1533,7 @@ internal sealed partial class StoryTopics
         RunPlace? place = ReplayEntry.PlaceOf(request["place"]);
         _refusals.Clear();
         _asked.Clear();
+        _caughtUp.Clear();
         if (request["log"].IsNil)
         {
             _log = RunLog.Begin(place);

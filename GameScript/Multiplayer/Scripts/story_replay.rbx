@@ -2,7 +2,8 @@
 #  story_replay.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-12-21: Took the command codes and script functions a replay leaves out from the DLL, the one list of them, and ran the game's own forced transfer on the stand-in
+#      Paulinchen  2026-12-21: Showed the summed notice of the runs the player caught up with that the DLL answers once none is due
+#                            - Took the command codes and script functions a replay leaves out from the DLL, the one list of them, and ran the game's own forced transfer on the stand-in
 #                            - Held a run back while the DLL named nothing a replay leaves out
 #      Paulinchen  2026-12-20: Left the start of the split party out of a replay, the opener's play as the party edit before it
 #      Paulinchen  2026-12-15: Asked the DLL for a run only while it tells one waits
@@ -505,10 +506,12 @@ module MGQ_MpStoryReplay
 
   # Takes a run as the DLL decided it by rule 2: done, waiting, or replayed on which page with which
   # of the opener's inputs; the choices it leaves out are asked of the player (rule 4). Another
-  # player's battle drops give their found items.
+  # player's battle drops give their found items. The summed notice of the runs the player caught up
+  # with shows once none of them is due.
   #
   # @param answer [Hash, nil] The DLL's answer, see story.replay_next; nil while no run is due.
   def self.take(answer)
+    notice(answer, nil) if answer.is_a?(Hash) && !answer["entry"]
     return unless answer.is_a?(Hash) && (entry = answer["entry"])
 
     @given_up = answer["given_up"] if answer["given_up"]
@@ -656,10 +659,11 @@ module MGQ_MpStoryReplay
   # Shows the notice the DLL answered for what the player got.
   #
   # @param answer [Hash, nil] The DLL's answer, see story.replay_done.
-  # @param had [Array<Array>, nil] What the player held before, see holdings.
+  # @param had [Array<Array>, nil] What the player held before, see holdings; nil for a notice
+  #   shown with no icon.
   def self.notice(answer, had)
     text = answer.is_a?(Hash) ? answer["notice"] : nil
-    MGQ_MpOverworldSync.notice(text, first_icon(had)) if text && defined?(MGQ_MpOverworldSync)
+    MGQ_MpOverworldSync.notice(text, had ? first_icon(had) : nil) if text && defined?(MGQ_MpOverworldSync)
   end
 
   # Shows the player the choice a replay waits on, on the choices' screen, with the message's last

@@ -2,6 +2,7 @@
 //  ReplayNotice.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Summed what the catch-up's runs changed into one notice
 //      Paulinchen  2026-11-13: Told a key item another player bought for everyone
 //      Paulinchen  2026-11-05: Told a battle's drops another player won for everyone
 //      Paulinchen  2026-10-31: Created
@@ -43,15 +44,15 @@ public static class ReplayNotice
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        Dictionary<string, long> had = AmountsOf(before);
-        Dictionary<string, long> has = AmountsOf(after);
-        string gains = Listed(after.DistinctBy(thing => thing.Key).Where(thing => has[thing.Key] > had.GetValueOrDefault(thing.Key)).Select(thing => Told(thing, has[thing.Key] - had.GetValueOrDefault(thing.Key))));
-        string costs = Listed(before.DistinctBy(thing => thing.Key).Where(thing => had[thing.Key] > has.GetValueOrDefault(thing.Key)).Select(thing => Told(thing, had[thing.Key] - has.GetValueOrDefault(thing.Key))));
-        string paid = costs.Length == 0 ? string.Empty : $" You paid {costs}.";
-        if (entry.Opener is null || entry.Derived)
+        IReadOnlyList<ReplayHolding> changes = Changes(before, after);
+        if (IsCaughtUp(entry))
         {
-            return gains.Length == 0 ? null : $"Caught up: {gains}.{paid}";
+            return CaughtUp(changes);
         }
+
+        string gains = Gains(changes);
+        string costs = Costs(changes);
+        string paid = Paid(costs);
 
         if (entry.Site.IsDrop)
         {
@@ -71,6 +72,50 @@ public static class ReplayNotice
         return gains.Length == 0 && costs.Length == 0 ? null : gains.Length == 0
             ? $"{entry.Opener} played an event for everyone.{paid}"
             : $"{entry.Opener} played an event for everyone: {gains}.{paid}";
+    }
+
+    /// <summary>
+    /// Tells whether a run's notice tells what the receiver caught up with, as a run of the story or
+    /// with no opener run does, whose notices the catch-up sums (see <see cref="CaughtUp"/>).
+    /// </summary>
+    /// <param name="entry">The run.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool IsCaughtUp(ReplayEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return entry.Opener is null || entry.Derived;
+    }
+
+    /// <summary>
+    /// Lists what changed between what the receiver held before and after a replay.
+    /// </summary>
+    /// <param name="before">What the receiver held before.</param>
+    /// <param name="after">What they held after.</param>
+    /// <returns>Each thing gained with the amount gained, in the order held after, then each thing paid with the amount paid as a negative one, in the order held before.</returns>
+    public static IReadOnlyList<ReplayHolding> Changes(IReadOnlyList<ReplayHolding> before, IReadOnlyList<ReplayHolding> after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        Dictionary<string, long> had = AmountsOf(before);
+        Dictionary<string, long> has = AmountsOf(after);
+        return
+        [
+            .. after.DistinctBy(thing => thing.Key).Where(thing => has[thing.Key] > had.GetValueOrDefault(thing.Key)).Select(thing => thing with { Amount = has[thing.Key] - had.GetValueOrDefault(thing.Key) }),
+            .. before.DistinctBy(thing => thing.Key).Where(thing => had[thing.Key] > has.GetValueOrDefault(thing.Key)).Select(thing => thing with { Amount = has.GetValueOrDefault(thing.Key) - had[thing.Key] }),
+        ];
+    }
+
+    /// <summary>
+    /// Builds the notice of what one or more runs the receiver caught up with changed, summed by thing.
+    /// </summary>
+    /// <param name="changes">What the runs changed, see <see cref="Changes"/>.</param>
+    /// <returns>The notice, <see langword="null"/> while they gained nothing.</returns>
+    public static string? CaughtUp(IEnumerable<ReplayHolding> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        ReplayHolding[] summed = [.. changes.GroupBy(thing => thing.Key, StringComparer.Ordinal).Select(group => group.First() with { Amount = group.Sum(thing => thing.Amount) })];
+        string gains = Gains(summed);
+        return gains.Length == 0 ? null : $"Caught up: {gains}.{Paid(Costs(summed))}";
     }
 
     /// <summary>
@@ -112,6 +157,27 @@ public static class ReplayNotice
     private static string Told(ReplayHolding thing, long amount) =>
         thing.Sum ? string.Create(CultureInfo.InvariantCulture, $"{amount} {thing.Name}")
             : amount == 1 ? thing.Name : string.Create(CultureInfo.InvariantCulture, $"{thing.Name} x{amount}");
+
+    /// <summary>
+    /// Tells the things gained.
+    /// </summary>
+    /// <param name="changes">What changed, see <see cref="Changes"/>.</param>
+    /// <returns>Them comma separated, empty for none.</returns>
+    private static string Gains(IEnumerable<ReplayHolding> changes) => Listed(changes.Where(thing => thing.Amount > 0).Select(thing => Told(thing, thing.Amount)));
+
+    /// <summary>
+    /// Tells the things paid.
+    /// </summary>
+    /// <param name="changes">What changed, see <see cref="Changes"/>.</param>
+    /// <returns>Them comma separated, empty for none.</returns>
+    private static string Costs(IEnumerable<ReplayHolding> changes) => Listed(changes.Where(thing => thing.Amount < 0).Select(thing => Told(thing, -thing.Amount)));
+
+    /// <summary>
+    /// Tells what the receiver paid, after a notice's first sentence.
+    /// </summary>
+    /// <param name="costs">The things paid, see <see cref="Costs"/>.</param>
+    /// <returns>The sentence with its leading space, empty for none.</returns>
+    private static string Paid(string costs) => costs.Length == 0 ? string.Empty : $" You paid {costs}.";
 
     /// <summary>
     /// Lists texts.

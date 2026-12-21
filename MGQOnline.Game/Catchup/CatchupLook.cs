@@ -2,7 +2,9 @@
 //  CatchupLook.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-20: Left out a missed companion whose recruit the save played already, and answered the recruit of every other toward the join
+//      Paulinchen  2026-12-20: Gave a Classic member the key, job and race items of the leader's story by the silent runs of the history, also one as far along as the leader
+//                            - Played a party chest the leader's story opened whole in a Classic member's game where its page gave a key, job or race item the member lacks
+//                            - Left out a missed companion whose recruit the save played already, and answered the recruit of every other toward the join
 //      Paulinchen  2026-11-18: Gave the vehicle of a row whose replay the player gave up whatever the player's story shows, as the world's log ran it
 //      Paulinchen  2026-11-14: Left out a run to derive whose entry waits in the save's log or was given up, so a look whose runs all wait is quiet
 //                            - Judged the world's story past a key item gift by all its marks again, so a silent run never leaves its event open to give the item twice
@@ -227,14 +229,15 @@ internal sealed class CatchupLook
     private readonly RubyArray _actions = [];
 
     /// <summary>
+    /// The world's chests <see cref="WorldItems"/> plays whole, named in this look or waiting in the
+    /// save's log from an earlier one, whose items no silent run of the history gives alone.
+    /// </summary>
+    private readonly HashSet<StoryKey> _wholeChests = [];
+
+    /// <summary>
     /// What the catch-up reads of a Classic party beyond its tables.
     /// </summary>
     private readonly ClassicParty _party;
-
-    /// <summary>
-    /// The key items a Classic member lacks, owed once per row, for the party chests that gave them first.
-    /// </summary>
-    private readonly List<(int Item, long Amount)> _owed = [];
 
     /// <summary>
     /// The roster read for this look, kept until the roster changes; <see langword="null"/> before.
@@ -479,12 +482,26 @@ internal sealed class CatchupLook
     /// <summary>
     /// Answers <see cref="CatchupEngine.Classic"/>: the leader's story laid over the member's own, as
     /// a Raid World's story is laid over a player's, with the companions' skills and classes the
-    /// leader's story is past and the member's is not, the party chests that gave the key items the
-    /// member lacks, and the closures of the member's own keys the leader's story holds.
+    /// leader's story is past and the member's is not, the key, job and race items of its history by
+    /// silent runs of the events that gave them (user decision 2026-12-20, #100), and the closures of
+    /// the member's own keys the leader's story holds, among them each party chest whose page gave
+    /// the leader such an item the member lacks, played whole instead of its silent run. A member as
+    /// far along as the leader gets those items and chests alone, since every other row of the
+    /// leader's story is theirs already.
     /// </summary>
     /// <returns>The answer.</returns>
     public RubyHash Classic()
     {
+        RubyHash selves = _request["selves"] as RubyHash ?? [];
+        List<StoryKey> leaderSelves = SelvesOf(selves["leader"]);
+        HashSet<StoryKey> partyChests = [.. _tables.PartyChests];
+        List<StoryKey> owed = [.. OwedClosures(leaderSelves, [.. SelvesOf(selves["own"])])];
+        if (_request["items_only"] is RubyBool { Flag: true })
+        {
+            Closures(HistoryItems(null, [.. owed.Where(partyChests.Contains)]), leaderSelves);
+            return Finish([]);
+        }
+
         StoryValues before = StoryOf(_request["before"]) ?? new StoryValues([], [], []);
         if (SavePick is { Length: > 0 } pick)
         {
@@ -495,60 +512,27 @@ internal sealed class CatchupLook
         Carried(before);
         MissingLessons(_own, null, before);
         MissingClassLevels(_own, null, before);
-        RubyHash selves = _request["selves"] as RubyHash ?? [];
-        List<StoryKey> leaderSelves = SelvesOf(selves["leader"]);
-        OwedKeyItems(leaderSelves);
-        Closures(leaderSelves, [.. SelvesOf(selves["own"])]);
+        HashSet<StoryKey> whole = HistoryItems(step => step.Chest is { } chest && _wholeChests.Contains(chest), [.. owed.Where(partyChests.Contains)]);
+        Closures(owed.Where(key => !partyChests.Contains(key) || whole.Contains(key)), leaderSelves);
         Gifts();
         return Finish([]);
     }
 
     /// <summary>
-    /// Hands a Classic member the key items the leader's story owes them: those a party chest the
-    /// leader's story opened gave come by playing that chest in the member's own game, the whole chest
-    /// with them, the others as the rows give them.
-    /// </summary>
-    /// <param name="leaderSelves">The self switches on in the leader's story.</param>
-    private void OwedKeyItems(List<StoryKey> leaderSelves)
-    {
-        if (_owed.Count == 0)
-        {
-            return;
-        }
-
-        HashSet<StoryKey> on = [.. leaderSelves];
-        var covered = new HashSet<int>();
-        foreach (KeyItemChest chest in _party.KeyItemChests([.. _tables.PartyChests.Where(on.Contains)], [.. _owed.Select(owed => owed.Item)]))
-        {
-            Replay(new RubyHash { { "chest", StoryPlain.Plain(chest.Key) } }, "o:" + chest.Key);
-            covered.UnionWith(chest.Items);
-        }
-
-        foreach ((int item, long amount) in _owed.Where(owed => !covered.Contains(owed.Item)))
-        {
-            Give("i", item, amount, $"k:owed:{item}");
-        }
-    }
-
-    /// <summary>
-    /// Plays in a Classic member's game the closures of their own keys the leader's story holds, which
-    /// ran in the leader's game before the member followed it: each self switch on in the leader's
-    /// story and off in theirs that the reviewed list keeps each member's own, a party chest's aside,
-    /// played from the page that turns it on with its choices answered by the leader's letters of the
-    /// event. Each plays once per catch-up.
+    /// Plays in a Classic member's game closures of their own keys the leader's story holds, which ran
+    /// in the leader's game before the member followed it, each from the page that turns it on with
+    /// its choices answered by the leader's letters of the event, once per catch-up.
     /// </summary>
     /// <remarks>
-    /// A party chest comes with the key items it gave (<see cref="OwedKeyItems"/>), and a choice's
-    /// line with the member's own answer to it.
+    /// A choice's line comes with the member's own answer to it.
     /// </remarks>
+    /// <param name="keys">The self switches to close, see <see cref="OwedClosures"/>.</param>
     /// <param name="leaderSelves">The self switches on in the leader's story.</param>
-    /// <param name="ownSelves">Those on in the member's own story.</param>
-    private void Closures(List<StoryKey> leaderSelves, HashSet<StoryKey> ownSelves)
+    private void Closures(IEnumerable<StoryKey> keys, List<StoryKey> leaderSelves)
     {
-        HashSet<StoryKey> chests = [.. _tables.PartyChests];
         HashSet<StoryKey> on = [.. leaderSelves];
         RubyHash done = Done();
-        foreach (StoryKey key in leaderSelves.Where(key => !ownSelves.Contains(key) && !chests.Contains(key) && _party.IsOwn(key)))
+        foreach (StoryKey key in keys)
         {
             string mark = "d:" + key;
             if (Truthy(done[mark]))
@@ -560,6 +544,19 @@ internal sealed class CatchupLook
             var letters = new RubyArray(Letters.Where(letter => on.Contains(StoryKey.SelfSwitch(key.Id, key.Event, letter))).Select(letter => (RubyValue)letter));
             Replay(new RubyHash { { "chest", StoryPlain.Plain(key) }, { "letters", letters } }, mark);
         }
+    }
+
+    /// <summary>
+    /// Lists the closures a Classic member may owe: their own self switches on in the leader's story
+    /// and off in theirs, but the world's chests, which <see cref="WorldItems"/> plays whole.
+    /// </summary>
+    /// <param name="leaderSelves">The self switches on in the leader's story.</param>
+    /// <param name="ownSelves">Those on in the member's own story.</param>
+    /// <returns>The self switches, in the leader's order.</returns>
+    private IEnumerable<StoryKey> OwedClosures(List<StoryKey> leaderSelves, HashSet<StoryKey> ownSelves)
+    {
+        HashSet<StoryKey> worldChests = [.. _tables.Chests.Select(row => row.Key)];
+        return leaderSelves.Where(key => !ownSelves.Contains(key) && !worldChests.Contains(key) && _party.IsOwn(key));
     }
 
     /// <summary>
@@ -862,13 +859,6 @@ internal sealed class CatchupLook
     /// <param name="row">The removal.</param>
     /// <returns>Its key.</returns>
     private static string KeyOf(CatchupRemoval row) => $"r:{row.Place.Site}:{row.Persona}";
-
-    /// <summary>
-    /// Names a key item row in the notes.
-    /// </summary>
-    /// <param name="row">The row.</param>
-    /// <returns>Its key.</returns>
-    private static string KeyOf(CatchupKeyItem row) => $"k:{row.Place.Site}:{row.Item}:{row.Amount}";
 
     /// <summary>
     /// Names a chest in the notes.
@@ -1603,7 +1593,7 @@ internal sealed class CatchupLook
     }
 
     /// <summary>
-    /// Gives the world's key items, and plays the world's story chests in the player's game.
+    /// Plays the world's story chests in the player's game.
     /// </summary>
     /// <param name="story">The player's story.</param>
     /// <param name="carried">Whether a story laid over theirs carried them past what is new.</param>
@@ -1611,32 +1601,17 @@ internal sealed class CatchupLook
     private void WorldItems(StoryValues story, bool carried, RubyHash done)
     {
         StoryValues? told = _told;
-        foreach (CatchupKeyItem row in _tables.KeyItems)
-        {
-            string key = KeyOf(row);
-            if (Truthy(done[key]))
-            {
-                continue;
-            }
-
-            bool mine = Passed(row.Place, story);
-            if (!mine && !(told is not null && Passed(row.Place, told, story)))
-            {
-                continue;
-            }
-
-            done[key] = true;
-            if (_settings.TakesUsedUpKeyItems && row.Amount < 0 && row.Ran && (carried || !mine) && BeforeLog(row.Place))
-            {
-                Give("i", row.Item, row.Amount, key);
-            }
-        }
-
         foreach (CatchupChest row in _tables.Chests)
         {
             string key = KeyOf(row);
+            var run = new RubyHash { { "chest", StoryPlain.Plain(row.Key) } };
             if (Truthy(done[key]))
             {
+                if (_engine.ReplayDerived?.Invoke(run) == true)
+                {
+                    _wholeChests.Add(row.Key);
+                }
+
                 continue;
             }
 
@@ -1653,12 +1628,8 @@ internal sealed class CatchupLook
                 continue;
             }
 
-            Replay(new RubyHash { { "chest", StoryPlain.Plain(row.Key) } }, key);
-        }
-
-        if (_settings.KeyItemsByPartyChests)
-        {
-            OweKeyItems(story, told);
+            _wholeChests.Add(row.Key);
+            Replay(run, key);
         }
     }
 
@@ -1679,35 +1650,6 @@ internal sealed class CatchupLook
         int route = row.Part is null ? -1 : StoryParts.Routes.ToList().IndexOf(row.Part);
         var mark = new StoryMark(StoryKey.Variable(route < 0 ? StoryIds.MainProgress : StoryIds.RouteVariables[route]), step);
         return Passed(new StoryPlace(row.Key.ToString(), row.Part, step, null, [mark]), story);
-    }
-
-    /// <summary>
-    /// Owes a Classic member every key item the story's place gives them and they hold fewer of, once
-    /// per row, for the scripts to hand over by the party chests that gave it first: the items whose
-    /// last row the story passed gives them (<see cref="StoryRows.LastSteps"/>).
-    /// </summary>
-    /// <param name="story">The player's story.</param>
-    /// <param name="told">The world's story.</param>
-    private void OweKeyItems(StoryValues story, StoryValues? told)
-    {
-        RubyHash done = Done();
-        bool Counts(StoryPlace place) => BeforeLog(place) && (ItemPassed(place, story, story) || (told is not null && ItemPassed(place, told, story)));
-        foreach (ItemStep last in StoryRows.LastSteps(KeyItemSteps(row => Counts(row.Place), _ => true), []))
-        {
-            string mark = $"o:k:{last.Site}:{last.Item}:{last.Amount}";
-            if (last.Amount <= 0 || Truthy(done[mark]))
-            {
-                continue;
-            }
-
-            done[mark] = true;
-            long missing = _items.TryGetValue("i" + last.Item, out long count) ? last.Amount - count : 0;
-            if (missing > 0)
-            {
-                _owed.Add((last.Item, missing));
-                _items["i" + last.Item] = count + missing;
-            }
-        }
     }
 
     /// <summary>
@@ -2313,18 +2255,17 @@ internal sealed class CatchupLook
     /// <remarks>
     /// An item whose last step lies in the world's log is left to the replays of the log's runs.
     /// </remarks>
-    private void HistoryItems()
+    /// <param name="playedWhole">Tells whether a step's event plays whole in this catch-up, its items with it, so no run keeps them alone; none for no such event.</param>
+    /// <param name="chests">The party chests the leader opened and the member did not, each of which plays whole instead of the silent run of an item its page gave and the bag lacks (user decision 2026-12-20, #100); none for no such chest.</param>
+    /// <returns>The chests of <paramref name="chests"/> that play whole so.</returns>
+    private HashSet<StoryKey> HistoryItems(Func<ItemStep, bool>? playedWhole = null, IReadOnlyCollection<StoryKey>? chests = null)
     {
-        if (!_settings.HistoryRuns)
-        {
-            return;
-        }
-
         IReadOnlyDictionary<int, int> givenUp = _engine.HistoryGivenUp?.Invoke() ?? new Dictionary<int, int>();
         var seen = new List<ItemStep>();
+        var whole = new HashSet<StoryKey>();
         foreach (ItemStep last in StoryRows.LastSteps(KeyItemSteps(row => ItemPassed(row.Place, row.Amount), row => ItemBeforeLog(row.Place, row.Amount)), HistoryGifts()))
         {
-            if (!last.History || IsMakina(last.Item) || !_items.TryGetValue("i" + last.Item, out long held))
+            if (!last.History || IsMakina(last.Item) || !_items.TryGetValue("i" + last.Item, out long held) || playedWhole?.Invoke(last) == true)
             {
                 continue;
             }
@@ -2338,6 +2279,12 @@ internal sealed class CatchupLook
             int change = gift ? (held == 0 && _engine.KeyItemHeld?.Invoke(last) != true ? 1 : 0) : (held > 0 ? -1 : 0);
             if (change == 0)
             {
+                continue;
+            }
+
+            if (change > 0 && ChestAt(last.Site, chests) is { } opened)
+            {
+                whole.Add(opened);
                 continue;
             }
 
@@ -2367,7 +2314,20 @@ internal sealed class CatchupLook
         {
             _engine.KeyItemsSeen?.Invoke(seen);
         }
+
+        return whole;
     }
+
+    /// <summary>
+    /// Finds the chest a map event's page is.
+    /// </summary>
+    /// <param name="site">The page's site, <see langword="null"/> for none.</param>
+    /// <param name="chests">The chests to look among, <see langword="null"/> for none.</param>
+    /// <returns>The chest's self switch, <see langword="null"/> when the page is none of them.</returns>
+    private static StoryKey? ChestAt(string? site, IReadOnlyCollection<StoryKey>? chests) =>
+        site is not null && chests is { Count: > 0 } && ReplaySite.Parse(site) is { IsCommon: false } at
+            ? chests.Where(key => key.Id == at.MapId && key.Event == at.EventId).Select(key => (StoryKey?)key).FirstOrDefault()
+            : null;
 
     /// <summary>
     /// Gives or takes once per save the key item of the history whose silent run the replay gave up

@@ -2,7 +2,8 @@
 #  story_replay_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-12-21: Answered what a replay leaves out as the DLL names it
+#      Paulinchen  2026-12-21: Checked that the summed notice of the runs the player caught up with shows once the DLL answers it with no run
+#                            - Answered what a replay leaves out as the DLL names it
 #      Paulinchen  2026-12-20: Checked that a replay starts no split party in the receiver's game
 #      Paulinchen  2026-12-15: Took a run once the DLL tells one waits
 #      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
@@ -849,6 +850,16 @@ MGQ_MpStoryState.waiting.clear
 replay_frame
 check("a run waits while changes of the story wait, and plays once none waits", [held, $game_self_switches[[215, 23, "A"]]], [false, true])
 $game_system = nil
+
+# The DLL answers the summed notice of the runs the player caught up with, with no run, once none of
+# them is due any more.
+decide(fake) { |_request| { "notice" => "Caught up: Wind Stone x2." } }
+new_game
+$notices = []
+MGQ_MpStoryReplay.receive(entry.merge("id" => "n1"))
+replay_frame
+check("the summed notice of the runs caught up with shows, and no run is taken", [$notices, $inbox.size], [["Caught up: Wind Stone x2."], 1])
+$inbox.clear
 
 # The bag lost the Silver Key a gift gave (36:30: a choice, then the key, a flower, gold, Luka's
 # experience and a skill, a companion, the player's own switch and the event's A): the DLL hands

@@ -3,6 +3,7 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-20: Handed the engine what tells whether the player's own save played a page already
+//                            - Answered a Classic member's catch-up on the engine, with what it reads of the save's log
 //      Paulinchen  2026-11-14: Handed the engine what tells whether a run a look names was derived already
 //                            - Handed the engine what tells and notes the gifts of key items the save was seen holding
 //                            - Handed the engine what reads and notes the key items the save was seen holding
@@ -152,7 +153,7 @@ public static class CatchupTopics
         context.Register(HoldTopic, (_, request) => engine.HoldJoin(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(UnlocksTopic, (_, request) => engine.Unlocks(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(ScopeTopic, (_, request) => (tables() ?? CatchupTables.Empty).Scope.Answer(request.AsHash()));
-        context.Register(ClassicTopic, (_, request) => CatchupEngine.Classic(tables() ?? CatchupTables.Empty, request.AsHash(), party?.Invoke() ?? ClassicParty.None));
+        context.Register(ClassicTopic, (_, request) => engine.Classic(tables() ?? CatchupTables.Empty, request.AsHash(), party?.Invoke() ?? ClassicParty.None));
         context.Register(SideTopic, (_, request) => SidePick.Answer(tables() ?? CatchupTables.Empty, request.AsHash()));
         context.Register(SharedTopic, (_, request) => RubyString.Binary(SidePick.SharedClasses(CatchupLook.StoryOf(request) ?? new StoryValues([], [], []))));
         context.Register(LoanTopic, (_, request) => KeyItemLoan.Answer(request.AsHash()));

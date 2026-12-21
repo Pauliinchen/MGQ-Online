@@ -5,6 +5,7 @@
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
 //      Paulinchen  2026-12-20: Dropped the writes of a run the crash guard ended
 //                            - Told the catch-up whether the save played a page already, by the keys that close it too, and named those keys for its snapshot
+//                            - Left the party chests that gave key items out of what a Classic member's catch-up reads
 //      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
 //      Paulinchen  2026-11-18: Laid the relay's values without the frozen fights' holds, and asked for the whole track again once an earlier release's hold was dropped
 //                            - Wrote the player's own value of each key a dropped hold held again where it differs from the world's, once
@@ -318,12 +319,9 @@ internal sealed partial class StoryTopics : IStoryTrackHost
 
     /// <summary>
     /// Gets what a Classic member's catch-up reads of the party beyond its tables: who keeps each self
-    /// switch by the reviewed list held, and the party chests that gave key items by the events
-    /// database; nothing of either before they came.
+    /// switch by the reviewed list held; nothing before it came.
     /// </summary>
-    internal ClassicParty ClassicParty => new(
-        key => ScopesOf(true) is { } scopes && scopes.ScopeOf(key) != StoryScope.World,
-        (opened, items) => Events().Store is { IsUsable: true } store ? PartyRewards.KeyItemChests(store, opened, items) : []);
+    internal ClassicParty ClassicParty => new(key => ScopesOf(true) is { } scopes && scopes.ScopeOf(key) != StoryScope.World);
 
     /// <summary>
     /// The topic that takes an event of the map's interpreter starting: {"telling" (whether it is
