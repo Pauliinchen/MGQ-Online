@@ -2,7 +2,10 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Told what the runs the player caught up with gave in one notice once no run is due any more
+//      Paulinchen  2026-12-21: Replayed the player's own side's page of a reward event whose pages differ by side in place of the run's
+//                            - Told what the runs the player caught up with gave in one notice once no run is due any more
+//                            - Handed a Classic run at a place the game's reward table lists that changed no shared key to its story's stream
+//                            - Named the reward sites to the scripts with the scopes
 //                            - Logged the step of a run of the player's own that answered a choice on the way to a recruit's join without changing a shared key
 //                            - Named what a replay leaves out from the channel tables, the one list of them
 //                            - Repaired the collab's temporary party and the split party of a save in a world alone
@@ -147,8 +150,11 @@ internal sealed partial class StoryTopics
 
     /// <summary>
     /// The topic that takes a run of the player's own game ending that changed no shared key and gave
-    /// no found item: {"site", "inputs" (as <see cref="ReplayRanTopic"/> names them)}. Logs the step
-    /// of one that answered a recruit's choice, see <see cref="NoteAnswer"/>; answers nil.
+    /// no found item: {"site", "party", "inputs" (as <see cref="ReplayRanTopic"/> names them)}.
+    /// Answers whether it still goes to <see cref="ReplayRanTopic"/>, as a Classic run at a reward
+    /// site does (see <see cref="IsRewardRun"/>); else logs the step of one that answered a
+    /// recruit's choice, see <see cref="NoteAnswer"/>. The scripts ask it only for a run that
+    /// answered a choice or stands at a reward site <see cref="ReplayScopesTopic"/> names.
     /// </summary>
     public const string ReplayAnsweredTopic = "story.replay_answered";
 
@@ -364,14 +370,14 @@ internal sealed partial class StoryTopics
     /// <param name="topics">The story's topics.</param>
     private static void RegisterReplay(BridgeContext context, StoryTopics topics)
     {
-        context.Register(ReplayScopesTopic, (_, request) => topics.ScopesOf(request.AsHash()["party"] is RubyBool { Flag: true }) is { } scopes ? ScopeTableOf(scopes.Table()) : null);
+        context.Register(ReplayScopesTopic, (_, request) =>
+        {
+            bool classic = request.AsHash()["party"] is RubyBool { Flag: true };
+            return topics.ScopesOf(classic) is { } scopes ? ScopeTableOf(scopes.Table(), classic ? topics.Catchup?.RewardSites : null) : null;
+        });
         context.Register(ReplayReadsTopic, (_, request) => topics.ReplayReads(request.AsHash()));
         context.Register(ReplayRanTopic, (_, request) => topics.ReplayRan(request.AsHash()));
-        context.Register(ReplayAnsweredTopic, (_, request) =>
-        {
-            topics.NoteAnswer(ReplaySite.Of(request.AsHash()["site"]), request.AsHash()["inputs"]);
-            return null;
-        });
+        context.Register(ReplayAnsweredTopic, (_, request) => topics.ReplayAnswered(request.AsHash()));
         context.Register(ReplayClosedTopic, (_, _) => new RubyHash
         {
             { "codes", new RubyArray(ReplayChannels.ClosedCodes().Select(code => (RubyValue)code)) },
@@ -640,8 +646,9 @@ internal sealed partial class StoryTopics
     /// Writes scopes as the scripts look keys up in them.
     /// </summary>
     /// <param name="table">The scopes.</param>
-    /// <returns>{"switches" and "variables" (a scope byte per id, binary), "keys" ([map, event, letter, scope] of each self switch named), "self" and "common" (the self switch rules' rows with their scope, see <see cref="StoryPlain.SelfRules"/>), "index" (each event as map * 1,000,000 + event), "self_default"}.</returns>
-    private static RubyHash ScopeTableOf(ScopeTable table)
+    /// <param name="rewards">The reward sites, see <see cref="CatchupTables.RewardSites"/>; <see langword="null"/> for none, as in a Raid World.</param>
+    /// <returns>{"switches" and "variables" (a scope byte per id, binary), "keys" ([map, event, letter, scope] of each self switch named), "self" and "common" (the self switch rules' rows with their scope, see <see cref="StoryPlain.SelfRules"/>), "index" (each event as map * 1,000,000 + event), "self_default", "rewards" (each reward site as the scripts name a site, whose quiet runs the scripts ask <see cref="ReplayAnsweredTopic"/> about)}.</returns>
+    private static RubyHash ScopeTableOf(ScopeTable table, IReadOnlySet<string>? rewards)
     {
         var keys = new RubyArray();
         foreach ((StoryKey key, StoryScope scope) in table.Keys.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal))
@@ -659,6 +666,7 @@ internal sealed partial class StoryTopics
             { "common", rules["common"] },
             { "index", new RubyArray(table.Index.Order().Select(code => (RubyValue)code)) },
             { "self_default", (long)table.SelfDefault },
+            { "rewards", new RubyArray((rewards ?? new HashSet<string>()).Order(StringComparer.Ordinal).Select(site => (RubyValue)ReplaySite.Parse(site).Plain())) },
         };
     }
 
@@ -734,7 +742,9 @@ internal sealed partial class StoryTopics
     /// into its story's stream when it changed a world key, else into its party's. A run that changed
     /// a party key wrote a key a player keeps, so it gives; any other gives when its page does. A run
     /// that gave or used up a found item is handed over too, one that changed no shared key into a
-    /// Raid World's story or a Classic party's stream (user decision 2026-11-04). The entry is in a
+    /// Raid World's story or a Classic party's stream (user decision 2026-11-04). A Classic run at a
+    /// reward site that changed no shared key and gave no found item goes to its story's stream, so a
+    /// member's reaches the leader (see <see cref="IsRewardRun"/>). The entry is in a
     /// party's stream at once, and in a story's when the player owns it. A Raid World's run of a page
     /// no player hands over leaves no step, since no entry ever asks for it. A key item any run used
     /// up leaves the bag check, see <see cref="RunLog.UsedUp"/>, also one not handed over, and every
@@ -772,18 +782,19 @@ internal sealed partial class StoryTopics
         }
 
         int[] found = [.. FoundOf(request["found"], classic)];
-        if (keys.Count == 0 && found.Length == 0)
+        bool reward = keys.Count == 0 && found.Length == 0 && IsRewardRun(site, classic);
+        if (keys.Count == 0 && found.Length == 0 && !reward)
         {
             NoteAnswer(site, request["inputs"]);
             return RubyNil.Value;
         }
 
-        bool world = keys.Count > party.Count || (keys.Count == 0 && !classic);
+        bool world = keys.Count > party.Count || (keys.Count == 0 && (!classic || reward));
         RubyValue streamOf = world ? request["stream"] : request["party_stream"];
         string? stream = streamOf.IsNil ? null : streamOf.AsText();
         bool pick = IsPickSite(site);
         bool medalKing = IsMedalKing(site);
-        bool gives = !pick && !medalKing && (party.Count > 0 || found.Length > 0 || PageGives(site, scopes));
+        bool gives = !pick && !medalKing && (reward || party.Count > 0 || found.Length > 0 || PageGives(site, scopes));
         bool sent = stream is not null && gives;
         bool kept = sent && (!world || request["owner"] is RubyBool { Flag: true });
         string why = pick ? ": every player takes their own side along" : medalKing ? ": the Medal King's gift reaches every player by its own rule" : string.Empty;
@@ -818,6 +829,24 @@ internal sealed partial class StoryTopics
         }
 
         return entry.Write();
+    }
+
+    /// <summary>
+    /// Answers <see cref="ReplayAnsweredTopic"/>: whether a run that changed no shared key and gave no
+    /// found item still goes to <see cref="ReplayRanTopic"/>, else logs its answer to a recruit.
+    /// </summary>
+    /// <param name="request">The run.</param>
+    /// <returns>Whether it goes there.</returns>
+    private RubyValue ReplayAnswered(RubyHash request)
+    {
+        ReplaySite site = ReplaySite.Of(request["site"]);
+        if (IsRewardRun(site, request["party"] is RubyBool { Flag: true }))
+        {
+            return true;
+        }
+
+        NoteAnswer(site, request["inputs"]);
+        return false;
     }
 
     /// <summary>
@@ -918,6 +947,30 @@ internal sealed partial class StoryTopics
     /// <param name="site">The page.</param>
     /// <returns>Whether it is; false before the story mapping came.</returns>
     private bool IsPickSite(ReplaySite site) => Catchup?.Scope.IsPickSite(site.ToString()) == true;
+
+    /// <summary>
+    /// Tells whether a page is a place the game's reward table lists, such as the first camp's tent
+    /// at map 406 event 7, which teaches a skill.
+    /// </summary>
+    /// <param name="site">The page.</param>
+    /// <returns>Whether it is; false before the story mapping came.</returns>
+    private bool IsRewardSite(ReplaySite site)
+    {
+        return Catchup?.RewardSites.Contains(site.ToString()) == true;
+    }
+
+    /// <summary>
+    /// Tells whether a run is handed over as a story run whatever it writes: a Classic party's run at
+    /// a reward site, so a member's reaches the leader as the leader's reaches the members (#106).
+    /// </summary>
+    /// <remarks>
+    /// The first camp's tent teaches its skill and writes only the player's own keys, so by its keys
+    /// no player but the one who ran it would ever get the skill.
+    /// </remarks>
+    /// <param name="site">Where the run started.</param>
+    /// <param name="classic">Whether the world is a Classic world.</param>
+    /// <returns>Whether it is.</returns>
+    private bool IsRewardRun(ReplaySite site, bool classic) => classic && IsRewardSite(site);
 
     /// <summary>
     /// Tells whether a run is the Medal King's, see <see cref="MedalKingGift"/>.
@@ -1046,7 +1099,7 @@ internal sealed partial class StoryTopics
 
         var own = new OwnValues(values);
         var match = new PageMatch(store);
-        PagePick pick = match.Pick(entry.Site, new ReplayView(entry.Start, own), entry.Keys.Keys);
+        PagePick pick = OwnSidesPage(entry.Site, match.Pick(entry.Site, new ReplayView(entry.Start, own), entry.Keys.Keys));
         if (own.Missing.Count > 0)
         {
             HashSet<string> asked = _asked.TryGetValue(entry.Id, out HashSet<string>? before) ? before : _asked[entry.Id] = new(StringComparer.Ordinal);
@@ -1098,6 +1151,24 @@ internal sealed partial class StoryTopics
 
         return Wait(entry, own.Reads, why);
     }
+
+    /// <summary>
+    /// Makes the page the player's game shows the run's sibling when both are reward pages of one
+    /// event that differ by side, so a player of the other side plays their own side's page and
+    /// gets its reward, such as the first camp's tent ("Own side's tent", user 2026-12-21).
+    /// </summary>
+    /// <remarks>
+    /// The other side's page writes none of the run's step, so without this the run would wait for
+    /// a page the player's game never shows.
+    /// </remarks>
+    /// <param name="site">Where the run started.</param>
+    /// <param name="pick">The page the player's game shows.</param>
+    /// <returns>The pick, a sibling for the other side's reward page.</returns>
+    private PagePick OwnSidesPage(ReplaySite site, PagePick pick) =>
+        pick.Result == PickResult.OtherPage && Catchup?.SidePages is { } sides && sides.TryGetValue(site.ToString(), out string? run)
+            && sides.TryGetValue(ReplaySite.Page(site.MapId, site.EventId, pick.PageNo).ToString(), out string? shown) && shown != run
+            ? pick with { Result = PickResult.Sibling }
+            : pick;
 
     /// <summary>
     /// Keeps a run the player's values do not replay waiting for one of their own things it read,

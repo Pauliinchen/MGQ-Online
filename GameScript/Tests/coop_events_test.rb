@@ -2,7 +2,8 @@
 #  coop_events_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-12-20: Stood in for whether a scene of the player's own stands
+#      Paulinchen  2026-12-20: Checked that a member's runs go to the leader with their numbers and those that played
+#                            - Stood in for whether a scene of the player's own stands
 #                            - Took the map a move lands on in the stand-in of the guard of the game's flow
 #      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-12-14: Packed every common event at once, as the Mod Framework packs until the time it is given
@@ -855,10 +856,10 @@ $game_switches[2280] = true
 $game_variables[1020] = 3
 $game_variables[3001] = 9
 MGQ_MpStoryKeys.flush
-MGQ_MpCoopEvents.hand_entry("id" => "w8", "site" => ["map", 4, 9, 1], "scope" => "world", "stream" => "story")
+MGQ_MpCoopEvents.hand_entry("id" => "w8", "site" => ["map", 4, 9, 1], "scope" => "world", "stream" => "story", "run" => 3)
 MGQ_MpCoopStory::SEND_FRAMES.times { MGQ_MpCoopStory.update }
-check("a member's writes of the leader's story go to the leader as requests, each player's own left out, with the member's runs of it",
-      $sent.select { |_, f| f["story"] == "req" }.map { |seat, f| [seat, f["s"], f["v"], f["ss"], f["runs"]] }, [[4, [[2280, true]], [[1020, 3]], [], ["WIRE:w8"]]])
+check("a member's writes of the leader's story go to the leader as requests, each player's own left out, with the member's runs of it and their numbers",
+      $sent.select { |_, f| f["story"] == "req" }.map { |seat, f| [seat, f["s"], f["v"], f["ss"], f["runs"], f["numbers"]] }, [[4, [[2280, true]], [[1020, 3]], [], ["WIRE:w8"], [3]]])
 $leader = :me
 $members = [friend]
 MGQ_MpCoopStory.update
@@ -866,13 +867,14 @@ raw($game_switches)[2280] = false
 raw($game_variables)[1020] = 5
 $sent.clear
 $deltas = [{ "s" => [[2280, true]], "v" => [[1020, 5]], "ss" => [] }]
-MGQ_MpCoopStory.take(friend, story_changes("req", "s" => [[2280, true]], "v" => [[1020, 3]], "runs" => ["WIRE:w5"]))
+MGQ_MpCoopStory.take(friend, story_changes("req", "s" => [[2280, true]], "v" => [[1020, 3]], "runs" => ["WIRE:w5"], "numbers" => [4], "open" => [4, 6]))
 MGQ_MpCoopStory::SEND_FRAMES.times { MGQ_MpCoopStory.update }
 check("the leader's story takes a member's write and sends it back to everyone by value, and a write it refuses comes back as it keeps it",
       [raw($game_switches)[2280], raw($game_variables)[1020], $sent.select { |_, f| f["story"] == "delta" }.map { |seat, f| [seat, f["s"], f["v"]] }],
       [true, 5, [[-1, [[2280, true]], [[1020, 5]]]]])
-check("asking the DLL with the writes, the values the leader's story holds and the runs",
-      merge_asks.first.values_at("writes", "runs").map { |list| list.map { |entry| entry.is_a?(Hash) ? entry["id"] : entry } }, [[[0, 2280, false, true], [1, 1020, 5, 3]], ["w5"]])
+check("asking the DLL with the writes, the values the leader's story holds and the member's runs, their numbers and those that played",
+      [merge_asks.first["member"]] + merge_asks.first.values_at("writes", "runs", "numbers", "open").map { |list| list.map { |entry| entry.is_a?(Hash) ? entry["id"] : entry } },
+      [friend.state["id"].to_s, [[0, 2280, false, true], [1, 1020, 5, 3]], ["w5"], [4], [4, 6]])
 check("a member's run whose writes changed the leader's story goes to the party in the leader's stream, named by its opener, and plays in the leader's game too",
       [$sent.select { |_, f| f["replay"] }.map { |seat, f| [seat, f["replay"], f["opener"]] },
        $replay_queued.map { |entry| entry.values_at("id", "stream", "opener") }],

@@ -2,6 +2,7 @@
 //  ClassicMergeTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Told the judge that the runs stand at no reward site
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -43,9 +44,9 @@ public sealed class ClassicMergeTests
         var changed = new HashSet<StoryKey> { world };
         StoryScope ScopeOf(StoryKey key) => key == chest ? StoryScope.Party : StoryScope.World;
 
-        Assert.True(ClassicMerge.KeepsRun([world], changed.Contains, ScopeOf));
-        Assert.True(ClassicMerge.KeepsRun([chest], _ => false, ScopeOf));
-        Assert.False(ClassicMerge.KeepsRun([world], _ => false, ScopeOf));
+        Assert.True(ClassicMerge.KeepsRun([world], changed.Contains, ScopeOf, false));
+        Assert.True(ClassicMerge.KeepsRun([chest], _ => false, ScopeOf, false));
+        Assert.False(ClassicMerge.KeepsRun([world], _ => false, ScopeOf, false));
     }
 
     /// <summary>

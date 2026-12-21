@@ -2,6 +2,7 @@
 //  MessageFields.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Named the kinds of a Classic leader story's revision, a member's run numbers and open runs, and whether a member is inside a scene of their own
 //      Paulinchen  2026-11-05: Read whether a telling moves the world's story on as a flag
 //                            - Named the kinds of the relay's pushes of a world's difficulty, raid bosses and mods rule
 //                            - Created
@@ -135,7 +136,9 @@ public static class MessageFields
         ["rpb"] = MessageFieldKind.Value,
 
         // The party's story: how far a story is, the offers to sync it, a story scene told, whether a
-        // telling moves the world's story on, and the story's messages.
+        // telling moves the world's story on, whether a member is inside a scene of their own, and the
+        // story's messages with a Classic leader's revision and a member's runs, their numbers and
+        // the runs still open.
         ["sm"] = MessageFieldKind.Numbers,
         ["ssoffer"] = MessageFieldKind.Value,
         ["telling"] = MessageFieldKind.Flag,
@@ -148,6 +151,8 @@ public static class MessageFields
         ["ss"] = MessageFieldKind.Value,
         ["k"] = MessageFieldKind.Value,
         ["runs"] = MessageFieldKind.Texts,
+        ["numbers"] = MessageFieldKind.Value,
+        ["open"] = MessageFieldKind.Value,
         ["rev"] = MessageFieldKind.Value,
 
         // The followers shown behind a ghost, an emote, and a live battle message's number.

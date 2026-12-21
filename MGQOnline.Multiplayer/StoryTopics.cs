@@ -3,7 +3,10 @@
 //
 //  Changelog:
 //      Paulinchen  2026-12-21: Asked for a Classic leader's whole story on a message whose revision is no stream and number, in place of reading it as the first
+//                            - Judged a member's run sent without its number against that request's changes, and logged it, in place of refusing the request
+//                            - Kept a member's run at a place the game's reward table lists, whatever it wrote
 //      Paulinchen  2026-12-20: Dropped the writes of a run the crash guard ended
+//                            - Judged a member's run against every key their requests changed while it played
 //                            - Told the catch-up whether the save played a page already, by the keys that close it too, and named those keys for its snapshot
 //                            - Left the party chests that gave key items out of what a Classic member's catch-up reads
 //      Paulinchen  2026-12-15: Left posting a view once it changed to the bridge
@@ -197,6 +200,12 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// <see cref="ClassicFollowOf"/>.
     /// </summary>
     public const string ClassicFollowTopic = "story.classic_follow";
+
+    /// <summary>
+    /// The topic that names the members who follow a Classic leader's story, whose runs it judges
+    /// (see <see cref="ClassicRunChanges.Keep"/>): their ids in; no reply.
+    /// </summary>
+    public const string ClassicMembersTopic = "story.classic_members";
 
     /// <summary>
     /// The topic that writes a Classic leader's whole story for a member, see
@@ -468,6 +477,12 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     private readonly HashSet<string> _holdsLooked = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// The keys the members' requests changed in the player's story as Classic leader while each run
+    /// of theirs played.
+    /// </summary>
+    private readonly ClassicRunChanges _runChanges = new();
+
+    /// <summary>
     /// The story mapping's table, <see langword="null"/> before it came.
     /// </summary>
     private StoryTable? _table;
@@ -652,6 +667,11 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         context.Register(ClassicTopic, (_, _) => topics.ClassicOf());
         context.Register(ClassicMergeTopic, (_, request) => topics.ClassicMergeOf(request.AsHash()));
         context.Register(ClassicFollowTopic, (_, request) => topics.ClassicFollowOf(request.AsHash()));
+        context.Register(ClassicMembersTopic, (_, request) =>
+        {
+            topics._runChanges.Keep(request.AsArray().Select(id => id.AsText()).ToHashSet(StringComparer.Ordinal));
+            return null;
+        });
         context.Register(ClassicFullTopic, (_, request) => ClassicStoryLists.Full(request.AsHash()));
         context.Register(ClassicDeltaTopic, (_, request) => ClassicStoryLists.Delta(request.AsArray()));
         context.Register(ClassicRevisionTopic, (_, request) => topics.ClassicRevision(request.AsHash()["whole"] is RubyBool { Flag: true }));
@@ -882,7 +902,7 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     /// Answers <see cref="ClassicMergeTopic"/> by <see cref="ClassicMerge"/>, over the reviewed list
     /// held.
     /// </summary>
-    /// <param name="request">"writes" ([kind, key, held, written] each, the key and both values as <see cref="StoryPlain"/> names them) and "runs" (the entries of a member's runs, nil for one that does not read).</param>
+    /// <param name="request">"member" (the member's id), "writes" ([kind, key, held, written] each, the key and both values as <see cref="StoryPlain"/> names them), "runs" (the entries of a member's runs that ended, nil for one that does not read), "numbers" (each run's number in the member's game; a run without one is judged against this request's changes alone) and "open" (the numbers of the member's runs that played while the writes were made or play still).</param>
     /// <returns>"takes" (whether the story takes each write, in their order) and "keeps" (whether it keeps each run in its stream); nil before the list came.</returns>
     /// <exception cref="BridgeRequestException">A write or a run is no such list.</exception>
     private RubyValue ClassicMergeOf(RubyHash request)
@@ -893,7 +913,17 @@ internal sealed partial class StoryTopics : IStoryTrackHost
         }
 
         var takes = new RubyArray();
-        var changed = new HashSet<StoryKey>();
+        string member = request["member"].AsText();
+        RubyArray runs = request["runs"].IsNil ? [] : request["runs"].AsArray();
+        long[] numbers = [.. (request["numbers"].IsNil ? [] : request["numbers"].AsArray()).Select(number => number.AsLong())];
+        if (numbers.Length < runs.Count)
+        {
+            Log.Write($"classic merge: {member} sent {runs.Count} runs with {numbers.Length} numbers, so each run without its number is judged against this request's changes alone");
+        }
+
+        HashSet<long> open = [.. (request["open"].IsNil ? [] : request["open"].AsArray()).Select(number => number.AsLong())];
+        long[] played = [.. open.Union(numbers)];
+        HashSet<StoryKey> changed = [];
         foreach (RubyValue write in request["writes"].AsArray())
         {
             RubyArray fields = write.AsArray();
@@ -910,24 +940,29 @@ internal sealed partial class StoryTopics : IStoryTrackHost
             if (taken && held != written)
             {
                 changed.Add(key);
+                _runChanges.Changed(member, played, key);
             }
         }
 
         var keeps = new RubyArray();
-        foreach (RubyValue run in request["runs"].IsNil ? [] : request["runs"].AsArray())
+        for (int index = 0; index < runs.Count; index++)
         {
-            if (run.IsNil)
+            bool numbered = index < numbers.Length;
+            if (runs[index].IsNil)
             {
-                keeps.Add(false);
+                keeps.Add(numbered && _runChanges.Keeps(member, numbers[index], [], _ => StoryScope.World, false));
                 continue;
             }
 
-            ReplayEntry entry = ReplayEntry.Read(run);
+            ReplayEntry entry = ReplayEntry.Read(runs[index]);
             string site = entry.Site.ToString();
             IEnumerable<StoryKey> keys = entry.Keys.Keys.Where(key => key.Kind is StoryKeyKind.Switch or StoryKeyKind.Variable or StoryKeyKind.SelfSwitch);
-            keeps.Add(ClassicMerge.KeepsRun(keys, changed.Contains, key => scopes.ScopeOf(key, site)));
+            Func<StoryKey, StoryScope> scopeOf = key => scopes.ScopeOf(key, site);
+            bool reward = IsRewardSite(entry.Site);
+            keeps.Add(numbered ? _runChanges.Keeps(member, numbers[index], keys, scopeOf, reward) : ClassicMerge.KeepsRun(keys, changed.Contains, scopeOf, reward));
         }
 
+        _runChanges.Ended(member, open);
         return new RubyHash { { "takes", takes }, { "keeps", keeps } };
     }
 
@@ -1189,13 +1224,19 @@ internal sealed partial class StoryTopics : IStoryTrackHost
     }
 
     /// <summary>
-    /// Has the mapping fetched from the relay of a Classic world, or no longer once it closed.
+    /// Has the mapping fetched from the relay of a Classic world, or no longer once it closed, when
+    /// the members' runs it judged are forgotten too.
     /// </summary>
     /// <param name="world">The world's id, <see langword="null"/> once it closed.</param>
     /// <returns><see langword="null"/>, no reply.</returns>
     private RubyValue? FollowClassic(string? world)
     {
         _classicRelay = world is null ? null : RelayOf(world);
+        if (world is null)
+        {
+            _runChanges.Keep(new HashSet<string>());
+        }
+
         if (world is not null && _classicRelay is null)
         {
             Log.Write($"story track: the Classic world {Log.Short(world)} is of no known relay, so its story mapping is not fetched");

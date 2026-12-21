@@ -2,6 +2,7 @@
 //  ClassicMerge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Kept a member's run at a place the game's reward table lists, whatever it wrote
 //      Paulinchen  2026-11-05: Created
 //
 //----------------------------------------------------------------
@@ -42,20 +43,23 @@ public static class ClassicMerge
 
     /// <summary>
     /// Reports whether the leader's story keeps a member's run in its stream, which the party and the
-    /// leader's own game then play: a run whose writes the story took, or one that holds a party key,
-    /// which the member's own save changed. A run that changed nothing of it, as the second of two
-    /// openers of a chest, goes to nobody.
+    /// leader's own game then play: a run whose writes the story took, one that holds a party key,
+    /// which the member's own save changed, or one at a place the game's reward table lists that wrote
+    /// no shared key, as the first camp's tent, which writes only the member's own keys (#106). A run
+    /// that changed nothing of it, as the second of two openers of a chest, goes to nobody.
     /// </summary>
-    /// <param name="keys">The keys the run wrote.</param>
+    /// <param name="keys">The shared keys the run wrote.</param>
     /// <param name="changed">Tells whether the member's requests changed a key in the leader's story.</param>
     /// <param name="scopeOf">Who keeps a key in a Classic party, at the run's site.</param>
+    /// <param name="rewardSite">Whether the run's site is a place the game's reward table lists.</param>
     /// <returns>Whether it keeps it.</returns>
-    public static bool KeepsRun(IEnumerable<StoryKey> keys, Func<StoryKey, bool> changed, Func<StoryKey, StoryScope> scopeOf)
+    public static bool KeepsRun(IEnumerable<StoryKey> keys, Func<StoryKey, bool> changed, Func<StoryKey, StoryScope> scopeOf, bool rewardSite)
     {
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(changed);
         ArgumentNullException.ThrowIfNull(scopeOf);
-        return keys.Any(key => changed(key) || scopeOf(key) == StoryScope.Party);
+        StoryKey[] wrote = [.. keys];
+        return (rewardSite && wrote.Length == 0) || wrote.Any(key => changed(key) || scopeOf(key) == StoryScope.Party);
     }
 
     /// <summary>

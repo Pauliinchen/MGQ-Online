@@ -3,8 +3,10 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Told the DLL of a run that changed no shared key but answered a choice
+#                            - Handed over a run that changed no shared key when the DLL finds it at a reward site, as the first camp's tent
 #      Paulinchen  2026-12-20: Dropped the held writes of an event the crash guard ended
 #                            - Counted a defeat the crash guard finished as lost, as the game's defeat counts it
+#                            - Numbered a run's entry by its run, and listed the numbers of the runs that play
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-12-09: Found the common event of a running list through the Mod Framework, which leaves the other common events packed
 #      Paulinchen  2026-11-18: Noted each read of the player, their vehicle, an event's place, the timer and the map a run's command makes as it reads, so a replay follows the opener
@@ -741,8 +743,8 @@ module MGQ_MpStoryKeys
   # world, its table or the rewards changed.
   #
   # @return [Hash, nil] :switches and :variables (a scope byte per id), :keys (self switches by
-  #   key), :self (self switch rules, see rules_of), :index (indexed events) and :default; nil
-  #   outside a world and before the list came.
+  #   key), :self (self switch rules, see rules_of), :index (indexed events), :default and
+  #   :rewards (the reward sites, see answered); nil outside a world and before the list came.
   def self.scopes
     raid = defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?
     return nil unless raid || (defined?(MGQ_MpOverworldSync) && MGQ_MpOverworldSync.in_world?)
@@ -771,8 +773,10 @@ module MGQ_MpStoryKeys
     Array(hash["index"]).each { |code| index[code] = true }
     keys = {}
     Array(hash["keys"]).each { |map, event, letter, scope| keys[[map, event, letter]] = scope }
+    rewards = {}
+    Array(hash["rewards"]).each { |site| rewards[site] = true }
     { :switches => hash["switches"].to_s, :variables => hash["variables"].to_s, :keys => keys, :self => rules_of(hash),
-      :index => index, :default => hash["self_default"].to_i }
+      :index => index, :default => hash["self_default"].to_i, :rewards => rewards }
   end
 
   # Finds who keeps a key: a switch's or variable's byte, a chest's self switch by name, else a self
@@ -1220,11 +1224,18 @@ module MGQ_MpStoryKeys
     run.resets << [kind, from, to, plain] if run && !plain.nil?
   end
 
+  # Lists the numbers of the runs that play, see Run.
+  #
+  # @return [Array<Integer>] The numbers.
+  def self.open_runs
+    @runs.values.map { |run| run.number }
+  end
+
   # Closes a run once its list ended: the writes it held go to the relay, its resets go to the DLL,
   # and a run that changed a party or world key is logged there, which answers its entry to hand
-  # over when it gives (rule 1); its keys go on by value as ever. One that changed none but answered
-  # a choice goes there too, see answered. Called after an interpreter's run, and by coop_events.rbx
-  # before a telling ends.
+  # over when it gives (rule 1); its keys go on by value as ever. One that changed none goes there
+  # too when the DLL says so, see answered. Called after an interpreter's run, and by
+  # coop_events.rbx before a telling ends.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
   def self.run_ended(interpreter)
@@ -1235,7 +1246,7 @@ module MGQ_MpStoryKeys
     run.resets << [2, 0, ALL_MAPS, false] unless $game_self_switches.equal?(run.self_switches)
     MGQ_Multiplayer::Bridge.call(RESET_TOPIC, run.resets) unless run.resets.empty?
     changed = changed_keys(run)
-    return answered(run) if changed.empty? && run.found.values.all? { |change| change == 0 }
+    return if changed.empty? && run.found.values.all? { |change| change == 0 } && !answered(run)
 
     party = changed.select { |kind, key, _before, _after| run.before[[kind, key]][0] == SCOPE_PARTY }.map { |kind, key, _, _| [kind, key] }
     hand_over(run, party, ran_request(run, changed))
@@ -1243,14 +1254,26 @@ module MGQ_MpStoryKeys
     log_once([:run_ended, e.class], "closing a run failed: #{e.class}: #{e.message}")
   end
 
-  # Tells the DLL of a run that changed no shared key but answered a choice, which logs it when the
-  # choice was a companion's recruit, see StoryTopics.NoteAnswer in the DLL.
+  # Tells the DLL of a run that changed no shared key and gave no found item but answered a choice
+  # or stands at a reward site the scopes name, which logs it when it answered a companion's
+  # recruit, and asks whether its end still goes to the DLL as a run that changed one, as a Classic
+  # party's run at a reward site does, see StoryTopics.ReplayAnswered in the DLL. Any other such run,
+  # as a parallel event's every loop, asks nothing.
   #
   # @param run [Run] The run.
+  # @return [Boolean] Whether it goes there.
   def self.answered(run)
-    return unless run.inputs.any? { |_at, _occurrence, kind, _value| kind == "choice" }
+    found = scopes
+    return false unless run.inputs.any? { |_at, _occurrence, kind, _value| kind == "choice" } || (found && found[:rewards][run.site])
 
-    MGQ_Multiplayer::Bridge.call(ANSWERED_TOPIC, "site" => run.site, "inputs" => run.inputs)
+    MGQ_Multiplayer::Bridge.call(ANSWERED_TOPIC, "site" => run.site, "party" => classic?, "inputs" => run.inputs) == true
+  end
+
+  # Reports whether the player plays a Classic world, or no world, rather than a Raid World.
+  #
+  # @return [Boolean] Whether they do.
+  def self.classic?
+    !(defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?)
   end
 
   # Lets the writes a closed run held go: to the relay as one batch, after this frame's; or, for a
@@ -1425,19 +1448,21 @@ module MGQ_MpStoryKeys
   # changed a world key goes to its story's stream, whose owner keeps it: the player while they lead
   # their Classic story, else the leader or the relay's track; one that changed only party keys to
   # the party's stream, whose entry claims the player's own step at once. One that only gave or used
-  # up a found item goes to a Raid World's track or a Classic party's stream.
+  # up a found item goes to a Raid World's track or a Classic party's stream, and one that changed
+  # nothing shared, which comes here at a reward site, see answered, to the story's stream; the
+  # start values go along whenever the entry may go to the story's stream.
   #
   # @param run [Run] The run.
   # @param changed [Hash] The keys it changed, see changed_keys.
   # @return [Hash] The request.
   def self.ran_request(run, changed)
-    classic = !(defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?)
+    classic = classic?
     party_id = classic && defined?(MGQ_MpCoop) && MGQ_MpCoop.in_party? ? MGQ_MpCoop::Party.id : nil
     leader = classic ? story_leader : nil
     stream = classic ? story_stream(leader) : raid_track
     world = changed.any? { |kind, key, _before, _after| run.before[[kind, key]][0] == SCOPE_WORLD }
     found = run.found.select { |_id, change| change != 0 }.to_a
-    sent = world || (changed.empty? && !classic) ? stream : party_id
+    sent = world || changed.empty? ? stream : party_id
     { "site" => run.site, "party" => classic, "stream" => stream, "party_stream" => party_id ? "party:#{party_id}" : nil,
       "owner" => classic && !leader.respond_to?(:state), "changed" => changed, "found" => found.empty? ? nil : found,
       "start" => sent ? start_values(run, classic) : [], "place" => run.place, "inputs" => run.inputs, "opener" => nil }
@@ -1503,6 +1528,7 @@ module MGQ_MpStoryKeys
     return @unsent << [MGQ_Multiplayer::Bridge.frame_number, request] if answer.is_a?(Hash) && answer["unknown"]
 
     log("the run of #{run.site} changed #{request['changed'].size} shared keys#{request['found'] ? " and #{request['found'].size} found items" : ''}#{answer.is_a?(Hash) ? ", its entry #{answer['id']} goes to #{answer['stream']}" : ''}")
+    answer["run"] = run.number if answer.is_a?(Hash)
     hand_entry(answer, request["party"])
   end
 
@@ -1582,7 +1608,7 @@ module MGQ_MpStoryKeys
   def self.hand_drops(found, topic = DROP_TOPIC, what = "a battle's drops")
     return if found.empty?
 
-    classic = !(defined?(MGQ_MpCoop::Scope) && MGQ_MpCoop::Scope.raid?)
+    classic = classic?
     party_id = classic && defined?(MGQ_MpCoop) && MGQ_MpCoop.in_party? ? MGQ_MpCoop::Party.id : nil
     entry = MGQ_Multiplayer::Bridge.call(topic, "party" => classic, "stream" => classic ? nil : raid_track,
                                                      "party_stream" => party_id ? "party:#{party_id}" : nil, "found" => found, "opener" => nil)

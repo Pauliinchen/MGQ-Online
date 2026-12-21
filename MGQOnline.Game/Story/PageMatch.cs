@@ -48,7 +48,7 @@ public enum PickResult
     /// <summary>The run's page shows, so it is replayed.</summary>
     Replay,
 
-    /// <summary>Another page of the event shows that writes a key of the run's step, so that page is replayed.</summary>
+    /// <summary>Another page of the event shows that writes a key of the run's step, or is the receiver's own side's reward page, so that page is replayed.</summary>
     Sibling,
 
     /// <summary>Another page shows that writes no key of the step, so the run waits.</summary>

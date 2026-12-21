@@ -2,6 +2,8 @@
 //  CatchupTables.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-21: Kept the side of each reward page only one side plays
+//                            - Kept the sites of the rewards, each once
 //      Paulinchen  2026-11-14: Kept the rarity each weapon and armor an event gives is made with, from the events database
 //                            - Kept which keys a Raid World's story carries, from the story mapping
 //      Paulinchen  2026-11-11: Kept the items unlocking a job or race, as the events database lists them
@@ -81,6 +83,19 @@ public sealed class CatchupTables
     /// Gets every skill Luka learns and item the story gives.
     /// </summary>
     public IReadOnlyList<CatchupReward> Rewards { get; private set; } = [];
+
+    /// <summary>
+    /// Gets the sites of the rewards, each once, built at its first ask.
+    /// </summary>
+    public IReadOnlySet<string> RewardSites => _rewardSites ??= Rewards.Select(row => row.Place.Site).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets the side of each reward page that only one side plays, such as the first camp's tent:
+    /// "map:406:7:2" Alice's, "map:406:7:3" Ilias's; built at its first ask.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> SidePages => _sidePages ??= Rewards.GroupBy(row => row.Place.Site, StringComparer.Ordinal)
+        .Where(page => page.First().Place.Side is not null && page.All(row => row.Place.Side == page.First().Place.Side))
+        .ToDictionary(page => page.Key, page => page.First().Place.Side!, StringComparer.Ordinal);
 
     /// <summary>
     /// Gets every skill the story teaches a companion.
@@ -197,6 +212,16 @@ public sealed class CatchupTables
     /// The index, <see langword="null"/> before the first look.
     /// </summary>
     private CatchupIndex? _index;
+
+    /// <summary>
+    /// The sites of the rewards, <see langword="null"/> before the first ask.
+    /// </summary>
+    private HashSet<string>? _rewardSites;
+
+    /// <summary>
+    /// The side of each reward page only one side plays, <see langword="null"/> before the first ask.
+    /// </summary>
+    private Dictionary<string, string>? _sidePages;
 
     /// <summary>
     /// The scope of the companions, <see langword="null"/> before the first ask.

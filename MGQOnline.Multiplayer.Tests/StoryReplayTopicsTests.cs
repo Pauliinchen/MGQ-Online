@@ -2,7 +2,11 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-21: Covered the runs a player caught up with told in one notice once none of them is due
+//      Paulinchen  2026-12-21: Covered a Classic leader's revisions, a member's run numbers and open runs and a member's scene of their own carried between the games
+//                            - Covered a member run at the reward page of the other side replaying the own side's page
+//                            - Covered a member run sent without its number judged by the request alone
+//                            - Covered a member run at a reward site that wrote only their own keys reaching the leader, and the reward sites named with the scopes
+//                            - Covered the runs a player caught up with told in one notice once none of them is due
 //                            - Covered the split party a save holds off its maps ending in a world alone
 //                            - Covered what a replay leaves out, named from the channel tables
 //                            - Dropped the check of the party chests a member behind played for a key item, which nothing asks for any more
@@ -59,6 +63,7 @@ using System.Text.Json;
 using MGQOnline.Bridge;
 using MGQOnline.Bridge.Ruby;
 using MGQOnline.Game.Tests.Events;
+using MGQOnline.Game.Topics;
 using MGQOnline.Multiplayer.Network.World;
 using MGQOnline.Multiplayer.Tests.Topics;
 using MGQOnline.Multiplayer.Topics;
@@ -75,14 +80,18 @@ public sealed class StoryReplayTopicsTests
     /// <summary>
     /// The reviewed list of a Classic world: switch 2045 a chest's, variable 57 a work key, the
     /// story's progress, the switches 300 to 305 and the self switches of map 1 the world's, the chest
-    /// 1:7 a party chest, 1:11 where the player takes a side along, and the Makina 700.
+    /// 1:7 a party chest, 1:11 where the player takes a side along, the Makina 700, the tent 1:17
+    /// a reward site, and the tent 1:18 whose first page is Alice's side's and second Ilias's.
     /// </summary>
     private const string Mapping = """
         {"rev": 4, "tables": {"keys": [{"key": "s2045", "kind": "chest"}, {"key": "v57", "kind": "personal", "work": true}, {"key": "v1001", "kind": "shared"},
                     {"key": "s300", "kind": "shared"}, {"key": "s301", "kind": "shared"}, {"key": "s303", "kind": "shared"}, {"key": "s304", "kind": "shared"}, {"key": "s305", "kind": "shared"}],
          "events": [{"key": "ss1.*.*", "share": "shared"}], "party_chests": [{"key": "ss1.7.A"}],
          "side_events": [{"site": "map:1:11", "alice": {"skills": [], "companions": [5]}, "ilias": {"skills": [], "companions": []}, "choice": true, "marks": []}],
-         "makina": [{"item": 700, "level": 6, "site": "map:215:23:1"}]}, "index": null}
+         "makina": [{"item": 700, "level": 6, "site": "map:215:23:1"}],
+         "rewards": [{"kind": "skill", "id": 937, "amount": 1, "site": "map:1:17:1", "part": "1", "step": 8, "side": null, "marks": [], "ran": true},
+                     {"kind": "skill", "id": 937, "amount": 1, "site": "map:1:18:1", "part": "1", "step": 8, "side": "alice", "marks": [], "ran": true},
+                     {"kind": "skill", "id": 930, "amount": 1, "site": "map:1:18:2", "part": "1", "step": 8, "side": "ilias", "marks": [], "ran": true}]}, "index": null}
         """;
 
     /// <summary>
@@ -108,7 +117,9 @@ public sealed class StoryReplayTopicsTests
     /// between the world's 303 and 304, a draw and the world's 305; and a talk whose first page gives
     /// the found item 665, while its second, once the party holds it, turns 300 on and gives a potion;
     /// and a page that turns 301 on and shows only by the player's own switches 1004 and 1005, their
-    /// variable 1006 at 2 and companion 7 in the party.
+    /// variable 1006 at 2 and companion 7 in the party; and a tent like the first camp's, which
+    /// teaches Luka the skill 937 and sets only the player's own variable 11, and one whose
+    /// pages teach 937 on Alice's side and 930 on Ilias's, by the player's own switches 4 and 5.
     /// </summary>
     public StoryReplayTopicsTests()
     {
@@ -141,7 +152,9 @@ public sealed class StoryReplayTopicsTests
                 C(122, 201, 201, 0, 2, 1, 6), C(121, 305, 305, 0)]))
             .MapEvent(1, 15, 8, 0, new TinyPage([C(126, 665, 0, 0, 1)]), new TinyPage([C(121, 300, 300, 0), C(126, 1, 0, 0, 1)], Item: 665))
             .MapEvent(1, 16, 9, 0, new TinyPage([C(121, 300, 300, 0)]),
-                new TinyPage([C(121, 301, 301, 0)], Switch1: 1004, Switch2: 1005, Variable: 1006, VariableValue: 2, Actor: 7)));
+                new TinyPage([C(121, 301, 301, 0)], Switch1: 1004, Switch2: 1005, Variable: 1006, VariableValue: 2, Actor: 7))
+            .MapEvent(1, 17, 10, 0, new TinyPage([C(318, 0, 1, 0, 937), C(122, 11, 11, 0, 0, 1)]))
+            .MapEvent(1, 18, 11, 0, new TinyPage([C(318, 0, 1, 0, 937)], Switch1: 4), new TinyPage([C(318, 0, 1, 0, 930)], Switch1: 5)));
         topics.Events = () => events;
         Call(StoryTopics.MappingTopic, "w1");
         Drain(1);
@@ -173,8 +186,113 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
-    /// Asserts that the scripts get the scopes and the keys a run of the chest carries: the world's
-    /// progress and the event's other self switches, not the party's chest keys.
+    /// Asserts that the leader's story judges a member's run sent without its number against the
+    /// request's own changes, beside a numbered run judged by its number, instead of refusing the request.
+    /// </summary>
+    [Fact]
+    public void ClassicMerge_JudgesARunWithoutItsNumberByTheRequestsChanges()
+    {
+        RubyHash Run(int key)
+        {
+            RubyHash entry = Entry();
+            entry["keys"] = new RubyArray { Row(Switch(key), true) };
+            return entry;
+        }
+
+        var request = new RubyHash
+        {
+            { "member", "m1" }, { "writes", new RubyArray { new RubyArray { 0, 300, false, true } } }, { "runs", new RubyArray { Run(301), Run(300), Run(301) } },
+            { "numbers", new RubyArray { 7 } }, { "open", new RubyArray() },
+        };
+
+        RubyHash merged = Call(StoryTopics.ClassicMergeTopic, request).AsHash();
+
+        Assert.Equal((new RubyArray { true }, new RubyArray { false, true, false }), (merged["takes"], merged["keeps"]));
+    }
+
+    /// <summary>
+    /// Asserts that the story's messages keep what they carry on the way between the games: a
+    /// member takes the leader's whole story and the change after it in order, the leader takes a
+    /// member's request with its run's number and the runs still open, and a member's scene of their
+    /// own reads as a flag.
+    /// </summary>
+    [Fact]
+    public void ClassicMessages_KeepTheirRevisionsRunNumbersAndOwnSceneOnTheWay()
+    {
+        var leader = new BridgeContext(2, new QuietLog());
+        StoryTopics.Register(leader, new WorldSession());
+        RubyHash Sent(RubyHash fields) => MessageTopics.HashOf(MessageTopics.FieldsOf(fields));
+        RubyHash Numbered(string story, bool whole) =>
+            Sent(new RubyHash { { "story", story }, { "rev", Call(leader, StoryTopics.ClassicRevisionTopic, new RubyHash { { "whole", whole } }) } });
+        string Take(RubyHash message) =>
+            Call(StoryTopics.ClassicTakeTopic, new RubyHash { { "leader", "l1" }, { "revision", message["rev"] }, { "whole", message["story"].AsText() == "full" } }).AsText();
+
+        Numbered("keys", false);
+        RubyHash full = Numbered("full", true);
+        RubyHash delta = Numbered("delta", false);
+        RubyHash request = Sent(new RubyHash { { "story", "req" }, { "numbers", new RubyArray { 7 } }, { "open", new RubyArray { 7 } }, { "oscene", true } });
+        RubyHash merged = Call(StoryTopics.ClassicMergeTopic, new RubyHash
+        {
+            { "member", "m1" }, { "writes", new RubyArray() }, { "runs", new RubyArray { Entry() } }, { "numbers", request["numbers"] }, { "open", request["open"] },
+        }).AsHash();
+
+        Assert.Equal(("take", "take"), (Take(full), Take(delta)));
+        Assert.Equal((1, true), (merged["keeps"].AsArray().Count, request["oscene"] is RubyBool { Flag: true }));
+    }
+
+    /// <summary>
+    /// Asserts that a member's run of the tent, a place the reward table lists, which wrote only the
+    /// member's own keys, still goes to the leader's story, which keeps it and replays it in another
+    /// game than the member's, while such a run of a page the table does not list goes nowhere, and
+    /// one of the tent whose world key the story did not take is dropped as anywhere else (#106).
+    /// </summary>
+    [Fact]
+    public void Ran_HandsAMembersRunAtARewardSiteToTheLeader()
+    {
+        RubyArray own = [Change(Variable(11), 0, 1)];
+        RubyValue Keeps(RubyHash run) => Call(StoryTopics.ClassicMergeTopic, new RubyHash
+        {
+            { "member", "m1" }, { "writes", new RubyArray() }, { "runs", new RubyArray { run } }, { "numbers", new RubyArray { 7 } }, { "open", new RubyArray() },
+        }).AsHash()["keeps"];
+
+        bool asked = Answered(Page(1, 17, 1));
+        RubyHash tent = Ran(own, site: Page(1, 17, 1), owner: false).AsHash();
+        RubyHash elsewhere = OtherMembers(tent);
+        elsewhere["site"] = Page(1, 9, 1);
+        RubyHash stale = OtherMembers(tent);
+        stale["keys"] = new RubyArray { Row(Switch(301), false) };
+
+        Assert.Equal((true, "world", "story:lead"), (asked, tent["scope"].AsText(), tent["stream"].AsText()));
+        Assert.Equal((new RubyArray { true }, new RubyArray { false }, new RubyArray { false }), (Keeps(tent), Keeps(elsewhere), Keeps(stale)));
+        Assert.Equal(("done", "replay"), (Take(tent, [])["do"].AsText(), Take(OtherMembers(tent), [])["do"].AsText()));
+        Assert.False(Answered(Page(1, 9, 1)));
+        Assert.True(Ran(own, site: Page(1, 9, 1), owner: false).IsNil);
+    }
+
+    /// <summary>
+    /// Asserts that a member's run at their side's reward page reaches a leader of the other side,
+    /// whose game plays their own side's page of the event instead of waiting for a page it never
+    /// shows ("Own side's tent", user 2026-12-21).
+    /// </summary>
+    [Fact]
+    public void Take_PlaysTheOwnSidesPageOfAMembersRunAtTheOtherSidesRewardPage()
+    {
+        RubyHash tent = Entry();
+        tent["site"] = Page(1, 18, 1);
+        tent["stream"] = "story:lead";
+        tent["scope"] = "world";
+        tent["keys"] = new RubyArray();
+
+        RubyHash asked = Take(tent, []);
+        RubyHash ilias = Take(tent, [Row(Switch(4), false), Row(Switch(5), true)]);
+
+        Assert.Equal(new RubyArray { Switch(4), Switch(5) }, asked["needs"]);
+        Assert.Equal(("replay", 2L), (ilias["do"].AsText(), ilias["page"].AsLong()));
+    }
+
+    /// <summary>
+    /// Asserts that the scripts get the scopes, with the reward sites, and the keys a run of the chest
+    /// carries: the world's progress and the event's other self switches, not the party's chest keys.
     /// </summary>
     [Fact]
     public void Scopes_NameWhatTheReplayReadsAtTheRunsStart()
@@ -183,7 +301,7 @@ public sealed class StoryReplayTopicsTests
         RubyValue reads = Call(StoryTopics.ReplayReadsTopic, new RubyHash { { "site", Page(1, 7, 1) }, { "party", true } });
 
         Assert.Equal((2, 1, 0), (scopes["switches"].AsBytes().Span[2045], scopes["variables"].AsBytes().Span[57], scopes["self_default"].AsInt()));
-        Assert.Equal(new RubyArray { new RubyArray { 1, 7, "A", 2 } }, scopes["keys"]);
+        Assert.Equal((new RubyArray { new RubyArray { 1, 7, "A", 2 } }, new RubyArray { Page(1, 17, 1), Page(1, 18, 1), Page(1, 18, 2) }), (scopes["keys"], scopes["rewards"]));
         Assert.Equal(new RubyArray { Self(1, 7, "B"), Self(1, 7, "C"), Self(1, 7, "D"), Variable(1001) }, reads);
     }
 
@@ -1268,6 +1386,15 @@ public sealed class StoryReplayTopicsTests
     });
 
     /// <summary>
+    /// Ends a run of a page the player's game ran as a member of a Classic party that changed no
+    /// shared key and gave no found item.
+    /// </summary>
+    /// <param name="site">The page it ran.</param>
+    /// <returns>Whether the run still goes to <see cref="StoryTopics.ReplayRanTopic"/>.</returns>
+    private bool Answered(RubyArray site) =>
+        Call(StoryTopics.ReplayAnsweredTopic, new RubyHash { { "site", site }, { "party", true }, { "inputs", new RubyArray() } }) is RubyBool { Flag: true };
+
+    /// <summary>
     /// Ends a run of a Raid World player's talk, on their own track and changing no shared key unless given.
     /// </summary>
     /// <param name="found">The found items it gave: [[item, change], ...].</param>
@@ -1386,10 +1513,19 @@ public sealed class StoryReplayTopicsTests
     /// <param name="topic">The topic.</param>
     /// <param name="request">The request.</param>
     /// <returns>The value, nil for no reply.</returns>
-    private RubyValue Call(string topic, RubyValue request)
+    private RubyValue Call(string topic, RubyValue request) => Call(_context, topic, request);
+
+    /// <summary>
+    /// Calls a topic of a game's context and takes its value, asserting it answered.
+    /// </summary>
+    /// <param name="context">The game's context.</param>
+    /// <param name="topic">The topic.</param>
+    /// <param name="request">The request.</param>
+    /// <returns>The value, nil for no reply.</returns>
+    private static RubyValue Call(BridgeContext context, string topic, RubyValue request)
     {
         byte[] buffer = new byte[256 * 1024];
-        int length = _context.Call(Encoding.UTF8.GetBytes(topic), request.IsNil ? [] : RubyMarshal.Write(request), buffer);
+        int length = context.Call(Encoding.UTF8.GetBytes(topic), request.IsNil ? [] : RubyMarshal.Write(request), buffer);
         if (length == 0)
         {
             return RubyNil.Value;

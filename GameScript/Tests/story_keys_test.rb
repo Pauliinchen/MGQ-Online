@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Checked that a run that only answered a choice goes to the DLL as an answer
+#                            - Checked that a run that changed no shared key is handed over when the DLL says so
 #      Paulinchen  2026-12-20: Checked that an event the crash guard ended drops its held writes
 #                            - Checked that a defeat the crash guard finished counts as lost
 #      Paulinchen  2026-12-09: Held a common event's list as the game does, as the Mod Framework finds a list's common event
@@ -287,7 +288,8 @@ $world_handed = []
 $coop_handed = []
 world_switches = "\0" * 8000
 world_switches.setbyte(300, keys::SCOPE_WORLD)
-fake.answer("story.replay_scopes") { |_request| { "switches" => world_switches, "variables" => "\0" * 4000, "keys" => [], "self" => [], "common" => [], "index" => [], "self_default" => 0 } }
+rewards = []
+fake.answer("story.replay_scopes") { |_request| { "switches" => world_switches, "variables" => "\0" * 4000, "keys" => [], "self" => [], "common" => [], "index" => [], "self_default" => 0, "rewards" => rewards } }
 fake.answer("story.replay_reads") { |_request| [] }
 fake.answer("story.replay_reset") { |_request| nil }
 ran = []
@@ -349,18 +351,24 @@ end
 check("a story reset that takes a route key item notes no found item", [$held[568], ran], [0, []])
 
 # A run that changed no shared key but answered a choice, as a "No" to a recruit, goes to the DLL
-# as an answer, which logs it when the page recruits a companion (#97); a run without a choice not.
+# as an answer, which logs it when the page recruits a companion (#97); one at a reward site the
+# scopes name too, whose end goes on as a run's when the DLL answers so, as for the first camp's
+# tent (#106); any other such run asks nothing.
 answered = []
-fake.answer("story.replay_answered") { |request| answered << request; nil }
-[0, nil].each do |answer|
+hands = false
+fake.answer("story.replay_answered") { |request| answered << request; hands }
+[[0, false, []], [nil, false, []], [nil, true, [["map", 7, 39, 1]]]].each do |answer, hand, sites|
+  hands = hand
+  rewards.replace(sites)
   keys.instance_variable_set(:@scopes, nil)
   talk = Game_Interpreter.new
   talk.setup(pages[0], 39)
-  talk.run { keys.executing(talk); keys.input("choice", answer, [["map", 7, 39, 1], 0, 0]); keys.executed(talk) }
+  talk.run { keys.executing(talk); keys.input("choice", answer, [["map", 7, 39, 1], 0, 0]) if answer; keys.executed(talk) }
 end
-check("a run that only answered a choice goes to the DLL as an answer, one without a choice not",
-      [ran, answered.map { |request| [request["site"], request["inputs"].map { |_at, _occurrence, kind, value| [kind, value] }] }],
-      [[], [[["map", 7, 39, 1], [["choice", 0]]]]])
+rewards.clear
+check("a quiet run goes to the DLL as an answer when it answered a choice or stands at a reward site, and on as a run only when the DLL says so",
+      [ran.map { |request| [request["site"], request["changed"]] }, answered.map { |request| [request["site"], request["inputs"].map { |_at, _occurrence, kind, value| [kind, value] }] }],
+      [[[["map", 7, 39, 1], []]], [[["map", 7, 39, 1], [["choice", 0]]], [["map", 7, 39, 1], []]]])
 
 # A battle's drop of a key item reaches every player too (user decision 2026-11-05): once the game
 # runs, the drops go to the DLL with the found items alone, the Small Medal left out, and their

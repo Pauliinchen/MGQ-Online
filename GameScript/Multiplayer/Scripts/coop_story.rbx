@@ -2,7 +2,8 @@
 #  coop_story.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-12-20: Caught a member as far along as the leader up with the key, job and race items of the leader's story alone
+#      Paulinchen  2026-12-20: Sent the numbers of the member's runs with their requests, so the leader's story judges each run against the writes made while it played
+#                            - Caught a member as far along as the leader up with the key, job and race items of the leader's story alone
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Wrote the leader's kept values and the route's side switches through the story's one writer past the game's setters
@@ -128,6 +129,10 @@ module MGQ_MpCoopStory
   # in the DLL; which of its changes a member takes is asked through story_state.rbx.
   MERGE_TOPIC = "story.classic_merge"
 
+  # The DLL's topic of the members who follow the player's story, whose runs it judges, see
+  # ClassicRunChanges in the DLL.
+  MEMBERS_TOPIC = "story.classic_members"
+
   # The DLL's topics of whether a member plays the leader's story, which members the leader hears
   # follow it, how a member keeps it and what their own story is once they leave, see ClassicStory in
   # the DLL.
@@ -212,6 +217,12 @@ module MGQ_MpCoopStory
   # oldest first; they wait while the leader's story is asked for again.
   @request_runs = []
 
+  # As member, the numbers of the player's runs that played while the requests' writes were made.
+  @request_open = []
+
+  # As leader, the ids of the members whose runs the DLL was last told it judges.
+  @run_members = []
+
   # Frames since the leader last told what changed, see SEND_FRAMES.
   @frames = 0
 
@@ -259,6 +270,7 @@ module MGQ_MpCoopStory
     end
     check_sync(leader)
     take_held(leader)
+    note_run_members(leader)
     if leader == :me
       lead
       note_followers
@@ -512,6 +524,18 @@ module MGQ_MpCoopStory
     nil
   end
 
+  # Tells the DLL the members who follow the player's story as leader, none otherwise, whose runs
+  # it judges, once they changed.
+  #
+  # @param leader [MGQ_MpOverworldSync::Peers::Peer, Symbol, nil] The party's leader.
+  def self.note_run_members(leader)
+    members = leader == :me ? synced_members.map { |peer| peer.state["id"].to_s } : []
+    return if members == @run_members
+
+    MGQ_Multiplayer::Bridge.call(MEMBERS_TOPIC, members)
+    @run_members = members
+  end
+
   # As leader, tells the player which members start or stop following their story, and why, as the
   # DLL finds them (ClassicStory.Followers), asked again only when what it reads changed.
   def self.note_followers
@@ -588,6 +612,7 @@ module MGQ_MpCoopStory
     writes = guest? ? (@requests ||= {}) : @writes
     return unless writes
 
+    @request_open |= MGQ_MpStoryKeys.open_runs if guest?
     batch.each do |kind, key, value, _site|
       writes.delete([kind, key])
       writes[[kind, key]] = value
@@ -613,12 +638,15 @@ module MGQ_MpCoopStory
 
     @frames = 0
     changes = delta_of(@requests || {})
-    runs = @request_runs.map { |entry| MGQ_MpStoryReplay.wire(entry) }.compact
+    runs = @request_runs.map { |entry| [MGQ_MpStoryReplay.wire(entry), entry["run"].to_i] }.select { |text, _number| text }
     log("asking the leader to take the story's writes the player's game made: #{changes.inspect[0, 200]}; #{runs.size} run(s)")
-    return unless tell(leader.seat, "req", runs.empty? ? changes : changes.merge("runs" => runs))
+    fields = changes.merge("open" => @request_open | MGQ_MpStoryKeys.open_runs)
+    fields = fields.merge("runs" => runs.map { |text, _number| text }, "numbers" => runs.map { |_text, number| number }) unless runs.empty?
+    return unless tell(leader.seat, "req", fields)
 
     @requests = {}
     @request_runs = []
+    @request_open = []
   end
 
   # As member who plays the leader's story, keeps the entry of a run of the player's game that
@@ -639,12 +667,14 @@ module MGQ_MpCoopStory
   # @param peer [MGQ_MpOverworldSync::Peers::Peer] The member.
   # @param changes [Array] The switches, variables and self switches written, each by key.
   # @param runs [Array<String>] The entries of the member's runs, as MGQ_MpStoryReplay.wire writes them.
-  def self.take_requests(peer, changes, runs = [])
+  # @param numbers [Array<Integer>] Each run's number in the member's game.
+  # @param open [Array<Integer>] The numbers of the member's runs that played while the writes were made or play still.
+  def self.take_requests(peer, changes, runs = [], numbers = [], open = [])
     writes = []
     changes.each_with_index { |list, kind| list.each { |key, value| writes << [kind, key, MGQ_MpStoryKeys.value_of(kind, key), value] } }
     entries = runs.map { |text| MGQ_MpStoryReplay.unwire(text.to_s) }
-    answer = MGQ_Multiplayer::Bridge.call(MERGE_TOPIC, "writes" => writes.map { |kind, key, held, value| [kind, key, MGQ_MpStoryKeys.plain_of(kind, held), MGQ_MpStoryKeys.plain_of(kind, value)] },
-                                                       "runs" => entries.map { |entry| entry.is_a?(Hash) ? entry : nil })
+    answer = MGQ_Multiplayer::Bridge.call(MERGE_TOPIC, "member" => peer.state["id"].to_s, "writes" => writes.map { |kind, key, held, value| [kind, key, MGQ_MpStoryKeys.plain_of(kind, held), MGQ_MpStoryKeys.plain_of(kind, value)] },
+                                                       "runs" => entries.map { |entry| entry.is_a?(Hash) ? entry : nil }, "numbers" => numbers, "open" => open)
     answer = { "takes" => [], "keeps" => [] } unless answer.is_a?(Hash)
     taken = []
     refused = []
@@ -810,7 +840,7 @@ module MGQ_MpCoopStory
       drop_covered
       choices_borrowed(peer, first)
     when "delta" then apply(MGQ_MpStoryState.decode_delta(message))
-    when "req" then take_requests(peer, MGQ_MpStoryState.decode_delta(message), Array(message["runs"]))
+    when "req" then take_requests(peer, MGQ_MpStoryState.decode_delta(message), Array(message["runs"]), Array(message["numbers"]), Array(message["open"]))
     when "keys" then lend_keys(peer, read_keys(message["k"]))
     when "hold" then leader_holds(read_holdings(message))
     else log("ignored #{kind} from #{MGQ_MpOverworldSync.who(peer)}: unknown kind")
@@ -1568,6 +1598,7 @@ module MGQ_MpCoopStory
     @leader_story = nil
     @requests = nil
     @request_runs = []
+    @request_open = []
     @catchup_notes = nil
     @side_question = nil
     @sync_asked = nil
