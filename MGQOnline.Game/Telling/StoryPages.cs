@@ -2,6 +2,7 @@
 //  StoryPages.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-23: Counted the time to read a page from when it shows whole
 //      Paulinchen  2026-10-28: Told how long a page that holds holds by time alone
 //                            - Created
 //
@@ -101,20 +102,20 @@ public sealed class StoryPages
     public const int CatchUpPages = 3;
 
     /// <summary>
-    /// Frames a page stays at least once the teller moved past it, before its characters count;
-    /// confirm moves on sooner.
+    /// Frames a page the teller moved past stays at least once it shows whole, before its
+    /// characters count; confirm moves on sooner.
     /// </summary>
     public const int ReadFrames = 60;
 
     /// <summary>
     /// Frames a page stays longer per character, see <see cref="ReadFrames"/>.
     /// </summary>
-    public const int ReadFramesPerCharacter = 2;
+    public const int ReadFramesPerCharacter = 1;
 
     /// <summary>
-    /// Frames a page stays at most once the teller moved past it.
+    /// Frames a page the teller moved past stays at most once it shows whole.
     /// </summary>
-    public const int MostReadFrames = 180;
+    public const int MostReadFrames = 120;
 
     /// <summary>
     /// Frames a page of a Classic leader's story stays after the leader's state stopped saying they
@@ -428,11 +429,12 @@ public sealed class StoryPages
     /// <param name="telling">Whether the teller tells the story.</param>
     /// <param name="raid">Whether the world is a Raid World, whose telling ends with the relay's word.</param>
     /// <param name="givingWay">What waits for the player to be free, <see langword="null"/> for nothing.</param>
-    /// <param name="confirm">Whether the player pressed confirm.</param>
+    /// <param name="confirm">Whether the player pressed confirm; the press that showed the page whole, in the frame it did, does not end it.</param>
     /// <param name="skip">Whether the player holds the game's skip.</param>
+    /// <param name="whole">The frames the page has shown whole, 0 in the frame the window wrote its last letter.</param>
     /// <param name="frame">The frame now.</param>
     /// <returns>Whether it is over, with the reason the first time.</returns>
-    public PageOver Over(string? teller, bool telling, bool raid, string? givingWay, bool confirm, bool skip, long frame)
+    public PageOver Over(string? teller, bool telling, bool raid, string? givingWay, bool confirm, bool skip, int whole, long frame)
     {
         if (_mirrored is not { } mirrored)
         {
@@ -443,11 +445,11 @@ public sealed class StoryPages
         {
             string? reason = givingWay is not null ? $"{givingWay} waits for the player"
                 : _heard.Count > CatchUpPages ? $"{_heard.Count} more pages wait"
-                : Past(mirrored.Since, mirrored.Read, frame) ? "the player read it"
-                : confirm ? "the player read on"
+                : whole >= mirrored.Read ? "the player read it"
+                : confirm && whole > 0 ? "the player read on"
                 : skip ? "the player skips"
                 : null;
-            return reason is null ? new PageOver(false, null, mirrored.Read - (frame - mirrored.Since)) : OverFor($"the leader moved past it and {reason}");
+            return reason is null ? new PageOver(false, null, mirrored.Read - whole) : OverFor($"the leader moved past it and {reason}");
         }
 
         if (teller is null)
@@ -482,7 +484,7 @@ public sealed class StoryPages
     }
 
     /// <summary>
-    /// Tells how long a page stays at least once the teller moved past it.
+    /// Tells how long a page the teller moved past stays once it shows whole.
     /// </summary>
     /// <param name="lines">The page's lines.</param>
     /// <returns>The frames: <see cref="ReadFrames"/> and <see cref="ReadFramesPerCharacter"/> per character, at most <see cref="MostReadFrames"/>.</returns>

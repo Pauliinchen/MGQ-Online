@@ -2,6 +2,7 @@
 //  StoryPagesTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-23: Checked that a page keeps its reading time however long the window took to write it
 //      Paulinchen  2026-11-06: Dropped the checks that replayed recorded cases
 //      Paulinchen  2026-10-28: Checked how long a page that holds holds by time alone
 //                            - Created
@@ -38,11 +39,36 @@ public sealed class StoryPagesTests
         pages.Next(null, sharing: true, frame: 100);
         int read = StoryPages.ReadingFrames(["Hello."]);
 
-        Assert.Equal(new PageOver(false, null), pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, frame: 110));
-        Assert.Equal(StoryPages.StaleFrames - 10, pages.Over("Teller", telling: false, raid: false, null, confirm: false, skip: false, frame: 110).Wait);
+        Assert.Equal(new PageOver(false, null), pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, whole: 4, frame: 110));
+        Assert.Equal(StoryPages.StaleFrames - 10, pages.Over("Teller", telling: false, raid: false, null, confirm: false, skip: false, whole: 4, frame: 110).Wait);
         pages.Done("s.1");
-        Assert.Equal(read - 10, pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, frame: 110).Wait);
-        Assert.True(pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, frame: 100 + read).Over);
+        Assert.Equal(read - 4, pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, whole: 4, frame: 110).Wait);
+        Assert.True(pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, whole: read, frame: 106 + read).Over);
+    }
+
+    /// <summary>
+    /// Asserts that a long page the teller moved past at once stays its whole reading time after its
+    /// last letter: written at a speech bubble's pace, at the game's, and shown whole by a confirm,
+    /// which does not end the page it showed, though the next confirm does.
+    /// </summary>
+    /// <param name="written">The frames the window took to write the page.</param>
+    /// <param name="confirm">Whether a confirm showed it whole.</param>
+    [Theory]
+    [InlineData(258, false)]
+    [InlineData(150, false)]
+    [InlineData(5, true)]
+    public void Over_CountsTheReadingTimeFromTheLastLetter(int written, bool confirm)
+    {
+        var pages = new StoryPages(() => "sess01");
+        string line = new('a', 150);
+        pages.Hear("s.1", "Teller", new StoryPage("", 0, 0, 2, [line], []));
+        pages.Next(null, sharing: true, frame: 0);
+        pages.Done("s.1");
+        int read = StoryPages.ReadingFrames([line]);
+
+        Assert.Equal(new PageOver(false, null, read), pages.Over("Teller", telling: true, raid: false, null, confirm, skip: false, whole: 0, frame: written));
+        Assert.False(pages.Over("Teller", telling: true, raid: false, null, confirm: false, skip: false, whole: read - 1, frame: written + read - 1).Over);
+        Assert.True(pages.Over("Teller", telling: true, raid: false, null, confirm, skip: false, whole: confirm ? 1 : read, frame: written + read).Over);
     }
 
     /// <summary>

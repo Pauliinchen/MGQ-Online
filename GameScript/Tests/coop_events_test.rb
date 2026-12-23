@@ -2,6 +2,7 @@
 #  coop_events_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-23: Checked that the DLL hears how long a page has shown whole
 #      Paulinchen  2026-12-20: Checked that a member's runs go to the leader with their numbers and those that played
 #                            - Stood in for whether a scene of the player's own stands
 #                            - Took the map a move lands on in the stand-in of the guard of the game's flow
@@ -1375,14 +1376,15 @@ pause.resume
 pause.resume
 check("the member cannot move the leader's page on or close it while the DLL finds it not over",
       [pause.alive?, $own_pause, window.pause, $tells.asked("pages.over").last],
-      [true, nil, true, { "teller" => "Leader", "telling" => false, "raid" => false, "giving_way" => nil, "confirm" => false, "skip" => false }])
+      [true, nil, true, { "teller" => "Leader", "telling" => false, "raid" => false, "giving_way" => nil, "confirm" => false, "skip" => false, "whole" => 0 }])
 over_asks = lambda { $tells.asked("pages.over").size }
 asks = over_asks.call
 5.times { $frame_count += 1; pause.resume }
 check("a held page asks the DLL nothing more frame by frame while nothing changes", [over_asks.call - asks, window.pause], [0, true])
 $tells.set("pages.over", "over" => false, "reason" => nil, "wait" => 20)
 MGQ_MpCoopEvents.take(leader, { "pevent" => "done", "party" => "p1", "map" => "7", "x" => "0", "y" => "0", "d" => "2", "page" => say["page"] })
-check("the leader moving on hands the DLL the page done and asks again", [$tells.asked("pages.done").last, pause.resume, over_asks.call - asks], [{ "page" => say["page"] }, nil, 1])
+check("the leader moving on hands the DLL the page done and asks again, with the frames the window has waited since its last letter",
+      [$tells.asked("pages.done").last, pause.resume, over_asks.call - asks, $tells.asked("pages.over").last["whole"]], [{ "page" => say["page"] }, nil, 1, 7])
 asks = over_asks.call
 5.times { $frame_count += 1; pause.resume }
 check("asking again only once the frames the DLL named passed", over_asks.call - asks, 0)
@@ -1399,7 +1401,7 @@ $game_message.clear
 $game_map.update
 $tells.set("pages.next", nil)
 done = MGQ_MpCoopEvents.method(:page_done?)
-MGQ_MpCoopEvents.define_singleton_method(:page_done?) { raise ArgumentError, "broken page" }
+MGQ_MpCoopEvents.define_singleton_method(:page_done?) { |_whole| raise ArgumentError, "broken page" }
 $own_pause = nil
 closed = Fiber.new { window.process_input; :closed }.resume
 MGQ_MpCoopEvents.define_singleton_method(:page_done?, done)
@@ -1415,13 +1417,13 @@ check("a member shows the page the DLL hands out, logged with those it left out 
 $tells.set("pages.next", nil)
 $tells.set("pages.over", "over" => false, "reason" => nil, "wait" => nil)
 $confirm = true
-MGQ_MpCoopEvents.page_done?
+MGQ_MpCoopEvents.page_done?(0)
 $confirm = nil
 $skipping = true
-MGQ_MpCoopEvents.page_done?
+MGQ_MpCoopEvents.page_done?(0)
 $skipping = nil
 leader.state["telling"] = true
-MGQ_MpCoopEvents.page_done?
+MGQ_MpCoopEvents.page_done?(0)
 check("the DLL is asked again once the member confirms, holds the skip or the leader's telling changed",
       $tells.asked("pages.over").last(3).map { |request| request.values_at("confirm", "skip", "telling") }, [[true, false, false], [false, true, false], [false, false, true]])
 leader.state["telling"] = false
@@ -1894,7 +1896,7 @@ check("arrived, the pages the DLL hands out show", $game_message.texts, ["Moved 
 $tells.set("pages.next", nil)
 $tells.set("pages.over", "over" => false, "reason" => nil, "wait" => nil)
 class << MGQ_MpCoopGather; alias_method :due_before_check, :due?; def due?; true; end; end
-MGQ_MpCoopEvents.page_done?
+MGQ_MpCoopEvents.page_done?(0)
 check("a page asks the DLL whether it is over naming what waits for the player while the story brings them over",
       $tells.asked("pages.over").last["giving_way"].nil?, false)
 class << MGQ_MpCoopGather; alias_method :due?, :due_before_check; end

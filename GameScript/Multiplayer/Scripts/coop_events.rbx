@@ -2,6 +2,7 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-23: Told the DLL how long a page of the leader's story has shown whole, which its reading time counts from
 #      Paulinchen  2026-12-15: Asked the Mod Framework which common event starts by itself now, in place of a search through all of them every frame
 #                            - Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
@@ -1578,8 +1579,9 @@ module MGQ_MpCoopEvents
   # page never holds the player for good. The DLL is asked again only once what it reads changed,
   # see page_held?, since the window asks every frame.
   #
+  # @param whole [Integer] The frames the window has waited for input, so shown the page whole.
   # @return [Boolean] Whether it is over.
-  def self.page_done?
+  def self.page_done?(whole)
     return true unless @mirroring
 
     lead = page_teller
@@ -1590,7 +1592,7 @@ module MGQ_MpCoopEvents
 
     @page_asked = nil
     answer = MGQ_Multiplayer::Bridge.call(PAGE_OVER_TOPIC, "teller" => asked[0], "telling" => asked[1], "raid" => asked[2],
-                                                           "giving_way" => asked[3], "confirm" => asked[4], "skip" => asked[5])
+                                                           "giving_way" => asked[3], "confirm" => asked[4], "skip" => asked[5], "whole" => whole)
     return true unless answer
 
     log("the page of the leader's story the window shows is over: #{answer['reason']}") if answer["reason"]
@@ -1669,7 +1671,7 @@ module MGQ_MpCoopEvents
     window.pause = true
     frames = 0
     begin
-      until page_done? || (!page_end && frames >= OVERFLOW_FRAMES)
+      until page_done?(frames) || (!page_end && frames >= OVERFLOW_FRAMES)
         Fiber.yield
         frames += 1
       end
