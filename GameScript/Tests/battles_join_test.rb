@@ -2,6 +2,7 @@
 #  battles_join_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Bound the Quests hotkey through the Mod Framework, which reads a key again only once one is bound
 #      Paulinchen  2026-11-11: Dropped the check of the late guest's wait limit, which only restated the request
 #                            - Expected what keeps the player from a duel or a trade too before the player's own request
 #      Paulinchen  2026-11-08: Expected the tiles of the bosses and the frozen fights in place of their steps
@@ -121,9 +122,12 @@ module MGQ_MpOverworldSync
   def self.map_free?; SceneManager.scene.is_a?(Scene_Map) && !$game_map.interpreter.running?; end
 end
 $down = []
-# The player's settings from $settings and the hotkeys held in $down.
+# The player's settings in $settings and the hotkeys held in $down.
 module MGQ_Multiplayer
-  module Player; def self.setting(key); ($settings || {})[key]; end; end
+  module Player
+    def self.setting(key); ($settings || {})[key]; end
+    def self.store(key, value); ($settings ||= {})[key] = value.to_s; true; end
+  end
   module Mod_Framework::UI::Engine::Key; def self.pressed?(code); $down.include?(code); end; def self.down?(code); $down.include?(code); end; end
 end
 
@@ -320,11 +324,11 @@ $game_map.interpreter.busy = false
 end
 check("it tells the DLL what keeps the player from joining: an event, the chat box, the action wheel, and before the player's own request what keeps them from a duel or a trade too",
       busy, [["the map is not free: an event, a message or a transfer", nil], [nil, "the chat box is open"], [nil, "the action wheel is open"], ["in a battle", nil]])
-$settings = { "key_overview" => "74" }
+MGQ_MpHotkeys.bind(:overview, 0x4A)
 map_frame
 check("a hotkey with the same key turns Join Battle off, its prompt hidden and nothing read",
       [join.reads_hotkey?, join.prompt_text, join_frame.values_at("reads", "busy")], [false, nil, [false, [nil, nil]]])
-$settings = nil
+MGQ_MpHotkeys.bind(:overview, 0x7A)
 map_frame
 check("the prompt shows again once the hotkey is free", join.prompt_text, "Press J to join battle")
 
@@ -491,10 +495,10 @@ check("the side battle the DLL picks is offered in the prompt", [offered, join.p
 module MGQ_MpRaidBar; def self.boss_tiles(troop); troop == 71 ? [[3, 1]] : []; end; end
 map_frame
 check("with the tiles of each boss's events", join_frame["sides"], [[5, 71, [100, 100, 0], [[3, 1]], "Queen Harpy"]])
-$settings = { "key_overview" => "74" }
+MGQ_MpHotkeys.bind(:overview, 0x4A)
 map_frame
 check("a hotkey that turns Join Battle off hides the side battle's prompt too", [join.prompt_text, join_frame["sides"]], [nil, nil])
-$settings = nil
+MGQ_MpHotkeys.bind(:overview, 0x7A)
 $side_ok = true
 press
 check("the hotkey starts the side battle with the host's troop and enemy rates", $side_started, [71, [100, 100, 0]])

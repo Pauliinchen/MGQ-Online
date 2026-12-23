@@ -2,6 +2,8 @@
 #  hotkeys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-14: Kept the unreadable key in Player.ini from the start, since the Mod Framework reads a key again only once one is bound
+#                            - Named the key bound in the row instead of one written into Player.ini behind the framework
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Held the keys in $down down too, as the Mod Framework reads a hotkey's key
 #                            - Reached the Mod Framework's engine under its own name
@@ -31,7 +33,8 @@
 
 require_relative "bridge_support"
 
-$player_ini = {}
+# Player.ini as the game starts, with a key that is no key, kept by hand.
+$player_ini = { "key_chat" => "junk" }
 $down = []
 $log = []
 # Stands in for the loader's log, keys held in $down and Player.ini in $player_ini.
@@ -80,8 +83,6 @@ end
 $down = []
 
 # Binding.
-$player_ini["key_wheel"] = "75"
-check("a key bound in Player.ini is read back and named", [keys.code(:wheel), keys.label(:wheel)], [0x4B, "K"])
 keys.bind(:overview, 0x4C)
 check("a key bound in the row goes to Player.ini", [$player_ini["key_overview"], keys.code(:overview)], ["76", 0x4C])
 $player_ini["key_chat"] = "junk"

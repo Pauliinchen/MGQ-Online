@@ -2,6 +2,10 @@
 #  framework_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-23: Stood in for the game's window base before the framework loads, whose speech bubbles measure with it
+#      Paulinchen  2026-12-21: Named the framework's folders of scripts as its loader names them
+#      Paulinchen  2026-12-14: Named the framework's copy as its folder, whose files its look without the DLL reads
+#                            - Stood in for the game's window base, which the framework's windows ask what they show against
 #      Paulinchen  2026-11-11: Stood in for the Mod Framework at the version MGQ Online requires
 #      Paulinchen  2026-11-07: Named the cancel keys that leave a text field, as the Mod Framework asks the DLL
 #      Paulinchen  2026-11-06: Judged every key one a hotkey may take, as the Mod Framework asks the DLL
@@ -83,16 +87,24 @@ unless defined?(Input)
   end
 end
 
-# Loads the framework's scripts in its loader's order over a stand-in for the loader, its DLL
-# closed, once per test file; its log lines go to $framework_log.
+# The game's window base, which the framework measures its speech bubbles with as it loads and its
+# windows ask what they show against. A test may bring its own, before or after.
+class Window_Base; def initialize(*); end; end unless defined?(Window_Base)
+
+# Loads the framework's scripts in its loader's order over a stand-in for the loader, which names
+# the folders as the loader does, its DLL closed, once per test file; its log lines go to
+# $framework_log.
 def load_framework
   return if defined?(Mod_Framework::UI::Engine::Tick)
 
   abort(FRAMEWORK_MISSING) unless FRAMEWORK_DIR
+  loader = File.read(File.join(FRAMEWORK_DIR, "loader.rbx"), :encoding => "BOM|UTF-8")
+  folders = %w[SCRIPTS_DIR ADDITIONS_DIR].map { |name| "#{name} = #{loader[/#{name} = "([^"]+)"/, 1].inspect}" }.join("; ")
   Object.class_eval <<-RUBY
     module Mod_Framework
       VERSION = "#{FRAMEWORK_VERSION}"
-      FOLDER = "Patch/Mod_Framework"
+      FOLDER = #{FRAMEWORK_DIR.inspect}
+      #{folders}
       WINDOWS = "windows"
       WINE = "wine"
       JOIPLAY = "joiplay"
@@ -103,7 +115,7 @@ def load_framework
       def self.at_least?(version); (VERSION.split(".").map { |part| part.to_i } <=> version.to_s.split(".").map { |part| part.to_i }) >= 0; end
     end
   RUBY
-  names = File.read(File.join(FRAMEWORK_DIR, "loader.rbx"), :encoding => "BOM|UTF-8")[/SCRIPTS = %w\[(.*?)\]/m, 1].split
+  names = loader[/SCRIPTS = %w\[(.*?)\]/m, 1].split
   names.each { |name| load File.join(FRAMEWORK_DIR, "Scripts", "#{name}.rbx") }
   Mod_Framework::Log.define_singleton_method(:write) { |line| $framework_log << line.to_s; nil }
   record_layout_registrations

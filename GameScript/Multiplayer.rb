@@ -2,6 +2,8 @@
 #  Multiplayer.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Stated its Title tag and the Mod Framework as its requirement in its code
+#      Paulinchen  2026-11-14: Required the Mod Framework 0.2.0, whose WASD layout and hotkeys per layout the mod uses
 #      Paulinchen  2026-11-12: Offered the Mod Framework update on Multiplayer when only the framework is older than the mod needs
 #      Paulinchen  2026-11-11: Required the Mod Framework 0.1.1, whose memory reading the live map weighs by
 #                            - Dropped the action after a restart that went on from the game kept for the single player settings
@@ -194,8 +196,14 @@
 # mod's other scripts, see SCRIPTS and Stages; their input, look and places come from the Mod
 # Framework, which the player installs on its own.
 module MGQ_Multiplayer
+  # The Mod Framework's tag, which it reads from this line: the mod loads at the title.
+  MOD_TAG = :title
+
+  # The mods it needs, which the Mod Framework reads from this line.
+  MOD_REQUIRES = ["Mod_Framework"]
+
   # The lowest Mod Framework the mod runs with, defined before any script loads.
-  MOD_FRAMEWORK_REQUIRED = "0.1.1"
+  MOD_FRAMEWORK_REQUIRED = "0.2.0"
 
   # Folder inside the game's Patch folder that holds the DLL, the other scripts and everything the
   # mod writes but its logs.

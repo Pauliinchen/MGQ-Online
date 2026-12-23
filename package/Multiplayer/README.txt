@@ -87,7 +87,7 @@ To update by hand, close the game and extract the new download over the
 old one; then delete any Patch\Multiplayer\Scripts\*.rbx file the new
 release's Manifest.txt no longer lists.
 
-Coming from 0.6: install the Mod Framework 0.1.1 first, from
+Coming from 0.6: install the Mod Framework 0.2.0 first, from
 https://mgqonline.org/mods or its GitHub release, then MGQ Online 0.7;
 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update
 itself as you pick "Multiplayer", but it brings 0.7 without the
