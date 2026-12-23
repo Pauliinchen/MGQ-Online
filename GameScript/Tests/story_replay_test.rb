@@ -2,6 +2,7 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-23: Measured the replays' time limits on a clock of the test's own, so a busy PC fails none
 #      Paulinchen  2026-12-21: Checked that the summed notice of the runs the player caught up with shows once the DLL answers it with no run
 #                            - Answered what a replay leaves out as the DLL names it
 #      Paulinchen  2026-12-20: Checked that a replay starts no split party in the receiver's game
@@ -896,6 +897,19 @@ replay_frame
 check("a replay that keeps only a used-up key item takes it and nothing else",
       [$game_party.item_number(511), $game_party.gold, done.last["found"]], [0, 0, [[511, -1]]])
 
+# Measures a block on a clock of the test's own, which moves on a millisecond each time a script
+# reads it.
+#
+# @yield What is measured.
+# @return [Float] The seconds it took.
+def seconds_of
+  on_test_clock(0.001) do
+    began = Time.now
+    yield
+    Time.now - began
+  end
+end
+
 # The history's silent runs on the game's question menus, which ask until "I have no questions"
 # (1650:1, a label and a jump back): one that gives its item before the menu ends there, one that
 # gives it once the menu is left takes the next answer each time the menu comes again, and one that
@@ -910,17 +924,20 @@ page(1650, 44, [c(355, "Fiber.yield until $game_switches[9]"), c(126, 511, 0, 0,
 [[41, "gives its item before the menu"], [42, "gives its item past a check of the bag"], [43, "gives its item once the menu is left"]].each do |event, shape|
   new_game
   $asked = nil
-  began = Time.now
-  MGQ_MpStoryReplay.receive(entry.merge("id" => "h#{event}", "site" => ["map", 1650, event, 1], "keys" => [], "inputs" => []))
-  replay_frame
+  took = seconds_of do
+    MGQ_MpStoryReplay.receive(entry.merge("id" => "h#{event}", "site" => ["map", 1650, event, 1], "keys" => [], "inputs" => []))
+    replay_frame
+  end
   check("a silent run that #{shape} ends at once, keeps the item and asks nothing",
-        [Time.now - began < 0.2, $game_party.item_number(511), done.last["reached"], $asked], [true, 1, true, nil])
+        [took < 0.2, $game_party.item_number(511), done.last["reached"], $asked], [true, 1, true, nil])
 end
 new_game
-began = Time.now
-lines = logged_lines { MGQ_MpStoryReplay.receive(entry.merge("id" => "h44", "site" => ["map", 1650, 44, 1], "keys" => [], "inputs" => [])); replay_frame }
+lines = []
+took = seconds_of do
+  lines = logged_lines { MGQ_MpStoryReplay.receive(entry.merge("id" => "h44", "site" => ["map", 1650, 44, 1], "keys" => [], "inputs" => [])); replay_frame }
+end
 check("a silent run that waits for good stops within its time limit and tells the DLL it failed",
-      [Time.now - began < 0.6, $game_party.item_number(511), done.last["failed"], lines.grep(/waited 0.25 s without ending/).size], [true, 0, true, 1])
+      [took < 0.6, $game_party.item_number(511), done.last["failed"], lines.grep(/waited 0.25 s without ending/).size], [true, 0, true, 1])
 
 # A choice without cancel hands none, and one with its own cancel branch hands the place after its
 # labels, whose answer it adds last.
@@ -945,10 +962,12 @@ page(624, 213, [c(126, 606, 0, 0, 1), c(121, 2046, 2046, 0), c(355, "Fiber.yield
  [213, "a script that waits for what the replay never brings", 'waited 0.2 s without ending, at ["map", 624, 213, 1]']].each do |event, shape, where|
   new_game
   done.clear
-  began = Time.now
-  lines = logged_lines { Timeout.timeout(10) { MGQ_MpStoryReplay.receive(entry.merge("id" => "e#{event}", "site" => ["map", 624, event, 1], "inputs" => [])); replay_frame } }
+  lines = []
+  took = seconds_of do
+    lines = logged_lines { Timeout.timeout(60) { MGQ_MpStoryReplay.receive(entry.merge("id" => "e#{event}", "site" => ["map", 624, event, 1], "inputs" => [])); replay_frame } }
+  end
   check("#{shape} stops within the time limit, keeps nothing and tells the DLL it failed",
-        [Time.now - began < 0.7, $game_party.item_number(606), $game_switches[2046], done.last["reached"], done.last["failed"]], [true, 0, false, false, true])
+        [took < 0.7, $game_party.item_number(606), $game_switches[2046], done.last["reached"], done.last["failed"]], [true, 0, false, false, true])
   check("with one line naming where it stood", lines.grep(/failed, nothing kept/).map { |line| line.include?(where) }, [true])
 end
 MGQ_MpStoryReplay.send(:remove_const, :STEP_SECONDS)

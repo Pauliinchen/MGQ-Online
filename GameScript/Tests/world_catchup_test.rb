@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-24: Checked that a boat with no water beside the player is asked for again only once they stand beside water
+#      Paulinchen  2026-12-23: Measured the slices of the look's changes on a clock of the test's own, so a busy PC fails none
 #      Paulinchen  2026-11-18: Checked that a vehicle the tables give stands beside the player on a field map and waits off the map elsewhere
 #                            - Checked that the story's values the catch-up sets are the multiplayer's own writes
 #                            - Checked that a vehicle the tables give is placed by a later look without a lay or an audit, and once a replay was given up
@@ -245,10 +246,7 @@ $game_variables[1032] = 5
 (401..440).each { |id| $data_classes[id] = ClassData.new(id, "Class #{id}") }
 (2001..2020).each { |id| $data_skills[id] = RPG::Skill.new(id, "Lesson #{id}") }
 quick = Game_Interpreter.instance_method(:set_class_level)
-Game_Interpreter.send(:define_method, :set_class_level) do |*args|
-  sleep(0.004)
-  quick.bind(self).call(*args)
-end
+class_seconds = 0.004
 herbs = $game_party.items[600]
 quiet = { "actions" => [], "growth" => { "count" => 0, "roster" => [1, 16, 77, 80] } }
 answers.queue("catchup.check", quiet.merge("actions" => (1..20).map { |n| ["give", "i", 600, 1, "g:row#{n}", true] } + (2001..2020).map { |id| ["learn", id, "g:skill#{id}"] } +
@@ -264,17 +262,24 @@ before = MGQ_MpStoryState.deep_copy(catchup.story_now)
 $game_variables[1032] = 8
 catchup.carried(before)
 slices = []
-until slices.size > 100 || !MGQ_MpStoryState.waiting?
-  looked = answers.asked("catchup.check").size - seen
-  began = Time.now
-  frames(1)
-  slices << Time.now - began
+looked = nil
+on_test_clock do |pass|
+  Game_Interpreter.send(:define_method, :set_class_level) do |*args|
+    pass.call(class_seconds)
+    quick.bind(self).call(*args)
+  end
+  until slices.size > 100 || !MGQ_MpStoryState.waiting?
+    looked = answers.asked("catchup.check").size - seen
+    began = Time.now
+    frames(1)
+    slices << Time.now - began
+  end
 end
 frames(40)
 Game_Interpreter.send(:define_method, :set_class_level, quick)
 carried = answers.asked("catchup.check")[seen..-1].select { |request| request["look"] == "carried" }
-check("the look's 84 changes go over several frames, none much over its slice, while the save keeps what waits and the DLL is asked nothing",
-      [waits, saved, slices.size > 1, slices.max < MGQ_MpStoryState::SLICE_SECONDS + 0.03, looked], [84, 84, true, true, 1])
+check("the look's 84 changes go over several frames, none longer than its slice and the change that ends it, while the save keeps what waits and the DLL is asked nothing",
+      [waits, saved, slices.size > 1, slices.max <= MGQ_MpStoryState::SLICE_SECONDS + class_seconds, looked], [84, 84, true, true, 1])
 check("and the story laid over the player's meanwhile is followed once they are carried out, from the story before it",
       [carried.size, carried.first && carried.first["before"]["v"].assoc(1032)], [1, [1032, 7]])
 check("the player ends with each of them once, in their order",

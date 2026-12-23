@@ -2,6 +2,7 @@
 #  support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-23: Let a test move the time the scripts measure by hand
 #      Paulinchen  2026-12-15: Loaded the Mod Framework before core_hooks.rbx, whose hooks it carries
 #      Paulinchen  2026-11-08: Handed the classes shared before the Great Decision as the DLL tells them
 #      Paulinchen  2026-11-06: Checked that every stand-in of the Mod Framework's engine patches the engine's own module
@@ -139,6 +140,21 @@ end
 def clock_from(&count)
   load_bridge unless defined?(MGQ_Multiplayer::Bridge)
   MGQ_Multiplayer::Bridge.define_singleton_method(:frame_number) { count.call.to_i }
+end
+
+# Runs a block while Time.now reads a clock of the test's own instead of the PC's, so a time limit
+# is met at the same step however busy the PC is.
+#
+# @param step [Numeric] The seconds each reading moves the clock on.
+# @yieldparam pass [Proc] Moves the clock on by the seconds it is given.
+# @return [Object] What the block returns.
+def on_test_clock(step = 0)
+  now = Time.now
+  real = Time.method(:now)
+  Time.define_singleton_method(:now) { |*_args| now += step }
+  yield lambda { |seconds| now += seconds }
+ensure
+  Time.define_singleton_method(:now, real)
 end
 
 # Loads one of the mod's scripts as Multiplayer.rb does, from GameScript/Multiplayer/Scripts, after
