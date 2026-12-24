@@ -2,6 +2,7 @@
 #  battles_balance_pvp.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Renewed the Mod Framework's kept max HP and MP as the balance starts and ends
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-06: Took the balance's values and what a hit and a defense wall leave from the rules in C#
 #      Paulinchen  2026-10-23: Deleted the switch that never turned the balance off
@@ -61,12 +62,14 @@ module MGQ_MpBalancePvp
     @element_floor = rules["element_floor"].to_f
     @taken_floor = rules["taken_floor"].to_f
     @active = true
+    Mod_Framework::UI::Game.renew
     @taken = {}
     battlers.each { |battler| battler.hp = battler.mhp unless battler.dead? }
     log("on for #{battlers.size} characters: HP x#{@hp_rate}#{', monster formulas' if @monster_formulas}")
     battlers.each { |battler| log_changes(battler) }
   rescue => e
     @active = false
+    Mod_Framework::UI::Game.renew
     log("could not start: #{e.class}: #{e.message}")
   end
 
@@ -102,6 +105,7 @@ module MGQ_MpBalancePvp
   def self.finish
     log("off") if @active
     @active = false
+    Mod_Framework::UI::Game.renew
     @taken = {}
   end
 

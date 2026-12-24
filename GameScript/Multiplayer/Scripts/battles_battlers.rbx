@@ -2,6 +2,7 @@
 #  battles_battlers.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Renewed the Mod Framework's kept max HP and MP as a guest's party is marked as fighting
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-16: Built another player's characters to look at in the party view, each named by its own name alone
 #      Paulinchen  2026-11-08: Built the other side's characters of a PvP battle here too
@@ -139,6 +140,7 @@ module MGQ_MpBattlers
   rescue => e
     # Skills usable only in battle check the mark, and the battle's end clears it.
     MGQ_MpGame.set($game_party, :in_battle, true)
+    Mod_Framework::UI::Game.renew
     log("starting the guest's battle failed, the party is marked as fighting: #{e.class}: #{e.message}")
   end
 

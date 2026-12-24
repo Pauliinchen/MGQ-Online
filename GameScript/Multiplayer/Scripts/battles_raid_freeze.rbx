@@ -2,6 +2,7 @@
 #  battles_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Renewed the Mod Framework's kept max HP and MP as the party's temporary members are put back
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote the story values a resume or a defeat puts back through the story's one writer, never lowering affection
 #                            - Told whether a lost fight's defeat leaves its record waiting to be fought again
@@ -1892,6 +1893,7 @@ module MGQ_MpRaidFreeze
     MGQ_MpGame.set($game_party, :temp_actors, temp)
     MGQ_MpGame.set($game_party, :multi_party_flag, flag)
     MGQ_MpGame.set($game_party, :multi_party, multi)
+    Mod_Framework::UI::Game.renew
     $game_player.refresh if $game_player.respond_to?(:refresh)
     $game_map.need_refresh = true
     log("put the party's temporary members back#{flag ? ' and its split parties' : ''}")

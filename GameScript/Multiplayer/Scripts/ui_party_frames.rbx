@@ -2,6 +2,7 @@
 #  ui_party_frames.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Read the HP and MP of the player's characters from the Mod Framework's kept values
 #      Paulinchen  2026-12-21: Filled the HP and MP bars in the colors the Mod Framework names for the Leader HUD
 #                            - Handed the Mod Framework's Bar every place of the frontline as its party source, the own lead marked, and left the frames to it
 #                            - Wrote HP and MP in percent through the Mod Framework's party frames
@@ -89,7 +90,8 @@ module MGQ_MpPartyFrames
   # @return [Array] See CHARACTER_FIELDS.
   def self.character_of(actor)
     frames = Mod_Framework::Additions::PartyFrames
-    [actor.id, actor.name.to_s, actor.face_name.to_s, actor.face_index, actor.base_level.to_i, frames.percent(actor.hp_rate), frames.percent(actor.mp_rate)]
+    game = Mod_Framework::UI::Game
+    [actor.id, actor.name.to_s, actor.face_name.to_s, actor.face_index, actor.base_level.to_i, frames.percent(game.hp_rate(actor)), frames.percent(game.mp_rate(actor))]
   end
   private_class_method :character_of
 

@@ -2,6 +2,7 @@
 #  ui_party_frames_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Gave the characters HP and MP, whose shares the Mod Framework tells
 #      Paulinchen  2026-12-21: Checked the frontline as the party source of the Mod Framework's Bar, every place with the own lead marked
 #      Paulinchen  2026-12-15: Read the player's state by its values
 #      Paulinchen  2026-11-16: Checked the frontline of a joined battle the frames show, the player's own lead character left out
@@ -34,14 +35,16 @@ end
 load_script "world_overview"
 
 # A character of the player's party, hidden while hidden is set.
-Character = Struct.new(:id, :name, :face_name, :face_index, :base_level, :hp_rate, :mp_rate, :hidden)
+Character = Struct.new(:id, :name, :face_name, :face_index, :base_level, :hp, :mp, :hidden)
 # Answers whether the character takes part, as the game's exist? does.
 Character.send(:define_method, :exist?) { !hidden }
+# Answers the max HP and MP, 1000 for everyone.
+[:mhp, :mmp].each { |name| Character.send(:define_method, name) { 1000 } }
 # The player's party: Granberia leads, hurt and short of MP, then Sara, a hidden Erubetie, Alice
 # and Tamamo.
-$game_party.all_members = [Character.new(16, "Granberia", "Granberia_face", 2, 312, 0.315, 0.996, false),
-                           Character.new(20, "Sara", "Sara_face", 0, 140, 1.0, 0.5, false), Character.new(30, "Erubetie", "Erubetie_face", 0, 200, 1.0, 1.0, true),
-                           Character.new(6, "Alice", "Alice_face", 0, 540, 1.0, 1.0, false), Character.new(9, "Tamamo", "Tamamo_face", 1, 99, 0.5, 0.25, false)]
+$game_party.all_members = [Character.new(16, "Granberia", "Granberia_face", 2, 312, 315, 996, false),
+                           Character.new(20, "Sara", "Sara_face", 0, 140, 1000, 500, false), Character.new(30, "Erubetie", "Erubetie_face", 0, 200, 1000, 1000, true),
+                           Character.new(6, "Alice", "Alice_face", 0, 540, 1000, 1000, false), Character.new(9, "Tamamo", "Tamamo_face", 1, 99, 500, 250, false)]
 check("the player's state tells their first four characters in their order, the hidden one left out, each with its face, level, HP and MP",
       MGQ_MpPartyFrames.state_fields[0].map { |character| character.values_at(1, 4, 5, 6) },
       [["Granberia", 312, 32, 100], ["Sara", 140, 100, 50], ["Alice", 540, 100, 100], ["Tamamo", 99, 50, 25]])

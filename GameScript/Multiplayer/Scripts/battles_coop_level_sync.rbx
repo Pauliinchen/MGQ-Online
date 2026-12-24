@@ -2,6 +2,7 @@
 #  battles_coop_level_sync.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Renewed the Mod Framework's kept max HP and MP as a character is synced or gets its own stats back
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-11: Told the running battle's level
 #      Paulinchen  2026-11-06: Asked the rules in C# whether a character fights at the battle's level and what its equipment keeps
@@ -115,6 +116,7 @@ module MGQ_MpCoopLevelSync
     tell unless actor.is_a?(Game_MpActor)
   rescue => e
     @synced.delete(actor)
+    Mod_Framework::UI::Game.renew
     log("syncing #{actor.name rescue '?'} failed: #{e.class}: #{e.message}")
   end
 
@@ -186,6 +188,7 @@ module MGQ_MpCoopLevelSync
         log("gave #{label(actor)} its own stats back at level #{actor.base_level rescue '?'}: #{before} -> #{vitals_text(actor)}")
       rescue => e
         @synced.delete(actor)
+        Mod_Framework::UI::Game.renew
         log("giving #{actor.name rescue '?'} its stats back failed: #{e.class}: #{e.message}")
       end
     end
@@ -200,6 +203,7 @@ module MGQ_MpCoopLevelSync
   def self.drop
     log("forgot the sync of #{@synced.size} characters after a reset, leaving their stats alone") unless @synced.empty?
     @synced = {}
+    Mod_Framework::UI::Game.renew
     @level = nil
     @told = false
     @noted = {}
@@ -238,6 +242,7 @@ module MGQ_MpCoopLevelSync
     hp_share = actor.mhp > 0 ? actor.hp.to_f / actor.mhp : 0.0
     mp_share = actor.mmp > 0 ? actor.mp.to_f / actor.mmp : 0.0
     yield
+    Mod_Framework::UI::Game.renew
     actor.hp = [[(hp_share * actor.mhp).round, 1].max, actor.mhp].min if actor.hp > 0
     actor.mp = [(mp_share * actor.mmp).round, actor.mmp].min
   end
