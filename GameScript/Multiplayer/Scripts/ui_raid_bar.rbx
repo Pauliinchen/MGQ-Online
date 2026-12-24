@@ -2,6 +2,7 @@
 #  ui_raid_bar.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Moved the game's boss bar right below the strip also where the framework draws at another scale than the battle
 #      Paulinchen  2026-11-18: Wrote the bars hint of the strip with a capital, such as "M: Bars"
 #      Paulinchen  2026-11-15: Called the hotkeys keybinds in the help players read
 #      Paulinchen  2026-11-10: Asked the DLL for a boss's bar on the map only when the bar shown is due again, and looked at the frozen fights' bosses every SCAN_FRAMES, instead of every frame
@@ -245,8 +246,8 @@ module MGQ_MpRaidBar
     @battle_shown = shown
   end
 
-  # Notes where the battle's strip ends while it lies docked at the top of the screen, which the
-  # game's own bar of a boss moves below.
+  # Notes where the battle's strip ends, in the battle's pixels, while it lies docked at the top of
+  # the screen, which the game's own bar of a boss moves below.
   #
   # @param bottom [Integer, nil] The bottom of the strip, nil while it lies elsewhere, which leaves
   #   the game's bar where the game draws it.
@@ -580,7 +581,7 @@ module MGQ_MpRaidBar
     self.strip_bar = bar
     self.battle_shown = strip_shown?
     room = UI.room(:top)
-    self.battle_bottom = room > 0 ? room : nil
+    self.battle_bottom = room > 0 ? UI.game_room([0, room, 0, 0])[1] : nil
   rescue => e
     self.strip_bar = nil
     self.battle_shown = false

@@ -2,6 +2,7 @@
 #  ui_raid_bar_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked the game's boss bar right below the strip where the framework draws smaller than the battle
 #      Paulinchen  2026-12-15: Stood in for the blocks the scripts run before every frame
 #      Paulinchen  2026-11-10: Checked that the map's frames ask the DLL for a boss's bar only once it is due
 #      Paulinchen  2026-11-08: Expected the tiles of a boss's events in place of the steps to them
@@ -360,6 +361,15 @@ check("the strip shows the battle's bar, the gauge three quarters full with the 
 sprite = Sprite_Battler.new(Struct.new(:boss).new(true).tap { |battler| def battler.boss?; boss; end })
 sprite.update_hp_bar
 check("the game's own boss bar moves below the strip while it lies docked at the top", sprite.instance_variable_get(:@hp_bar).y, 74)
+layer = Mod_Framework::Screen::Layer
+share = layer.share
+layer.instance_variable_set(:@share, 0.5)
+layer.instance_variable_set(:@screen_share, 1)
+bar.update_battle
+sprite.update_hp_bar
+layer.instance_variable_set(:@share, share)
+layer.instance_variable_set(:@screen_share, nil)
+check("where the framework draws at half the battle's scale, the strip ends half as far down and the bar with it", sprite.instance_variable_get(:@hp_bar).y, 31)
 $game_message.visible = true
 $game_message.position = 0
 bar.update_battle
