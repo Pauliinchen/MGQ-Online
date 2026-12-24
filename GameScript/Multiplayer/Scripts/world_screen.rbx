@@ -2,6 +2,15 @@
 #  world_screen.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Made the World and Game data boxes as high as their most rows measure, so nothing below them moves between worlds
+#      Paulinchen  2026-11-14: Left 1 px of plate below the squad's last small line, the World box 1 px higher for it
+#                            - Gave every panel of the details the row of a note, an empty one where it has none, so a world without a World note keeps its boxes in place
+#                            - Drew the Game data lines on 24 px plates 4 px apart, so a world without mod chips fits the same box as one with them
+#                            - Drew a panel that opens nothing, such as a gone world's Status, in the same box as the others
+#                            - Drew the squad's small lines 15 px high, so the foot of a g shows whole, the gaps between the details' panels 2 px
+#                            - Showed a value the DLL gives as small lines, such as a Raid World's squad, in the tiny font, its row's other cell kept one line high
+#                            - Put the details' lines without a caption on plates from the box's left edge, without the empty caption column before them
+#                            - Grew the World box by the squad's row and wrote the players in the tiny font, so four of them still fit below
 #      Paulinchen  2026-11-11: Started a world with the row the DLL hands with the start step instead of the row picked before its mods were read
 #                            - Handed the DLL mods the Mod Framework finds ready at once, which it refuses itself while they still differ
 #                            - Dropped the DLL's confirmation step, which no rule asks for
@@ -384,14 +393,44 @@ class Scene_MpWorlds < Scene_MenuBase
   FORM_CAPTION = "Max Players"
 
   # How a cell of a row of the details takes its room: an equal share of the row whatever it holds,
-  # so its caption and its value start at one place on every row.
-  DETAIL_CELL = { width: 0, grow: 1 }
+  # so its caption and its value start at one place on every row, at the row's top, so a plate of
+  # one line stays one line high beside a value of small lines.
+  DETAIL_CELL = { width: 0, grow: 1, align_self: :start }
+
+  # How a line of the details across its row without a caption lies: on the plate a captioned value
+  # has, with 4 px at its sides, from the box's left edge.
+  LINE_PLATE = { background: :field, padding: [0, 1] }
+
+  # The height of a line on a plate without a caption: the value's own 24 px line, so three of them
+  # fit the Game data box of a world without mod chips.
+  PLATE_LINE_HEIGHT = 24
+
+  # Room between the rows of a panel of lines without a caption, such as the Game data, in units of
+  # 4 pixels.
+  PLATE_ROW_SPACING = 1
+
+  # The height of each small line of a value shown as lines, such as a Raid World's squad, as its
+  # label's own line height would be the value font's.
+  #
+  # The game draws a line of text no higher than its line, and a tiny line under 15 px loses the
+  # foot of a "g" and the tail of a "p".
+  TINY_LINE_HEIGHT = 15
+
+  # Room below the last of a value's small lines, in pixels, which its label takes as its least
+  # height, as a padding takes only steps of 2 px.
+  #
+  # The outline of a "p" in the last line reaches 1 px past its line, onto the plate's last row.
+  LINES_FOOT = 1
 
   # Least heights of the boxes of the World and the Game data panels of the details, by their
-  # target: the most rows either shows, a Raid World's four and the Game data's three, inside a
-  # border of one pixel, so a world with fewer rows moves nothing below them while the cursor walks
-  # the worlds.
-  BOX_HEIGHTS = { "world" => 112, "data" => 84 }
+  # title: what the most rows either shows measure in the game, a Raid World's four with its squad's
+  # row of three small lines and the Game data's three plates, inside a border of one pixel, so a
+  # world with fewer rows moves nothing below them while the cursor walks the worlds.
+  BOX_HEIGHTS = { "World" => 136, "Game data" => 84 }
+
+  # Room between the title and the boxed panels of the details, in units of 4 pixels: 2 px, so the
+  # foot still holds four players and three lines of the description below the World box.
+  PANEL_SPACING = 0.5
 
   # Width of the players beside the description, which takes the rest of the row to read.
   PLAYERS_WIDTH = 140
@@ -2031,7 +2070,7 @@ class Scene_MpWorlds < Scene_MenuBase
       panels = Array(about["panels"])
       beside = panels.select { |panel| panel["lines"] }
       captions = Array(about["captions"])
-      stack spacing: 1, key: :facts do
+      stack spacing: PANEL_SPACING, key: :facts do
         stack row: true do
           text about["title"].to_s, color: ROW_COLORS[about["title_color"]] || :system, grow: 1, most_lines: 1
           text about["played"].to_s, typo: :caption, color: :dim
@@ -2047,39 +2086,58 @@ class Scene_MpWorlds < Scene_MenuBase
     end
 
     # Describes a panel of a world's details: its title with its note, and its rows of one or two
-    # cells, pressed as one boxed part at its least height where it opens something, such as the
-    # world's facts in full.
+    # cells in one box at its least height, pressed as one part where it opens something, such as
+    # the world's facts in full. A panel that opens nothing, such as a gone world's Status, keeps the
+    # same box, so its columns stay where the other worlds' are while the cursor walks the list.
     #
     # @param panel [Hash] The panel, as screen.details tells it.
     # @param index [Integer] Its place among the panels.
     # @param captions [Array<Array<String>>] Every caption the details can show by column, whose widest sets that column's width.
     def panel_of(panel, index, captions)
       target = panel["target"]
-      group panel["title"].to_s, { size: :tiny, dense: true, key: index }.merge(panel["note"] ? { note: panel["note"].to_s } : {}) do
-        if target
-          paper(area_of(true, id: :"mgq_online_details_#{panel['title'].to_s.downcase.tr(' ', '_')}", help: PANEL_HELPS[target],
-                        min_size: [0, BOX_HEIGHTS.fetch(target, 0)], on_click: -> { scene.open_target(target.to_sym) })) { rows_of_panel(panel, captions) }
-        else
-          rows_of_panel(panel, captions)
-        end
+      title = panel["title"].to_s
+      pressed = if target
+                  { id: :"mgq_online_details_#{title.downcase.tr(' ', '_')}", help: PANEL_HELPS[target], on_click: -> { scene.open_target(target.to_sym) } }
+                else
+                  { clickable: false }
+                end
+      group title, panel_group(panel, key: index) do
+        paper(PRESSED_AREA.merge(min_size: [0, BOX_HEIGHTS.fetch(title, 0)]).merge(pressed)) { rows_of_panel(panel, captions) }
       end
     end
 
-    # Describes the rows of a panel of a world's details, each of one or two cells.
+    # Tells the params of a panel's group: its title in the tiny font's low row and its note, an
+    # empty one where the panel has none.
+    #
+    # The row of a note is 2 px higher than the low title alone, so a panel without a note would
+    # draw its box and everything below it 2 px higher than another world's while the cursor walks
+    # the list.
+    #
+    # @param panel [Hash] The panel, as screen.details tells it.
+    # @param params [Hash] The group's own params.
+    # @return [Hash] The params.
+    def panel_group(panel, params)
+      { size: :tiny, dense: true, note: panel["note"].to_s }.merge(params)
+    end
+
+    # Describes the rows of a panel of a world's details, each of one or two cells, those of a panel
+    # of plated lines without a caption further apart.
     #
     # @param panel [Hash] The panel, as screen.details tells it.
     # @param captions [Array<Array<String>>] Every caption the details can show by column, whose widest sets that column's width.
     def rows_of_panel(panel, captions)
-      stack spacing: ROW_SPACING do
-        Array(panel["rows"]).each_with_index do |cells, row|
+      rows = Array(panel["rows"])
+      plated = rows.flatten.compact.all? { |cell| cell["label"].nil? }
+      stack spacing: plated ? PLATE_ROW_SPACING : ROW_SPACING do
+        rows.each_with_index do |cells, row|
           stack(row: true, key: row) { cells.each_with_index { |cell, column| cell_of(cell, column, captions) } }
         end
       end
     end
 
-    # Describes a panel of a world's details whose rows are lines, such as its players, narrow
-    # beside the description: as many as the room left holds, the last telling how many more there
-    # are, pressed as one boxed part where it opens something.
+    # Describes a panel of a world's details whose rows are lines in the tiny font, such as its
+    # players, narrow beside the description: as many as the room left holds, the last telling how
+    # many more there are, pressed as one boxed part where it opens something.
     #
     # @param panel [Hash] The panel, as screen.details tells it.
     # @param index [Integer] Its place among such panels.
@@ -2089,16 +2147,17 @@ class Scene_MpWorlds < Scene_MenuBase
         color = CELL_COLORS[cells[0]["color"]]
         { text: cells[0]["text"].to_s }.merge(color ? { color: color } : {})
       end
-      group panel["title"].to_s, { size: :tiny, dense: true, key: [:lines, index], width: PLAYERS_WIDTH }.merge(panel["note"] ? { note: panel["note"].to_s } : {}) do
+      group panel["title"].to_s, panel_group(panel, key: [:lines, index], width: PLAYERS_WIDTH) do
         paper(area_of(!target.nil?, { height: :fill, on_click: target ? -> { scene.open_target(target.to_sym) } : nil }.merge(target ? { id: :"mgq_online_details_#{target}" } : {}))) do
-          lines shown, size: :small, height: :fill
+          lines shown, size: :tiny, height: :fill
         end
       end
     end
 
     # Describes a cell of a world's details in its column: its caption at the column's caption width
-    # and its value on a plate, cut with ... and whole in its tooltip where it is too long, or its
-    # values as chips; an empty cell keeps its half.
+    # and its value on a plate, cut with ... and whole in its tooltip where it is too long, its small
+    # lines in the tiny font where the DLL gives them, its values as chips, or without a caption its
+    # line on a plate across the row; an empty cell keeps its half.
     #
     # @param cell [Hash, nil] The cell, as screen.details tells it.
     # @param column [Integer] Its place in its row.
@@ -2107,6 +2166,7 @@ class Scene_MpWorlds < Scene_MenuBase
       return stack(DETAIL_CELL.merge(key: column)) {} unless cell
 
       color = CELL_COLORS[cell["color"]]
+      value = { wrap: true, most_lines: 1 }.merge(color ? { color: color } : {})
       if cell["chips"]
         colors = Hash[Array(cell["chip_colors"]).to_a]
         chip_set DETAIL_CELL.merge(key: column) do
@@ -2115,9 +2175,16 @@ class Scene_MpWorlds < Scene_MenuBase
             chip name.to_s, { key: name }.merge(chip_color ? { color: chip_color } : {})
           end
         end
+      elsif cell["label"].nil?
+        stack(DETAIL_CELL.merge(LINE_PLATE).merge(key: column)) { text cell["text"].to_s, value.merge(line_height: PLATE_LINE_HEIGHT) }
       else
+        lines = cell["lines"] && Array(cell["lines"])
         field cell["label"].to_s, DETAIL_CELL.merge(caption_width: captions[column], plate: true, key: column) do
-          text cell["text"].to_s, { wrap: true, most_lines: 1 }.merge(color ? { color: color } : {})
+          if lines
+            text lines.join("\n"), value.merge(most_lines: lines.size, typo: :caption, line_height: TINY_LINE_HEIGHT, min_size: [0, lines.size * TINY_LINE_HEIGHT + LINES_FOOT])
+          else
+            text cell["text"].to_s, value
+          end
         end
       end
     end

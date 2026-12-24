@@ -2,6 +2,7 @@
 //  ScreenTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Handed the scripts a cell's small lines, which the details show instead of its text
 //      Paulinchen  2026-11-09: Handed out the details' captions by their column
 //                            - Handed out the list box's lines of a world's World facts and of its Game data apart
 //                            - Told the scripts which panel of the details shows its rows as lines
@@ -258,7 +259,8 @@ internal static class ScreenTopics
     /// </summary>
     /// <param name="panel">The panel.</param>
     /// <returns><c>title</c>, <c>note</c>, <c>target</c>, <c>lines</c> and <c>rows</c>, each row its cells (nil for a missing one) as
-    /// <c>label</c>, <c>text</c>, <c>color</c>, <c>target</c>, <c>chips</c> and <c>chip_colors</c> ([text, color] each).</returns>
+    /// <c>label</c>, <c>text</c>, <c>color</c>, <c>target</c>, <c>chips</c>, <c>chip_colors</c> ([text, color] each) and <c>lines</c> (the small lines shown
+    /// instead of the text, nil for the text).</returns>
     private static RubyValue PanelValue(ScreenPanel panel) => new RubyHash
     {
         { "title", panel.Title },
@@ -281,6 +283,7 @@ internal static class ScreenTopics
         { "target", cell.Target },
         { "chips", cell.Chips == null ? RubyNil.Value : new RubyArray(cell.Chips.Select(chip => (RubyValue)chip)) },
         { "chip_colors", cell.ChipColors == null ? RubyNil.Value : new RubyArray(cell.ChipColors.Select(pair => (RubyValue)new RubyArray([pair.Key, pair.Value]))) },
+        { "lines", cell.Lines == null ? RubyNil.Value : new RubyArray(cell.Lines.Select(line => (RubyValue)line)) },
     };
 
     /// <summary>

@@ -2,6 +2,8 @@
 #  ui_online.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Took the cancel reason the Mod Framework tells the list box, a right click going back from its Name field as the cancel key does, and logged each cancel
+#                            - Kept the Name field when a right click moves the focus onto the rows, so the cancel that follows only takes the field away
 #      Paulinchen  2026-11-08: Closed the list box on a click outside while its Name field shows
 #                            - Gave its UI ids the mgq_online_ prefix
 #      Paulinchen  2026-11-07: Went back from the list box's Name field to its rows when cancel reaches the window
@@ -262,6 +264,11 @@ end
 #
 #   UI.open(MGQ_MpListBox, title: "Iliasburg", source: MGQ_MpListBox::Source.new(rows, "Players")) { |_value, why| ... }
 class MGQ_MpListBox < Mod_Framework::UI::Component
+  extend MGQ_MpLog
+
+  # What starts the list box's lines in the log.
+  LOG_TAG = "list box"
+
   # The window's place id.
   ID = :mgq_online_list_box
 
@@ -359,7 +366,8 @@ class MGQ_MpListBox < Mod_Framework::UI::Component
   # Describes the window.
   def render
     window title.to_s, id: ID, place_name: NAME, close_outside: true, resizable: true, at: [SIDE, TOP],
-                       width: Graphics.width - 2 * SIDE, height: Graphics.height - TOP - BOTTOM, min_size: MIN_SIZE, on_cancel: -> { cancelled } do
+                       width: Graphics.width - 2 * SIDE, height: Graphics.height - TOP - BOTTOM, min_size: MIN_SIZE,
+                       on_cancel: ->(why = nil) { cancelled(why || (Mod_Framework::UI.cancel? ? :cancel : :outside)) } do
       text(source.note.to_s, color: note_color, typo: :subtitle1, id: :mgq_online_list_box_note) if source.note
       if description
         paper scroll: :vertical, focusable: true, height: :fill, autofocus: true do
@@ -368,7 +376,7 @@ class MGQ_MpListBox < Mod_Framework::UI::Component
       else
         list source.rows || [], id: LIST, rows_shown: :fill, height: :fill, autofocus: true, bind_index: :cursor, empty: "No entries",
                               on_submit: ->(row) { picked(row) }, on_toggle: ->(row, index) { emit :toggle, row, index },
-                              on_focus: -> { self.naming = false if naming },
+                              on_focus: -> { self.naming = false if naming && !right_click_cancels? },
                               context_menu: -> { removable?(cursor_row) ? [{ text: REMOVE_TEXT, on_click: -> { remove(cursor_row) } }] : [] }
       end
       component(MGQ_MpListBoxName, box: self, max_length: max_length, typing_help: typing_help) if picker && naming
@@ -391,20 +399,36 @@ class MGQ_MpListBox < Mod_Framework::UI::Component
 
   private
 
-  # Takes cancel that reached the window: the cancel key from the Name field, which no longer
-  # types, takes the field away and gives the rows the focus again; a click outside, or cancel
-  # without the field, closes the window.
+  # Takes cancel that reached the window: cancel from the Name field, which no longer types, takes
+  # the field away and gives the rows the focus again; a click outside, or cancel without the
+  # field, closes the window.
   #
+  # A framework that does not tell on_cancel why calls it for a click outside too, so the window
+  # tells the two apart by whether the cancel key is pressed in that frame.
+  #
+  # @param why [Symbol] :cancel for the cancel key, Numpad 0, pad B or a right click; :outside for a
+  #   click outside.
   # @return [Boolean] Whether the window closes.
-  def cancelled
-    # The window hears a click outside as cancel too, without saying which; only the key presses
-    # cancel in the frame it arrives.
-    return true unless naming && Mod_Framework::UI.cancel?
+  def cancelled(why)
+    closes = !(naming && why == :cancel)
+    self.class.log("#{title}: #{why == :cancel ? 'cancel' : 'a click outside'} #{closes ? 'closes it' : 'takes the Name field away'}")
+    return true if closes
 
     Sound.play_cancel
     self.naming = false
     part(LIST).focus
     false
+  end
+
+  # Tells whether a right click went down in this frame on a framework that takes a right click on
+  # rows without menu choices as one step of cancel, which takes the Name field away in cancelled.
+  #
+  # The press moves the focus onto the rows before that cancel arrives, so dropping the field on
+  # that focus would leave the cancel nothing to do but close the window.
+  #
+  # @return [Boolean] Whether one did.
+  def right_click_cancels?
+    Mod_Framework::UI::Engine::Mouse.right_clicked? && Mod_Framework::UI::Engine::Tree.respond_to?(:right_cancel)
   end
 
   # Tells the row the list's cursor is on.

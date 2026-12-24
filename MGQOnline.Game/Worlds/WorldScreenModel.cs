@@ -2,6 +2,9 @@
 //  WorldScreenModel.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Showed a Raid World's squad as three small lines beside its sharing, its difficulty and start swapped so every value fits
+//                            - Shortened the details' texts that did not fit their room, and named each room in characters
+//                            - Put the mod settings, other mods and a world without chips on lines without a caption
 //      Paulinchen  2026-11-09: Listed the details' captions by their column, so each column of captions keeps its own width
 //                            - Opened the World panel into the list box with the world's facts alone, the Game data panel with its mods and game data settings alone
 //                            - Listed every caption the details can show, so their column keeps one width for every world
@@ -18,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MGQOnline.Game.Mods;
+using MGQOnline.Game.Squads;
 
 namespace MGQOnline.Game.Worlds;
 
@@ -144,7 +148,8 @@ public sealed record ScreenRules(Func<int, string?> DifficultyName, Func<int, st
 /// <param name="Admin">Whether the player is one of the relay's admins.</param>
 /// <param name="Installed">Tells whether a mod's script is installed.</param>
 /// <param name="Rows">The required mods this game has in another version or lacks.</param>
-/// <param name="SettingsText">The details' line of the shared mod settings.</param>
+/// <param name="SettingsLine">The details' short line of the shared mod settings: who shares them and how many options are set.</param>
+/// <param name="SettingsText">The list box's line of the shared mod settings in full.</param>
 /// <param name="SettingsShared">Whether the world shares its creator's mod settings.</param>
 /// <param name="TurnedOff">The player's mods the world turns off with their scripts counted; <see langword="null"/> while unknown.</param>
 /// <param name="Added">The hidden worlds the player added by their ids.</param>
@@ -153,6 +158,7 @@ public sealed record ScreenFacts(
     bool Admin,
     Func<string, bool> Installed,
     IReadOnlyList<ScreenModRow> Rows,
+    string SettingsLine,
     string SettingsText,
     bool SettingsShared,
     IReadOnlyList<(string Name, int Scripts)>? TurnedOff,
@@ -161,13 +167,21 @@ public sealed record ScreenFacts(
 /// <summary>
 /// A value of the details on a darker box.
 /// </summary>
-/// <param name="Label">What it is called, <see langword="null"/> for a box across the cell.</param>
-/// <param name="Text">The value, uncut.</param>
+/// <param name="Label">What it is called, <see langword="null"/> for a line across its row without a caption.</param>
+/// <param name="Text">The value, uncut, on one line.</param>
 /// <param name="Color">"normal", "good", "warn", "gold", "raid" or "bad".</param>
 /// <param name="Target">What the cell opens, <see langword="null"/> for nothing.</param>
 /// <param name="Chips">Values shown in a box each instead of the text, <see langword="null"/> for the text.</param>
 /// <param name="ChipColors">The colour of chips drawn in another than the cell's, by their text, in order.</param>
-public sealed record ScreenCell(string? Label, string Text, string Color, string? Target = null, IReadOnlyList<string>? Chips = null, IReadOnlyList<KeyValuePair<string, string>>? ChipColors = null);
+/// <param name="Lines">The value as small lines the details show instead of the text, <see langword="null"/> for the text.</param>
+public sealed record ScreenCell(
+    string? Label,
+    string Text,
+    string Color,
+    string? Target = null,
+    IReadOnlyList<string>? Chips = null,
+    IReadOnlyList<KeyValuePair<string, string>>? ChipColors = null,
+    IReadOnlyList<string>? Lines = null);
 
 /// <summary>
 /// A group of the details' rows under a heading.
@@ -276,9 +290,47 @@ public static class WorldScreenModel
     public const string DataTarget = "data";
 
     /// <summary>
-    /// What the details and the list box say of a world's mods while they are read.
+    /// The characters of the value font a value in the left half of a row holds: 90 px of room at
+    /// 7 px a character.
+    /// </summary>
+    public const int LeftHalfRoom = 13;
+
+    /// <summary>
+    /// The characters of the value font a value in the right half of a row holds: about 118 px of
+    /// room beside the right column's narrower captions.
+    /// </summary>
+    public const int RightHalfRoom = 17;
+
+    /// <summary>
+    /// The characters of the value font a value across a whole row after a caption holds: 283 px.
+    /// </summary>
+    public const int WholeRowRoom = 40;
+
+    /// <summary>
+    /// The characters of the value font a line across a whole row without a caption holds: 372 px.
+    /// </summary>
+    public const int LineRoom = 53;
+
+    /// <summary>
+    /// The characters of the tiny font a small line of a value in the left half of a row holds: 90 px
+    /// at 6 px a character.
+    /// </summary>
+    public const int SmallLineRoom = 15;
+
+    /// <summary>
+    /// What the list box says of a world's mods while they are read.
     /// </summary>
     private const string ReadingText = "Reading . . .";
+
+    /// <summary>
+    /// What the details say of a world's mods while they are read.
+    /// </summary>
+    private const string ModsReadingText = "Mods: reading . . .";
+
+    /// <summary>
+    /// What the details say of a world that names no mod.
+    /// </summary>
+    private const string NoModsText = "Mods: none";
 
     /// <summary>
     /// The details' caption of a world no longer in the list.
@@ -331,7 +383,7 @@ public static class WorldScreenModel
     private const string RaidBossesCaption = "Raid Bosses";
 
     /// <summary>
-    /// The details' caption of the mods the world needs.
+    /// The list box's heading of a world's mods while they are read.
     /// </summary>
     private const string ModsCaption = "Mods";
 
@@ -341,8 +393,8 @@ public static class WorldScreenModel
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<string>> DetailCaptions { get; } =
     [
-        [StatusCaption, CreatorCaption, PasswordCaption, StartCaption, SharingCaption, RaidBossesCaption, ModsCaption],
-        [PlayersCaption, ListedCaption, DifficultyCaption, SquadCaption],
+        [StatusCaption, CreatorCaption, PasswordCaption, DifficultyCaption, StartCaption, RaidBossesCaption, SquadCaption],
+        [PlayersCaption, ListedCaption, StartCaption, SharingCaption],
     ];
 
     /// <summary>
@@ -363,7 +415,7 @@ public static class WorldScreenModel
     ];
 
     /// <summary>
-    /// What the details call each way a Raid World shares companions, short enough for half a row.
+    /// What the details call each way a Raid World shares companions.
     /// </summary>
     private static readonly Dictionary<string, string> SharingTexts = new(StringComparer.Ordinal) { ["off"] = "None", ["story"] = "Story", ["all"] = "Story, recruits" };
 
@@ -472,7 +524,9 @@ public static class WorldScreenModel
     {
         if (entry.Listed is not { } listed)
         {
-            return [new ScreenPanel("World", null, [[new ScreenCell(StatusCaption, entry.Gone ? "Only on this PC: deleted, or you were removed" : "Not in the list right now", "normal")]])];
+            return [entry.Gone
+                ? new ScreenPanel("World", "only on this PC", [[new ScreenCell(StatusCaption, "Deleted, or you were removed", "normal")]])
+                : new ScreenPanel("World", null, [[new ScreenCell(StatusCaption, "Not in the list right now", "normal")]])];
         }
 
         return [WorldPanel(entry, listed, facts.Me, rules), DataPanel(listed, facts), PlayersPanel(listed, facts.Me)];
@@ -539,8 +593,8 @@ public static class WorldScreenModel
     }
 
     /// <summary>
-    /// Writes the list box's lines for the facts of a world's World panel, each in full, as
-    /// "Caption: value".
+    /// Writes the list box's lines for the facts of a world's World panel, each in full on one line,
+    /// as "Caption: value".
     /// </summary>
     /// <param name="entry">The world.</param>
     /// <param name="listed">The world in the directory.</param>
@@ -664,7 +718,8 @@ public static class WorldScreenModel
     /// </summary>
     /// <remarks>
     /// The details have a fixed box, so a Raid World's facts go two to a row, its squad rules in one
-    /// cell, and a Classic world gets a raid bosses row only while they are on.
+    /// cell of small lines, Start and Sharing in the right half, whose room alone holds their longest
+    /// texts, and a Classic world gets a raid bosses row only while they are on.
     /// </remarks>
     /// <param name="entry">The world.</param>
     /// <param name="listed">The world in the directory.</param>
@@ -681,9 +736,9 @@ public static class WorldScreenModel
         if (listed.Raid)
         {
             string? difficulty = listed.Difficulty is { } value ? rules.DifficultyName(value) : null;
-            rows.Add([new ScreenCell(StartCaption, RaidStartText(listed), "normal"), new ScreenCell(DifficultyCaption, difficulty ?? "Per player", "normal")]);
-            ScreenSquad squad = listed.Squad ?? rules.DefaultSquad;
-            rows.Add([new ScreenCell(SharingCaption, SharingTexts.GetValueOrDefault(listed.Share) ?? SharingTexts["off"], "normal"), new ScreenCell(SquadCaption, SquadText(squad, rules), "normal")]);
+            rows.Add([new ScreenCell(DifficultyCaption, difficulty ?? "Per player", "normal"), new ScreenCell(StartCaption, RaidStartText(listed), "normal")]);
+            IReadOnlyList<string> squad = SquadLines(listed.Squad ?? rules.DefaultSquad, rules);
+            rows.Add([new ScreenCell(SquadCaption, string.Join(", ", squad), "normal", Lines: squad), new ScreenCell(SharingCaption, SharingTexts.GetValueOrDefault(listed.Share) ?? SharingTexts["off"], "normal")]);
         }
         else
         {
@@ -705,15 +760,22 @@ public static class WorldScreenModel
     }
 
     /// <summary>
-    /// Sums up a Raid World's squad rules in one short line for half a row of the details.
+    /// Tells a Raid World's squad rules in three short lines: the Formation, the Frontline, and
+    /// whether Luka may leave a team.
     /// </summary>
     /// <param name="squad">The squad rules.</param>
     /// <param name="rules">The rules the details name.</param>
-    /// <returns>Such as "4, front 1, Luka fixed" or "6, front 3, raids 4, Luka optional"; the raids' frontline only where it differs.</returns>
-    private static string SquadText(ScreenSquad squad, ScreenRules rules)
+    /// <returns>Such as "Formation 4", "front 1", "Luka fixed" or "Original", "front 4, raid 3", "Luka optional"; the raids' Frontline only where it differs.</returns>
+    private static IReadOnlyList<string> SquadLines(ScreenSquad squad, ScreenRules rules)
     {
-        string raids = squad.RaidFront == squad.Front ? "" : $", raids {squad.RaidFront}";
-        return $"{rules.FormationName(squad.Formation)}, front {squad.Front}{raids}, Luka {(squad.Luka ? "optional" : "fixed")}";
+        string formation = rules.FormationName(squad.Formation);
+        string raid = squad.RaidFront == squad.Front ? "" : $", raid {squad.RaidFront}";
+        return
+        [
+            squad.Formation == RaidSquad.OriginalFormation ? formation : "Formation " + formation,
+            $"front {squad.Front}{raid}",
+            squad.Luka ? "Luka optional" : "Luka fixed",
+        ];
     }
 
     /// <summary>
@@ -733,14 +795,13 @@ public static class WorldScreenModel
         string note = listed.CreatorId == facts.Me ? "becomes the world's as you enter" : "compared with the creator's as you enter";
         if (listed.ModsUnread)
         {
-            return new ScreenPanel("Game data", note, [[new ScreenCell(ModsCaption, ReadingText, "normal")]], DataTarget);
+            return new ScreenPanel("Game data", note, [[new ScreenCell(null, ModsReadingText, "normal")]], DataTarget);
         }
 
-        List<KeyValuePair<string, string>> colors = [.. ModMarks(listed.Mods, facts).Select(mark => new KeyValuePair<string, string>(mark.Key, mark.Value.Color))];
         ScreenCell modsCell = mods.Count == 0
-            ? new ScreenCell(ModsCaption, "No mod named", "normal", null, null, colors)
-            : new ScreenCell(ModsCaption, string.Join(", ", mods), "normal", "mods", mods, colors);
-        ScreenCell settings = new(null, facts.SettingsText, facts.SettingsShared ? "gold" : "normal");
+            ? new ScreenCell(null, NoModsText, "normal")
+            : new ScreenCell(null, string.Join(", ", mods), "normal", "mods", mods, [.. ModMarks(listed.Mods, facts).Select(mark => new KeyValuePair<string, string>(mark.Key, mark.Value.Color))]);
+        ScreenCell settings = new(null, facts.SettingsLine, facts.SettingsShared ? "gold" : "normal");
         ScreenCell otherMods = new(null, OtherModsText(listed, facts), listed.OtherModsOff ? "warn" : "normal");
         return new ScreenPanel("Game data", note, [[modsCell], [settings], [otherMods]], DataTarget);
     }
@@ -775,7 +836,7 @@ public static class WorldScreenModel
     /// <param name="listed">The Raid World.</param>
     /// <returns>The text.</returns>
     private static string RaidStartText(ScreenListed listed) =>
-        listed.Start == "pending" ? StartText(listed) : listed.Start == "ready" ? "The creator's save" : "The beginning";
+        listed.Start == "pending" ? "Being set up" : listed.Start == "ready" ? "Creator's save" : "The beginning";
 
     /// <summary>
     /// Tells where a world's new players start.
@@ -785,8 +846,8 @@ public static class WorldScreenModel
     private static string StartText(ScreenListed listed) => (listed.Start, listed.Choose) switch
     {
         ("pending", _) => "Its creator is still setting it up",
-        ("ready", true) => "Your choice: beginning, own or creator's save",
-        (_, true) => "Your choice: beginning or own save",
+        ("ready", true) => "Choose: beginning, own or creator's save",
+        (_, true) => "Choose: beginning or own save",
         ("ready", false) => "The creator's save",
         _ => "The beginning",
     };

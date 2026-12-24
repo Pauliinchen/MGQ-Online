@@ -2,6 +2,7 @@
 //  ScreenTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Handed the details a short line of the shared settings beside the list box's full one
 //      Paulinchen  2026-11-09: Checked that the World and Game data panels open list box lines of their own
 //                            - Covered the list's search and filters together, in the list's order
 //                            - Checked that a refresh that brings nothing new tells the scripts nothing
@@ -113,7 +114,7 @@ public sealed class ScreenTopicsTests : IDisposable
                 () => Me,
                 () => [],
                 (_, _, _) => [],
-                (_, _, _, _) => "Mod settings: the creator's own",
+                (_, _, _, _) => ("Mod settings: shared", "Mod settings: the creator's own"),
                 _ => []));
             ScreenTopics.Register(context, _screen, services.Changes, () => _revision);
         });

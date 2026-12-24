@@ -2,6 +2,7 @@
 //  SharedSettingsSyncTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Checked the short details line of shared settings beside the full one
 //      Paulinchen  2026-11-11: Read the details line of shared settings straight from the sync, whose topic is gone
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Checked the world entered and the details' text
@@ -81,8 +82,8 @@ public sealed class SharedSettingsSyncTests
         Assert.Equal((Values(("mod_level_cap", 0)), false, true), (member["values"], member["own"].AsBool(), member["shared"].AsBool()));
         Assert.Equal((Values(("mod_level_cap", 1)), true), (creator["values"], creator["own"].AsBool()));
         Assert.Equal((false, false), (loose["own"].AsBool(), loose["shared"].AsBool()));
-        Assert.Equal("Mod settings: shared by you (Level Cap)", _sync.DetailsText(On, "creator", "Creator", "creator"));
-        Assert.Equal("Mod settings: shared by Creator (Level Cap)", _sync.DetailsText(On, "creator", "Creator", "member"));
+        Assert.Equal(("Mod settings: shared by you, 1 option", "Mod settings: shared by you (Level Cap)"), _sync.DetailsText(On, "creator", "Creator", "creator"));
+        Assert.Equal(("Mod settings: shared by Creator, 1 option", "Mod settings: shared by Creator (Level Cap)"), _sync.DetailsText(On, "creator", "Creator", "member"));
     }
 
     /// <summary>

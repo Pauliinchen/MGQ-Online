@@ -2,6 +2,7 @@
 //  WorldScreen.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Read a short details line of a world's shared mod settings beside the list box's full one
 //      Paulinchen  2026-11-09: Marked the worlds the list's search and filters show, and logged their changes summed once they rest
 //                            - Told the scripts of the list only once what it shows changed, a refresh running showing the list as it stood
 //      Paulinchen  2026-11-08: Checked a world's required mods by its creator's versions too and took the personal mods from the website's catalog
@@ -279,12 +280,14 @@ internal sealed class WorldScreen
         ListedWorld? listed = item.Listed;
         string me = _sources.Me();
         HashSet<string>? installed = _sources.Installed() is { } scripts ? [.. scripts.Select(path => ModKey.Of(Path.GetFileName(path)))] : null;
+        (string line, string text) = listed == null ? (string.Empty, string.Empty) : _sources.SettingsText(listed.About.Settings, listed.CreatorId, listed.CreatorName, me);
         return new ScreenFacts(
             me,
             _sources.List().Admin,
             name => installed == null || installed.Contains(ModKey.Of(name)),
             listed == null || listed.ModsUnread ? [] : _sources.Rows(listed.About.Mods, listed.About.ModVersions, listed.About.ModHashes),
-            listed == null ? string.Empty : _sources.SettingsText(listed.About.Settings, listed.CreatorId, listed.CreatorName, me),
+            line,
+            text,
             listed != null && SharedSettings.IsShared(listed.About.Settings),
             listed is { OtherModsOff: true } ? _sources.TurnedOff(listed.About.Mods) : null,
             _sources.Local.Lists.Added());
@@ -413,7 +416,7 @@ internal sealed class WorldScreen
 /// <param name="Me">Gives the player's id, empty before the worlds were told who plays.</param>
 /// <param name="Installed">Lists the scripts in Patch, <see langword="null"/> when the folder cannot be read.</param>
 /// <param name="Rows">Checks a world's required mods by its mods and its creator's versions and hashes.</param>
-/// <param name="SettingsText">Writes the details' line of a world's shared settings from its settings, its creator's id and name, and the player's id.</param>
+/// <param name="SettingsText">Writes the details' short line and the list box's full line of a world's shared settings from its settings, its creator's id and name, and the player's id.</param>
 /// <param name="TurnedOff">Lists the player's mods a world of these mods turns off, <see langword="null"/> while unknown.</param>
 internal sealed record WorldScreenSources(
     Func<(string State, string? Error, bool Admin, IReadOnlyList<ListedWorld> Worlds)> List,
@@ -424,7 +427,7 @@ internal sealed record WorldScreenSources(
     Func<string> Me,
     Func<IReadOnlyList<string>?> Installed,
     Func<string, string, string, IReadOnlyList<ScreenModRow>> Rows,
-    Func<string, string, string, string, string> SettingsText,
+    Func<string, string, string, string, (string Line, string Text)> SettingsText,
     Func<string, IReadOnlyList<(string Name, int Scripts)>?> TurnedOff)
 {
     /// <summary>

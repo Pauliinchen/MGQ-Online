@@ -2,6 +2,7 @@
 //  SharedSettingsSync.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Handed the world screen a short details line of the shared settings beside the full one
 //      Paulinchen  2026-11-11: Dropped the details topic, whose line the world screen reads in the DLL
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Took the creator's options and the Mod Config groups as values, and handed the settings to apply as values
@@ -1030,17 +1031,18 @@ internal sealed class SharedSettingsSync
     }
 
     /// <summary>
-    /// Writes the details' line of a world's shared mod settings.
+    /// Writes the world screen's lines of a world's shared mod settings: the details' short line and
+    /// the list box's full one.
     /// </summary>
     /// <param name="settings">The world's settings as listed.</param>
     /// <param name="creatorId">The creator's id.</param>
     /// <param name="creatorName">The creator's name.</param>
     /// <param name="me">The player's id.</param>
-    /// <returns>The line.</returns>
-    public string DetailsText(string settings, string creatorId, string creatorName, string me)
+    /// <returns>The short line and the full one.</returns>
+    public (string Line, string Text) DetailsText(string settings, string creatorId, string creatorName, string me)
     {
         string who = creatorId == me ? "you" : PlayerIni.Cleaned(creatorName, "A friend");
-        return _notices.Details(settings, who);
+        return (SettingNotices.DetailsLine(settings, who), _notices.Details(settings, who));
     }
 
     /// <summary>

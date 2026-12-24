@@ -2,6 +2,13 @@
 #  world_screen_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Checked that the squad's last small line has 1 px of plate below it
+#                            - Checked that a World panel without a note heads its box with the same row as a Raid World's
+#                            - Checked that the Game data lines lie on 24 px plates 4 px apart
+#                            - Checked that a gone world's Status lies in a World box like any other world's
+#                            - Checked that a right click the Mod Framework tells as cancel goes back from the mod picker's Name field
+#                            - Checked that a right click on a row of the mod picker with its Name field shown only takes the field away
+#                            - Checked that a Raid World's squad shows as three small lines beside its sharing and the mod settings line has no empty caption column
 #      Paulinchen  2026-11-11: Checked that a world picked before its mods were read starts with the mods and settings the start step carries
 #                            - Checked that mods the Mod Framework finds ready at once go to the DLL as ready
 #                            - Dropped the check of the DLL's confirmation step, which no rule asks for
@@ -178,22 +185,61 @@ check("the first worlds to arrive pick the worlds' box as a whole, the rows as t
       [focused(scene), scene.entries.map { |entry| scene.world_row(entry)[:text] }, scene.right_view[0], scene.right_view[1].name],
       [:worlds_box, ["Iliasburg", "Sunset"], :world, "Iliasburg"])
 
-# The boxes and the right side.
+# The boxes and the right side, first the player's own world, whose World panel has no note, as a Classic world's has none.
+own_world = screen_details("Iliasburg", [], ["Me (you)", "Ana"], "")
+own_world["panels"][0] = own_world["panels"][0].merge("note" => nil)
+$screens.details["w2"] = own_world
+Mod_Framework::UI::Engine::Layer.frame
+screen_top = Mod_Framework::UI::Engine::Layer.tops.find { |top| top.id == Scene_MpWorlds::ROOT_ID.to_s && !top.closed }
+parts_in = lambda { |part| [part] + Array(part.children).map { |child| parts_in.call(child) }.flatten }
+world_head = lambda do
+  group = parts_in.call(screen_top.root.engine).find { |part| part.is_a?(Mod_Framework::UI::Engine::Group) && part.heading.text == "World" }
+  [group.head.equal?(group.heading) ? :title : :title_and_note, group.note_label && group.note_label.font_size]
+end
+own_head = world_head.call
 scene.entered(:worlds)
 scene.pointed_world(scene.entries[1])
 check("in the worlds the right side shows the world the cursor is on", [scene.right_view[0], scene.right_view[1].name], [:world, "Sunset"])
 Mod_Framework::UI::Engine::Layer.frame
-screen_top = Mod_Framework::UI::Engine::Layer.tops.find { |top| top.id == Scene_MpWorlds::ROOT_ID.to_s && !top.closed }
-parts_in = lambda { |part| [part] + Array(part.children).map { |child| parts_in.call(child) }.flatten }
+check("a World panel without a note heads its box with the same row of title and note as a Raid World's, so its box and what lies below stay in place",
+      own_head, world_head.call)
 chip_sets = parts_in.call(screen_top.root.engine).select { |part| part.is_a?(Mod_Framework::UI::Engine::Chips) }
 check("its details show the world's mods as chips",
       chip_sets.map { |chips| chips.children.select { |chip| chip.visible? }.map { |chip| chip.text } }, [["Level Cap", "Party Sheet"]])
+detail_parts = parts_in.call(screen_top.root.engine)
+fields = detail_parts.select { |part| part.is_a?(Mod_Framework::UI::Engine::Field) }
+squad, sharing = %w[Squad Sharing].map { |caption| fields.find { |field| field.caption == caption } }
+squad_value = parts_in.call(squad.body).find { |part| part.is_a?(Mod_Framework::UI::Engine::Label) }
+check("a Raid World's squad shows as three small lines of the tiny font with 1 px of plate below the last, beside its sharing, which stays one line high at the row's top",
+      [squad_value.text.split("\n"), squad_value.font_size, squad_value.row_height, squad_value.most_lines, squad_value.min_size[1], sharing.align],
+      [["Original", "front 4, raid 3", "Luka optional"], 14, Scene_MpWorlds::TINY_LINE_HEIGHT, 3, 3 * Scene_MpWorlds::TINY_LINE_HEIGHT + 1, :start])
+settings_line = detail_parts.find { |part| part.is_a?(Mod_Framework::UI::Engine::Label) && part.text == "Mod settings: each player's own" }
+data_rows = settings_line.parent.parent.parent
+world_rows = squad.parent.parent
+check("the mod settings line lies on a plate of its own under the chips, without the empty caption column before it, the plates further apart than the World rows",
+      [fields.any? { |field| parts_in.call(field).include?(settings_line) }, settings_line.parent.background, settings_line.parent.padding, settings_line.row_height,
+       data_rows.instance_variable_get(:@options)[:gap], world_rows.instance_variable_get(:@options)[:gap]],
+      [false, :field, [0, 4, 0, 4], 24, 4, 2])
 player_lines = parts_in.call(screen_top.root.engine).select { |part| part.is_a?(Mod_Framework::UI::Engine::Lines) }
 check("and its players a line each beside the description, as many as its fixed box holds",
       player_lines.map { |part| part.lines.map { |line| line[:text] } }, [["Cara", "Ana", "Me (you)"]])
 description = parts_in.call(screen_top.root.engine.find(:mgq_online_details_description)).find { |part| part.is_a?(Mod_Framework::UI::Engine::Label) }
 check("and its description takes the whole height of its box, so it wraps to the lines the box holds instead of one",
       [description.text, description.wrap, description.grow], ["A slow run.", true, 1])
+box_look = lambda { |part| part.instance_variable_get(:@options).values_at(:border, :border_width, :padding, :min_size, :clickable) }
+world_box = screen_top.root.engine.find(:mgq_online_details_world)
+$screens.details["w2"] = { "title" => "Iliasburg", "title_color" => nil, "played" => "", "description" => nil, "captions" => [["Status"], []],
+                           "panels" => [{ "title" => "World", "note" => "only on this PC", "target" => nil,
+                                          "rows" => [[{ "label" => "Status", "text" => "Deleted, or you were removed", "color" => "normal" }]] }] }
+scene.pointed_world(scene.entries[0])
+Mod_Framework::UI::Engine::Layer.frame
+gone_status = parts_in.call(screen_top.root.engine).find { |part| part.is_a?(Mod_Framework::UI::Engine::Field) && part.caption == "Status" }
+gone_box = gone_status.parent
+gone_box = gone_box.parent until gone_box.instance_variable_get(:@options)[:border]
+check("a gone world's Status lies in a World box like any other world's, only that it opens nothing",
+      box_look.call(gone_box), box_look.call(world_box)[0..3] + [false])
+scene.pointed_world(scene.entries[1])
+Mod_Framework::UI::Engine::Layer.frame
 $screens.boxes[["w1", "world"]] = [["item", "Creator: Cara", "normal", nil]]
 $screens.boxes[["w1", "data"]] = [["head", "Mods (2)"], ["item", "Level Cap", "plain", nil]]
 asked = []
@@ -422,9 +468,28 @@ Mod_Framework::UI.define_singleton_method(:cancel?) { |*_| true }
 box_top.call.root.engine.receive("cancel")
 Mod_Framework::UI.define_singleton_method(:cancel?, cancel_key)
 naming = box_top.call.mount.component.naming
+# A framework that tells the window why it is cancelled tells a right click as cancel, while the
+# cancel key is not pressed.
+name_field.call
+right_click = [box_top.call.mount.component.send(:cancelled, :cancel), box_top.call.mount.component.naming]
+# A right click on a row without menu choices first moves the focus onto the rows; a framework that
+# takes it as cancel then cancels the window once, here at once.
+name_field.call
+tree = Mod_Framework::UI::Engine::Tree
+mouse = Mod_Framework::UI::Engine::Mouse
+right_cancel = tree.respond_to?(:right_cancel) && tree.method(:right_cancel)
+tree.define_singleton_method(:right_cancel) { box_top.call.root.engine.receive("cancel") } if right_cancel
+rows = Mod_Framework::UI::Engine::Layer.send(:own_part, box_top.call.mount, box_top.call.mount.component, MGQ_MpListBox::LIST.to_s)
+mouse.take("buttons" => mouse::RIGHT_PRESSED)
+rows.engine.receive("focus")
+rows.engine.receive("context", 0, 0, true)
+mouse.next_frame
+tree.define_singleton_method(:right_cancel, right_cancel) if right_cancel
+on_row = [!box_top.call.nil?, box_top.call && box_top.call.mount.component.naming]
 name_field.call
 box_top.call.root.engine.receive("cancel", "outside")
-check("cancel from the Name field goes back to the rows; a click outside closes the picker", [naming, box_top.call], [false, nil])
+check("cancel from the Name field goes back to the rows, a right click too where the framework tells why, also on a row; a click outside closes the picker",
+      [naming, right_click, on_row, box_top.call], [false, [false, false], [true, false], nil])
 check("closing the picker shows the mods in the form, back at their field", [scene.list_box, scene.form[:mods], focused(scene)], [nil, "", :mods])
 cancel_form(scene)
 

@@ -2,6 +2,7 @@
 //  SettingNotices.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-14: Told the world screen's details in a short line who shares the mod settings and how many options are set
 //      Paulinchen  2026-10-31: Named an admin who changed the shared mod settings to the other players
 //      Paulinchen  2026-10-23: Created
 //
@@ -115,6 +116,11 @@ public sealed class SettingNotices(IReadOnlyList<SettingGroup> groups)
     /// What the creator is told once sharing was turned off on the relay.
     /// </summary>
     public const string RelayOffText = "An admin turned Shared Mod Settings off: every player here sets their own mod options again.";
+
+    /// <summary>
+    /// What the world screen says of a world that does not share mod settings.
+    /// </summary>
+    public const string OwnSettingsText = "Mod settings: each player's own";
 
     /// <summary>
     /// Most mods a notice names before it counts the rest.
@@ -255,7 +261,26 @@ public sealed class SettingNotices(IReadOnlyList<SettingGroup> groups)
     }
 
     /// <summary>
-    /// Tells what the world screen's details say about a world's mod settings.
+    /// Tells in a short line of the world screen's details who shares a world's mod settings and how
+    /// many options they set.
+    /// </summary>
+    /// <param name="settings">The world's settings.</param>
+    /// <param name="who">"you" for the player's own world, else the creator's name.</param>
+    /// <returns>Such as "Mod settings: shared by Creator, 7 options" or "Mod settings: shared by you, none set".</returns>
+    public static string DetailsLine(string settings, string who)
+    {
+        if (!SharedSettings.IsShared(settings))
+        {
+            return OwnSettingsText;
+        }
+
+        int count = SharedSettings.Values(settings).Count;
+        string set = count == 0 ? "none set" : $"{count.ToString(CultureInfo.InvariantCulture)} option{(count == 1 ? "" : "s")}";
+        return $"Mod settings: shared by {who}, {set}";
+    }
+
+    /// <summary>
+    /// Tells in full what a world's mod settings are, as the world screen's list box shows them.
     /// </summary>
     /// <param name="settings">The world's settings.</param>
     /// <param name="who">"you" for the player's own world, else the creator's name.</param>
@@ -264,7 +289,7 @@ public sealed class SettingNotices(IReadOnlyList<SettingGroup> groups)
     {
         if (!SharedSettings.IsShared(settings))
         {
-            return "Mod settings: each player's own";
+            return OwnSettingsText;
         }
 
         List<string> keys = [.. SharedSettings.Values(settings).Select(value => value.Key)];

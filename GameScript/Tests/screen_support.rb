@@ -2,6 +2,7 @@
 #  screen_support.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-14: Gave the details a Raid World's squad in small lines beside its sharing and a mod settings line without a caption, as the DLL does
 #      Paulinchen  2026-11-09: Handed the details' captions by their column, as the DLL does
 #                            - Let the details' World panel open the world's facts and the Game data panel its mods and settings, as the DLL does
 #                            - Handed every caption the details can show with the details, as the DLL does
@@ -162,8 +163,9 @@ def screen_entry(row)
   MGQ_MpWorldScreen.entry_of(row)
 end
 
-# Makes a world's details as screen.details tells them: its World panel naming its creator, its
-# mods as chips, its players as lines that open the list box, and its description.
+# Makes a Raid World's details as screen.details tells them: its World panel naming its creator,
+# its squad in three small lines beside its sharing, its mods as chips over the line of its mod
+# settings, its players as lines that open the list box, and its description.
 #
 # @param title [String] The world's name.
 # @param mods [Array<String>] Its mods.
@@ -171,11 +173,14 @@ end
 # @param description [String, nil] Its description, nil for none.
 # @return [Hash] The details.
 def screen_details(title, mods, players, description)
-  cell = lambda { |label, text, extra = {}| { "label" => label, "text" => text, "color" => "normal", "target" => nil, "chips" => nil, "chip_colors" => nil }.merge(extra) }
+  cell = lambda { |label, text, extra = {}| { "label" => label, "text" => text, "color" => "normal", "target" => nil, "chips" => nil, "chip_colors" => nil, "lines" => nil }.merge(extra) }
+  squad = ["Original", "front 4, raid 3", "Luka optional"]
   { "title" => title, "title_color" => nil, "played" => "", "description" => description,
-    "captions" => [["Status", "Creator", "Password", "Start", "Sharing", "Raid Bosses", "Mods"], ["Players", "Listed", "Difficulty", "Squad"]],
-    "panels" => [{ "title" => "World", "note" => nil, "target" => "world", "rows" => [[cell.call("Creator", "Cara")]] },
-                 { "title" => "Game data", "note" => nil, "target" => "data", "rows" => [[cell.call("Mods", mods.join(", "), "target" => "mods", "chips" => mods)]] },
+    "captions" => [["Status", "Creator", "Password", "Difficulty", "Start", "Raid Bosses", "Squad"], ["Players", "Listed", "Start", "Sharing"]],
+    "panels" => [{ "title" => "World", "note" => "Raid World", "target" => "world",
+                   "rows" => [[cell.call("Creator", "Cara")], [cell.call("Squad", squad.join(", "), "lines" => squad), cell.call("Sharing", "Story, recruits")]] },
+                 { "title" => "Game data", "note" => nil, "target" => "data",
+                   "rows" => [[cell.call(nil, mods.join(", "), "target" => "mods", "chips" => mods)], [cell.call(nil, "Mod settings: each player's own")]] },
                  { "title" => "Players", "note" => "#{players.size} joined", "target" => "players", "lines" => true,
                    "rows" => players.map { |name| [cell.call(nil, name)] } }] }
 end
