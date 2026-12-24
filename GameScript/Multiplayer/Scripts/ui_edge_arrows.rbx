@@ -2,6 +2,7 @@
 #  ui_edge_arrows.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Told the DLL the part of the map in sight in the ghosts' pixels, whatever the UI Size and the map zoom
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the DLL what the arrows read of the map only once it changed and took its picks as it tells them
 #      Paulinchen  2026-11-16: Left keeping the arrows clear of the Bar on any edge to the framework's markers
@@ -90,12 +91,13 @@ module MGQ_MpEdgeArrows
     ghost.distance_x_from($game_player.x).abs + ghost.distance_y_from($game_player.y).abs
   end
 
-  # Tells the DLL what it picks the players the arrows point at from once it changed; it logs why
-  # they hide and the arrows coming and going.
+  # Tells the DLL what it picks the players the arrows point at from once it changed, the screen in
+  # the map's pixels, which the ghosts' places are in; it logs why they hide and the arrows coming
+  # and going.
   #
   # @param reason [String, nil] Why no arrow shows, see hidden_reason.
   def self.tell_view(reason)
-    facts = [reason, [Graphics.width, Graphics.height], reason ? {} : ghosts]
+    facts = [reason, Mod_Framework::Screen::Layer.world_screen, reason ? {} : ghosts]
     MGQ_Multiplayer::Bridge.tell(ARROWS_TOPIC, facts) { Hash[%w(reason screen ghosts).zip(facts)] }
   end
 

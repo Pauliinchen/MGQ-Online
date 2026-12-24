@@ -2,6 +2,7 @@
 #  ui_edge_arrows_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked the part of the map in sight told to the DLL at another UI Size and map zoom
 #      Paulinchen  2026-12-15: Told the map's view and took the DLL's picks through the frame's exchange
 #      Paulinchen  2026-11-07: Typed through a text box of the Mod Framework instead of the old typing flag
 #      Paulinchen  2026-11-06: Reached the Mod Framework's engine under its own name
@@ -97,6 +98,19 @@ member.state["hidden"] = 1
 end
 check("the DLL hears the screen and each ghost on the map with its place, tiles and color, a transparent one too, a player without a ghost left out, once while nobody moves",
       $arrow_requests, [{ "reason" => nil, "screen" => [640, 480], "ghosts" => { 2 => [1296, 160, 37, "member"], 3 => [112, 1312, 36, "plain"] } }])
+layer = Mod_Framework::Screen::Layer
+wide = Graphics.method(:width)
+Graphics.define_singleton_method(:width) { 1280 }
+asked = lambda do
+  Arrows.tell_view(nil)
+  MGQ_Multiplayer::Bridge.frame
+  $arrow_requests.last["screen"]
+end
+at_small = asked.call
+layer.instance_variable_set(:@zoom, 0.5)
+check("the part of the map in sight at UI Size Small, where the map's screen is 1280 wide, and zoomed out to half", [at_small, asked.call], [[640, 480], [1280, 960]])
+layer.instance_variable_set(:@zoom, 1)
+Graphics.define_singleton_method(:width, wide)
 member.state.delete("hidden")
 $picked = [3, 2, 4, 9]
 MGQ_Multiplayer::Bridge.frame
