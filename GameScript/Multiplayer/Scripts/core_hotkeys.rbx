@@ -2,6 +2,7 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Let the Chat and Bug Report keybinds work over the windows of other mods
 #      Paulinchen  2026-12-21: Named the key bound to an action as a button shows it, empty while none is bound
 #                            - Left the Quickslot 1 to 10 keybinds to the Mod Framework's Bar
 #      Paulinchen  2026-11-16: Removed the Leader HUD Size keybind, whose size Alt and drag sets now
@@ -36,7 +37,8 @@
 #----------------------------------------------------------------
 
 # The hotkeys the player binds, defined through the Mod Framework, which gives each its row on
-# the Keybinds tab of Settings and keeps it quiet while any mod types or a question box is open.
+# the Keybinds tab of Settings and keeps it quiet while any mod types or a question box is open, and
+# while a window of another mod holds the game's buttons, but for the hotkeys marked over_windows.
 # Each keeps its key in Patch/Multiplayer/Player.ini, so it holds in every save and every world.
 # The scripts ask by a short name, such as :chat; :accept and :decline are the framework's own
 # hotkeys.
@@ -54,7 +56,8 @@ module MGQ_MpHotkeys
   # @!attribute help [String] Its row's help.
   # @!attribute wasd_key [Integer, nil] Windows' code of its key in the WASD layout until the player binds
   #   another, nil where its key is free in WASD and so stays the same.
-  Hotkey = Struct.new(:action, :key, :setting, :name, :help, :wasd_key)
+  # @!attribute over_windows [Boolean, nil] Whether it works over an open window of another mod too.
+  Hotkey = Struct.new(:action, :key, :setting, :name, :help, :wasd_key, :over_windows)
 
   # The hotkeys MGQ Online defines, by the short name the scripts ask by. The keys are ones neither
   # the game's Input nor its gamepad plugin reads, in both layouts.
@@ -62,7 +65,7 @@ module MGQ_MpHotkeys
     :wheel => Hotkey.new(:mgq_online_wheel, 0x42, "key_wheel", "Action Wheel",
                          "The keybind that opens and closes the action wheel on the map of a world."),
     :chat => Hotkey.new(:mgq_online_chat, 0x54, "key_chat", "Chat",
-                        "The keybind that opens the chat box of a world, on the map and in battles."),
+                        "The keybind that opens the chat box of a world, on the map and in battles, also over an open window.", nil, true),
     :overview_players => Hotkey.new(:mgq_online_overview_players, 0x4F, "key_overview_players", "Players",
                                     "The keybind that opens and closes the Players window: the players online in your world. In a world."),
     :overview_world => Hotkey.new(:mgq_online_overview_world, 0x55, "key_overview_world", "World",
@@ -79,7 +82,7 @@ module MGQ_MpHotkeys
     :join_battle => Hotkey.new(:mgq_online_join_battle, 0x4A, "key_join_battle", "Join Battle",
                                "The keybind that joins the battle of a player near you in a Raid World, while the prompt below your character shows."),
     :bug_report => Hotkey.new(:mgq_online_bug_report, 0x72, "key_bug_report", "Bug Report",
-                              "The keybind that opens the bug report. Its screenshot is taken at the press."),
+                              "The keybind that opens the bug report. Its screenshot is taken at the press.", nil, true),
   }
 
   # The Mod Framework's own hotkeys the scripts ask by, with their names for the log.
@@ -94,7 +97,7 @@ module MGQ_MpHotkeys
   def self.define_all
     refused = HOTKEYS.reject do |_name, hotkey|
       options = { :key => hotkey.key, :name => GROUP + hotkey.name, :help => hotkey.help, :store => MGQ_Multiplayer::Player,
-                  :setting => hotkey.setting, :log => self }
+                  :setting => hotkey.setting, :log => self, :over_windows => hotkey.over_windows }
       options[:wasd_key] = hotkey.wasd_key if hotkey.wasd_key
       Mod_Framework::Hotkeys.define(hotkey.action, options)
     end
@@ -143,7 +146,7 @@ module MGQ_MpHotkeys
   end
 
   # Reports whether the key bound to a hotkey went down since the last call for that key. A press
-  # while any mod types or a question box is open is dropped, so nothing opens under them.
+  # while the Mod Framework keeps the hotkey quiet, such as while any mod types, is dropped.
   #
   # @param name [Symbol] A key of HOTKEYS or FRAMEWORK.
   # @return [Boolean] Whether it went down.

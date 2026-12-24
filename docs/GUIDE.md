@@ -22,7 +22,7 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 | Keybind | What it does |
 |---|---|
 | **B** | Opens the action wheel. |
-| **T** | Opens the chat. |
+| **T** | Opens the chat, also over an open window. |
 | **E** | Opens the emote wheel; **G** in the WASD layout, where **E** confirms. |
 | **O** / **U** / **L** / **V** | Opens the *Players*, *World*, *Quests* or *Unlocks* window of the [Bar](#the-bar), switches to it from another, and closes it again. *Players* and *World* are only in a world, *Unlocks* only in a Raid World. |
 | **Y** / **N** | Accepts / declines the first invite among the notices, and answers a question box (see [Notices](#notices)). |
@@ -223,7 +223,7 @@ Press **B** on the map. Its choices sit in a ring around your character. The whe
 
 ![The open chat: the tabs above the log, the Party tab glowing for unread lines, and the hint in the empty box](images/chat.png)
 
-Press **T**, or pick *Chat* in the wheel. The chat works on the map, in battles (above the battle's windows), in shops, at the casino's slot machines, poker and prize exchange, in a trade, and while your party gathers for a story scene.
+Press **T**, or pick *Chat* in the wheel. The chat works on the map, in battles (above the battle's windows), in shops, at the casino's slot machines, poker and prize exchange, in a trade, and while your party gathers for a story scene. It opens over any open window too, also another mod's, and closing it closes only the chat; **T** does nothing while you type into a field, a list opened from a button shows or a question waits for your answer.
 
 | Key | What it does |
 |---|---|

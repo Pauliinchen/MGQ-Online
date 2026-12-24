@@ -2,6 +2,7 @@
 #  ui_trade.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Stopped telling the chat whether the gold box or the question is open, since the chat opens over the gold box
 #      Paulinchen  2026-11-14: Named the keys that step the bag by ten through the Mod Framework, so the key help follows the layout
 #      Paulinchen  2026-11-08: Started the cursor on the bag's Items tab
 #                            - Gave its UI ids the mgq_online_ prefix
@@ -115,21 +116,6 @@ module MGQ_MpTradeUi
 
     [MGQ_MpTrade::Items.key(session.mine), MGQ_MpTrade::Items.key(session.theirs), session.confirmed, session.their_confirmed?, session.stage,
      status_line(session)]
-  end
-
-  # Notes the gold box or the question the screen opened, which holds the game's buttons over the
-  # screen until it closes.
-  #
-  # @param handle [Object, false, nil] The box's handle, false or nil when it did not open.
-  def self.asked(handle)
-    @asked = handle || nil
-  end
-
-  # Tells whether the screen's gold box or question is open, which the chat box waits for.
-  #
-  # @return [Boolean] Whether one is.
-  def self.asking?
-    @asked && @asked.open? ? true : false
   end
 
   # Runs a part of the screen; a failure is logged with its place, and the trade is cancelled,
@@ -338,7 +324,6 @@ module MGQ_MpTradeUi
                                               note: "You have #{$game_party.gold} #{unit}", ok: "Offer", cancel: "Back") do |gold, _shown|
         MGQ_MpTradeUi.guard("the gold box") { take_gold(gold) }
       end
-      MGQ_MpTradeUi.asked(box)
       MGQ_MpTrade.log("the gold box did not open") unless box
     end
 
@@ -376,7 +361,6 @@ module MGQ_MpTradeUi
       asked = UI.confirm(format(CANCEL_QUESTION, session.name), yes: CANCEL_YES, no: CANCEL_NO) do |yes|
         MGQ_MpTradeUi.guard("the cancel question") { answer_cancel(yes) }
       end
-      MGQ_MpTradeUi.asked(asked)
       MGQ_MpTrade.log("the question did not open, so trading goes on") unless asked
     end
 

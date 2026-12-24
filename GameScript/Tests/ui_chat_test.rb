@@ -2,6 +2,7 @@
 #  ui_chat_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked the chat key over an open window of another mod, which has the buttons back once cancel closed the box, and over a number box
 #      Paulinchen  2026-12-21: Kept the log to the room the Mod Framework's docked boxes leave
 #      Paulinchen  2026-12-15: Told the placed boxes where the mod reads them, through their handles
 #      Paulinchen  2026-11-16: Expected the map chat's place in the room the Bar leaves on the bottom and the left edge
@@ -37,10 +38,10 @@
 #----------------------------------------------------------------
 
 # Covers ui_chat.rbx against the chat's model on the fake bridge (chat_support.rb): where the log
-# shows and starts, the hotkey and the gates that open the box, the typing and the keys handed to
-# the model, the rows of the view's lines, the bubbles' players, and the game's own lines. How the
-# UI layer draws the chat is the in-game suite's (32_step9_b_chat.rb); the chat's rules are
-# MGQOnline.Game.Tests'.
+# shows and starts, the hotkey and the gates that open the box, also over another mod's window, the
+# typing and the keys handed to the model, the rows of the view's lines, the bubbles' players, and
+# the game's own lines. How the UI layer draws the chat is the in-game suite's
+# (32_step9_b_chat.rb); the chat's rules are MGQOnline.Game.Tests'.
 
 # The game's font, as far as the components measure with it.
 class Font
@@ -190,20 +191,84 @@ map_frame
 check("the action wheel keeps T from opening the box", chat.typing?, false)
 $wheel_open = false
 
-# A scene of menus the chat follows, such as a shop: a question of a mod holds the buttons there.
+# Another mod's window, which holds the buttons and so keeps the other keybinds of the map quiet.
+$world_fake.answer("ui.tree.layout") { |_changes| {} }
+# Opens the window from a file of its own, as another mod does.
+#
+# @return [Object] Its handle.
+def open_camp_notes
+  notes = 'Mod_Framework::UI.open { window("Camp notes", id: :camp_notes) { button "OK", id: :camp_notes_ok, on_click: -> {} } }'
+  handle = eval(notes, TOPLEVEL_BINDING, "Patch/Camp_Notes.rb")
+  tree_frame
+  handle
+end
+
+# Renders what changed and tells the chat's field an event of the component tree, as C# does.
+#
+# @param event [String] The event: "focus" as it takes the keys, "rest" as cancel stops its typing.
+def tell_chat_field(event)
+  Mod_Framework::UI::Engine::Layer.frame
+  field = Mod_Framework::UI::Engine::Layer.tops.find { |top| top.id == "mgq_online_chat" }.root.engine.find(:mgq_online_chat_field)
+  $world_fake.post(Mod_Framework::UI::Engine::Tree::EVENT, "events" => [[field.node, event]])
+  tree_frame
+end
+
+# Names the window that holds the game's buttons, the topmost one.
+#
+# @return [String] The window.
+def holder
+  Mod_Framework::UI::Engine::Tree.top_holder.describe
+end
+
+notes = open_camp_notes
+while_typing do
+  $pressed = MGQ_MpHotkeys.code(:chat)
+  map_frame
+  check("over another mod's window T stays quiet while a field is typed into", chat.typing?, false)
+end
+$pressed = false
+ui_frame
+held = [holder]
+$pressed = MGQ_MpHotkeys.code(:emotes)
+emotes = MGQ_MpHotkeys.pressed?(:emotes)
+$pressed = MGQ_MpHotkeys.code(:bug_report)
+report = MGQ_MpHotkeys.pressed?(:bug_report)
+$pressed = MGQ_MpHotkeys.code(:chat)
+map_frame
+opened = chat.typing?
+if opened
+  tell_chat_field("focus")
+  held << holder << Mod_Framework::UI.typing?
+  tell_chat_field("rest")
+end
+check("over another mod's window F3 is heard and T opens the box, while the emotes stay quiet [emotes, F3, box open]", [emotes, report, opened], [false, true, true])
+check("the box holds the buttons while it types, and cancel closes the box alone, the window holding them again",
+      [held, chat.typing?, notes.open?, holder], [["Window camp_notes", "Window mgq_online_chat", true], false, true, "Window camp_notes"])
+notes.close
+
+# A scene of menus the chat follows, such as a shop, with a question and a number box, such as the
+# trade's gold box, over it.
 class Scene_TestShop < Scene_Base; end
 chat.follow_scene(Scene_TestShop)
 shop = Scene_TestShop.new
 SceneManager.scene = shop
-engine::Capture.start(:confirm)
+question = Mod_Framework::UI.confirm("Leave the shop?") { |_yes| nil }
 $pressed = MGQ_MpHotkeys.code(:chat)
 shop.update_basic
-check("while a question of a mod holds the buttons in a shop, the chat key waits", chat.typing?, false)
-engine::Capture.stop(:confirm)
+check("in a shop the chat key waits while a question is open", chat.typing?, false)
+question.close
+tree_frame
+Mod_Framework::UI.number(0, min: 0, max: 99) { |_gold, _shown| nil }
+tree_frame
+gold_box = Mod_Framework::UI::Engine::Tree.top_holder
 $pressed = MGQ_MpHotkeys.code(:chat)
 shop.update_basic
-check("without it the chat key opens the box in the shop's place", [chat.typing?, chat.place], [true, :mgq_online_menu_chat])
+Mod_Framework::UI::Engine::Layer.frame
+box = Mod_Framework::UI::Engine::Layer.tops.find { |top| top.id == "mgq_online_menu_chat" }
+check("over a number box it opens the box in the shop's place, at the dialogs' depth",
+      [chat.typing?, chat.place, box && box.root.engine.z], [true, :mgq_online_menu_chat, gold_box.z])
 chat.stop_typing
+gold_box.close
 staged = []
 $world_fake.answer("chat.scene") { |request| staged << request; nil }
 SceneManager.scene = Class.new(Scene_TestShop).new

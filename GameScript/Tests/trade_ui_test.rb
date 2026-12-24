@@ -2,6 +2,7 @@
 #  trade_ui_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Asked the Mod Framework whether the gold box holds the buttons
 #      Paulinchen  2026-11-07: Checked that the gold box opens on the framework's number box
 #      Paulinchen  2026-11-06: Left the screen's parts and keys to the in-game suite, since the UI layer draws them, and kept the scene's flows
 #                            - Dropped the stand-in's copy of the clamp of an amount, which the rules in C# decide
@@ -223,7 +224,7 @@ new_trade
 scene = open_scene
 MGQ_MpTradeUi::TradeScreen.allocate.send(:ask_gold)
 check("the gold box opens over the screen at the gold offered, with params the number box takes",
-      [MGQ_MpTradeUi.asking?, $trade_log.last, $framework_log.grep(/UI\.number/)], [true, "gold box opened at 0 gold", []])
+      [Mod_Framework::UI::Engine::Tree.top_holder.describe, $trade_log.last, $framework_log.grep(/UI\.number/)], ["Dialog mf_number", "gold box opened at 0 gold", []])
 scene.screen.close
 
 check("the chat follows the trade screen", $followed, [Scene_MpTrade])

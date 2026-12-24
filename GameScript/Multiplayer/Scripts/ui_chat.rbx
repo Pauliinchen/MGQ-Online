@@ -2,6 +2,8 @@
 #  ui_chat.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Opened the chat box by its key over any window in shops, the casino and a trade
+#                            - Laid the open box with the dialogs, above every window and dialog open
 #      Paulinchen  2026-12-21: Kept the map's log to the room the Mod Framework's docked boxes leave, such as its Bar
 #      Paulinchen  2026-11-18: Wrote what each key does in the box's hints with a capital first letter
 #      Paulinchen  2026-11-16: Built the name menu's choices through MGQ_MpActions.menu_of, which the Interaction menu shares
@@ -265,10 +267,6 @@ module MGQ_MpChat
 
   # The frames over which a line of the closed log fades out, as the view counts them.
   FADE_FRAMES = 12
-
-  # Where the box lies among the windows while it types, above a window that hosts its scene,
-  # such as the trade screen's.
-  TYPING_Z = 50
 
   # The chat's view, see take_view; nil before the DLL told one.
   @view = nil
@@ -804,7 +802,7 @@ module MGQ_MpChat
   # Shows the log in a scene follow_scene names, such as a shop, and opens the chat box with its
   # key, as in a battle. Called by the scene every frame, its waits included.
   def self.on_menu
-    chat_anywhere(:mgq_online_menu_chat, scene_name(SceneManager.scene), true)
+    chat_anywhere(:mgq_online_menu_chat, scene_name(SceneManager.scene))
   end
 
   # Shows the log in a place and opens the chat box with its key, in a scene that holds no event the
@@ -812,33 +810,19 @@ module MGQ_MpChat
   #
   # @param place [Symbol] The log's place, one of PLACES.
   # @param where [String] The scene, for the log.
-  # @param menus [Boolean] Whether the scene is one of menus, where the chat box waits while a box
-  #   of a mod, such as a question, holds the buttons over the scene.
-  def self.chat_anywhere(place, where, menus = false)
+  def self.chat_anywhere(place, where)
     chat_key = MGQ_MpHotkeys.pressed?(:chat)
     return drop_root unless MGQ_MpOverworldSync.in_world?
 
-    held = menus && !typing? && held_over_scene?
-    if !typing? && chat_key && available? && !held
+    if !typing? && chat_key && available?
       Sound.play_ok
       start_typing(MGQ_MpHotkeys.code(:chat))
     elsif !typing? && chat_key
-      MGQ_MpHotkeys.log_refusal(:chat, held ? "another box of the mod holds the buttons" : "the keyboard cannot reach the game")
+      MGQ_MpHotkeys.log_refusal(:chat, "the keyboard cannot reach the game")
     end
     show_in(place)
   rescue => e
     log("#{where} chat failed: #{e.class}: #{e.message}")
-  end
-
-  # Tells whether a box of a mod holds the game's buttons over a scene of menus, such as a question,
-  # which the chat box waits for. The trade screen's own window is the scene's, so over it only its
-  # gold box and its question count.
-  #
-  # @return [Boolean] Whether one does.
-  def self.held_over_scene?
-    return MGQ_MpTradeUi.asking? if defined?(Scene_MpTrade) && SceneManager.scene.is_a?(Scene_MpTrade)
-
-    UI.busy?
   end
 
   # Tells whether the chat box opens in a scene: the map, a battle and the scenes follow_scene names.
@@ -898,7 +882,7 @@ module MGQ_MpChat
       name, _room, rest = PLACES[place]
       at, size = MGQ_MpChat.default_place(place)
       window nil, id: place, place_name: name, shown_in: MGQ_MpChat.scenes_of(place), captures: :typing, frame: open, mouse: open ? :all : :none,
-                  layer: open ? :windows : rest, z: open ? TYPING_Z : 0, resizable: true, min_size: MIN_SIZE, at: at, width: size[0], height: size[1],
+                  layer: open ? :dialogs : rest, resizable: true, min_size: MIN_SIZE, at: at, width: size[0], height: size[1],
                   on_cancel: -> { MGQ_MpChat.cancelled; false } do
         tabs bind: :picked_tab, pages: false, id: :"#{place}_tabs", visible: open || MGQ_MpChat.unread_shown?, on_change: ->(picked) { pick(picked) } do
           MGQ_MpChat.tabs.each do |each|

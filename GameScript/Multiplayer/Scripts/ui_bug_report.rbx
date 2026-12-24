@@ -2,7 +2,8 @@
 #  ui_bug_report.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-12-24: Handed the DLL the screenshot's real size, which a UI size of its own makes larger than the game's
+#      Paulinchen  2026-12-24: Laid the form with the dialogs, above a dialog open in the menu it is asked for in
+#                            - Handed the DLL the screenshot's real size, which a UI size of its own makes larger than the game's
 #      Paulinchen  2026-12-15: Told the DLL the scene in front and the hotkey as they change instead of every frame
 #      Paulinchen  2026-11-13: Added how the runs handed to the player stand to the public facts
 #      Paulinchen  2026-11-07: Asked the Mod Framework alone whether a scene is a mod's menu scene, dropping the way of older versions
@@ -543,7 +544,7 @@ module MGQ_MpBugReport
 
     # Describes the form.
     def render
-      window WHEEL_TEXT, id: :mgq_online_bug_report, menu: true, width: FORM_WIDTH do
+      window WHEEL_TEXT, id: :mgq_online_bug_report, menu: true, layer: :dialogs, width: FORM_WIDTH do
         text HELP, wrap: true, typo: :body2
         help_line lines: 2, id: :mgq_online_bug_report_help
         group "Report" do
