@@ -2,6 +2,7 @@
 #  bug_report_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked that a screenshot the Mod Framework scales goes to C# with its real size
 #      Paulinchen  2026-12-15: Told the scene and the hotkey as they change and took the screenshot and the form by the DLL's events
 #      Paulinchen  2026-11-15: Expected the help to call the binding a keybind
 #                            - Expected the bug report hotkey named Bug Report
@@ -106,12 +107,14 @@ class FakeBitmap
   def dispose; @disposed = true; end
   def disposed?; @disposed == true; end
 end
-# Stands in for the game's screenshot; each is kept in $bitmaps, and fails while $snap_fails holds.
+# Stands in for the game's screenshot, a $snap_class; each is kept in $bitmaps, and fails while
+# $snap_fails holds.
+$snap_class = FakeBitmap
 module Graphics
   def self.snap_to_bitmap
     raise "no screen" if $snap_fails
 
-    $bitmaps << FakeBitmap.new(4, 2)
+    $bitmaps << $snap_class.new(4, 2)
     $bitmaps.last
   end
 end
@@ -351,6 +354,19 @@ check("then tells the DLL it was kept, in the menu", asked("report.snapped").fir
 check("and the form opens", report.form.nil?, false)
 report.form.close
 check("closing it tells the DLL why", [asked("report.closed"), report.form], [["the script closed it"], nil])
+reset
+
+# At a UI size of its own the Mod Framework tells a picture's size in the game's pixels.
+class ScaledBitmap < FakeBitmap
+  def mf_native_width; 5; end
+  def mf_native_height; 3; end
+end
+$snap_class = ScaledBitmap
+snap_now(fake)
+check("a screenshot the Mod Framework scales goes with the size of its real pixels",
+      asked(report::Screenshot::TOPIC).last, [$bitmaps.last.object_id * 2, 5, 3])
+$snap_class = FakeBitmap
+report.form.close if report.form
 reset
 
 # A screenshot that fails or the DLL did not keep.

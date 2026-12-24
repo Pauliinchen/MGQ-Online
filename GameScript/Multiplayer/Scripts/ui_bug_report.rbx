@@ -2,6 +2,7 @@
 #  ui_bug_report.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Handed the DLL the screenshot's real size, which a UI size of its own makes larger than the game's
 #      Paulinchen  2026-12-15: Told the DLL the scene in front and the hotkey as they change instead of every frame
 #      Paulinchen  2026-11-13: Added how the runs handed to the player stand to the public facts
 #      Paulinchen  2026-11-07: Asked the Mod Framework alone whether a scene is a mod's menu scene, dropping the way of older versions
@@ -493,8 +494,7 @@ module MGQ_MpBugReport
     # @return [Boolean] Whether the DLL kept it.
     def self.take
       bitmap = Graphics.snap_to_bitmap
-      width = bitmap.width
-      height = bitmap.height
+      width, height = own_size(bitmap)
       unless width.between?(1, MAX_SIDE) && height.between?(1, MAX_SIDE)
         MGQ_MpBugReport.log("no screenshot: the screen is #{width} by #{height}")
         return false
@@ -510,6 +510,16 @@ module MGQ_MpBugReport
     ensure
       bitmap.dispose if bitmap && !bitmap.disposed?
     end
+
+    # Tells the pixels a bitmap holds, which width and height tell in the game's pixels where the
+    # Mod Framework scales the screen.
+    #
+    # @param bitmap [Bitmap] The bitmap.
+    # @return [Array<Integer>] Its width and height in its own pixels.
+    def self.own_size(bitmap)
+      bitmap.respond_to?(:mf_native_width) ? [bitmap.mf_native_width, bitmap.mf_native_height] : [bitmap.width, bitmap.height]
+    end
+    private_class_method :own_size
   end
 
   # The report's form, in place over the menu it was asked for in, or in a menu scene of its own:
