@@ -2,6 +2,7 @@
 #  coop_npcs_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked that the events' own movement is hooked only while the player follows another player's map
 #      Paulinchen  2026-12-15: Told the map before the frame's exchange and followed it after the map's update
 #      Paulinchen  2026-11-12: Checked that a follower skips each event's own movement without allocating
 #      Paulinchen  2026-11-05: Expected the events of the map handed over as values
@@ -52,6 +53,7 @@ class Game_Event
   def move_toward_player; end
   def normal_priority?; @priority == 1; end
 end
+OWN_MOVEMENT = Game_Event.instance_method(:update_self_movement)
 
 load_script "coop_scope"
 load_script "coop_npcs"
@@ -63,6 +65,9 @@ def npc_frame
   MGQ_Multiplayer::Bridge.frame
   $game_map.update
 end
+
+# Reports whether the script's hook is out of the events' own movement.
+def movement_free?; Game_Event.instance_method(:update_self_movement) == OWN_MOVEMENT; end
 
 # A player's ghost on the map.
 Ghost = Struct.new(:x, :y)
@@ -142,9 +147,10 @@ class Game_Map; attr_accessor :map_id, :events, :interpreter; end
 $game_map.map_id, $game_map.events, $game_map.interpreter = 5, { 1 => standing }, MapInterpreter.new(12)
 check("in a Raid World everyone on the map shares it, but not who is elsewhere or away", MGQ_MpCoopNpcs.peers_here, [connected, stranger])
 check("its Map Owner is whoever entered it first, party or not", MGQ_MpCoopNpcs.owner(MGQ_MpCoopNpcs.peers_here), stranger)
+before = movement_free?
 npc_frame
 check("a frame tells the DLL the map and the Map Owner's seat", $npc_calls, [["npcs.update", { "map" => 5, "owner" => 4, "arrivals" => {} }]])
-check("so the player's game follows them", MGQ_MpCoopNpcs.following?, true)
+check("so the player's game follows them, and only now the events' own movement is hooked", [MGQ_MpCoopNpcs.following?, before, movement_free?], [true, true, false])
 check("and every player on the map blocks an event, not only party members", MGQ_MpCoopNpcs.member_at?(6, 6), true)
 
 # The DLL took the Map Owner's whole map.
@@ -171,7 +177,7 @@ $npc_turned = [[1, 0, 1]]
 $npc_calls.clear
 $npc_log.clear
 npc_frame
-check("once the player came first, their game moves the events", MGQ_MpCoopNpcs.following?, false)
+check("once the player came first, their game moves the events, whose own movement is the game's again", [MGQ_MpCoopNpcs.following?, movement_free?], [false, true])
 check("and tells the DLL when each player sharing the map came onto it",
       $npc_calls.first, ["npcs.update", { "map" => 5, "owner" => -1, "arrivals" => { 2 => "3000", 4 => "9000" } }])
 check("handing it every event of the map when it asks", $npc_calls[1], ["npcs.snapshot", { "map" => 5, "events" => [[1, 7, 9, 8, 0]] }])
@@ -196,7 +202,7 @@ $raid = false
 # whose scene put them where they stood at the battle.
 # Stands in for battles_raid_freeze.rbx, resuming while $resuming is.
 module MGQ_MpRaidFreeze; def self.resuming?(_troop = nil); $resuming; end; end
-MGQ_MpCoopNpcs.instance_variable_set(:@role, :follower)
+MGQ_MpCoopNpcs.start_anew(:follower)
 MGQ_MpCoopNpcs.instance_variable_set(:@targets, { 1 => [9, 9, 2, 0] })
 $resuming = true
 $npc_log.clear
@@ -237,8 +243,10 @@ moving = Game_Event.new
 moving.update_self_movement
 $resuming = true
 moving.update_self_movement
+stayed = !movement_free?
 $resuming = false
-check("a follower's event stands while the Map Owner's game moves it, and walks on its own otherwise", $moved, 1)
+check("a follower's event stands while the Map Owner's game moves it, and walks on its own while a fight resumes, which turns no gate",
+      [$moved, stayed], [1, true])
 allocated = GC.stat(:total_allocated_objects)
 1000.times { moving.update_self_movement }
 check("and skipping it allocates no object per call", (GC.stat(:total_allocated_objects) - allocated) / 1000, 0)

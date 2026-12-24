@@ -2,6 +2,7 @@
 #  core_hooks.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Added the gate of the hooks that do nothing unless another player's game moves the map's events
 #      Paulinchen  2026-12-20: Ran a script's block as the Mod Framework's crash guard rescues the game
 #      Paulinchen  2026-12-15: Handed every hook to the Mod Framework's hooks, which take one whose gate is off out of the game's method
 #                            - Added the gate of the hooks that do nothing while no world is open
@@ -24,8 +25,9 @@
 #
 #----------------------------------------------------------------
 
-# Registers the scripts' hooks with the Mod Framework's hooks, behind one of two gates: one off while
-# the mod sleeps, one also off while no world is open.
+# Registers the scripts' hooks with the Mod Framework's hooks, behind one of three gates: one off while
+# the mod sleeps, one also off while no world is open, and one also off unless another player's game
+# moves the map's events.
 #
 # A hook whose gate is off is out of the game's method, so it costs nothing.
 module MGQ_MpHooks
@@ -35,6 +37,10 @@ module MGQ_MpHooks
   # The gate of the hooks registered with :world, on only while the mod is awake and a world is open.
   WORLD_GATE = "MGQ Online world"
 
+  # The gate of the hooks registered with :follower, on only while another player's game also moves
+  # the map's events, see as_follower.
+  FOLLOWER_GATE = "MGQ Online follower"
+
   # The code each hooked method runs past the scripts' hooks by method, see plain.
   @plain ||= {}
 
@@ -43,6 +49,9 @@ module MGQ_MpHooks
 
   # Whether a world is open, see in_world.
   @in_world ||= false
+
+  # Whether another player's game moves the map's events, see as_follower.
+  @follower ||= false
 
   extend MGQ_MpLog
 
@@ -70,11 +79,25 @@ module MGQ_MpHooks
     set_gates
   end
 
-  # Sets both gates, for whoever changes what sleep_while's block answers.
+  # Turns the hooks that only matter while another player's game moves the map's events on or off.
+  #
+  # @remarks Turning a gate empties Ruby's method cache, so only a change of the player's part on the
+  #   map may call it with another answer, never something that turns from frame to frame.
+  #
+  # @param follower [Boolean] Whether the player follows another player's map now.
+  def self.as_follower(follower)
+    return if follower == @follower
+
+    @follower = follower
+    set_gates
+  end
+
+  # Sets the gates, for whoever changes what sleep_while's block answers.
   def self.set_gates
     awake = !(@asleep && @asleep.call)
     Mod_Framework::Hooks.gate(AWAKE_GATE, awake)
     Mod_Framework::Hooks.gate(WORLD_GATE, awake && @in_world)
+    Mod_Framework::Hooks.gate(FOLLOWER_GATE, awake && @in_world && @follower)
   end
 
   # Runs a block before a game method, on the object the method runs on and with its arguments, see
@@ -110,7 +133,8 @@ module MGQ_MpHooks
   # @param name [Symbol] The method.
   # @param script [String] Who registers, which a second registration of replaces.
   # @param options [Hash] :world (true for a block that only runs the original while no world is
-  #   open); :lend (true for a method the game calls many times a frame, whose block keeps neither
+  #   open); :follower (true for one that only does while no other player's game moves the map's
+  #   events); :lend (true for a method the game calls many times a frame, whose block keeps neither
   #   the arguments nor the original past the call).
   # @yieldparam object [Object] The object the method runs on.
   # @yieldparam args [Array] The method's arguments.
@@ -140,6 +164,8 @@ module MGQ_MpHooks
   # @param options [Hash] The options the hook was registered with.
   # @return [Hash] :gate.
   def self.gated(options)
+    return { :gate => FOLLOWER_GATE } if options[:follower]
+
     { :gate => options[:world] ? WORLD_GATE : AWAKE_GATE }
   end
 

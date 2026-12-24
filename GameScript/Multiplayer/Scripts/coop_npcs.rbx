@@ -2,6 +2,7 @@
 #  coop_npcs.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Took the hook on the events' own movement out of the game while no other player's game moves them
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Found who shares the map before each frame and told the DLL only once it changed
 #      Paulinchen  2026-11-18: Built the lines of the events left to the player's own game only when they are written, not every frame
@@ -183,6 +184,7 @@ module MGQ_MpCoopNpcs
   # @param role [Symbol, nil] The new part.
   def self.start_anew(role)
     @role = role
+    MGQ_MpHooks.as_follower(role == :follower)
     @map_id = $game_map.map_id
     @targets = {}
     @stuck = {}
@@ -382,7 +384,7 @@ end
 
 begin
   # An event moves on its own, unless the Map Owner's game moves it.
-  MGQ_MpHooks.around(Game_Event, :update_self_movement, "coop_npcs", :world => true, :lend => true) { |_event, _args, original| original.call unless MGQ_MpCoopNpcs.following? }
+  MGQ_MpHooks.around(Game_Event, :update_self_movement, "coop_npcs", :follower => true, :lend => true) { |_event, _args, original| original.call unless MGQ_MpCoopNpcs.following? }
 
   # Whether an event collides with a character on a tile, another player sharing the map included
   # while the event walks on its own. A story moves its events on routes it waits for, which a
