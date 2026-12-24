@@ -2,6 +2,7 @@
 #  pvp_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Started the battle from a map whose screen is larger than the battle's
 #      Paulinchen  2026-11-08: Loaded the battler factory, which builds the friend's characters
 #      Paulinchen  2026-11-05: Checked that a duel's end hands the guard of the game's flow what the snapshot left
 #      Paulinchen  2026-10-23: Dropped the checks of the deleted mirror match
@@ -30,8 +31,8 @@ module MGQ_Multiplayer
   # Stands in for cleaning a text for the screen, keeping it as it is.
   def self.clean(text); text.to_s; end
 end
-# Stands in for the screen, 640 by 480.
-module Graphics; def self.width; 640; end; def self.height; 480; end; end
+# Stands in for the map's screen at UI Size Small on a canvas of 1280 by 960.
+module Graphics; def self.width; 1280; end; def self.height; 960; end; end
 # Stands in for the game's scenes, noting the scene called in $called and gone to in $went_to.
 module SceneManager
   # Stands in for starting the game, doing nothing.
@@ -257,8 +258,9 @@ $game_global_system = "affection before"
 # The battle starts with a snapshot of the game.
 check("outside a battle the troop's totals are the game's", [$game_troop.exp_total, $game_troop.make_drop_items], [500, [:drop]])
 battle.start("Friend", [member.new(7), member.new(8), member.new(9)], false)
-check("a PvP battle runs, its troop the friend's Frontline rebuilt, stood side by side", [battle.running?, $game_troop.members.map(&:name), $game_troop.members.map(&:screen_x)],
-      [true, ["Actor7 (Friend)", "Actor8 (Friend)", "Actor9 (Friend)"], [106, 320, 533]])
+check("a PvP battle runs, its troop the friend's Frontline rebuilt, stood side by side at the bottom of the battle's 640x480 screen",
+      [battle.running?, $game_troop.members.map(&:name), $game_troop.members.map { |each| [each.screen_x, each.screen_y] }],
+      [true, ["Actor7 (Friend)", "Actor8 (Friend)", "Actor9 (Friend)"], [[106, 480], [320, 480], [533, 480]]])
 check("in a troop of its own, in the game's battle replay mode with the PvP rules", [$data_troops.size, $data_troops.last.name, $setup.last, $game_temp.in_memory_battle, $rules.last],
       [4, "PvP battle", [3, true, true], true, [:pvp, false]])
 check("the player's Frontline recovered and balanced with the other side", [$recovered, $balanced], [[1, 2], 5])

@@ -2,6 +2,7 @@
 #  battles_pvp.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Stood the opponents on the battle's own screen, whatever the size of the map's
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-08: Built the friend's characters through the battler factory
 #                            - Kept the faces in a row of a face file itself
@@ -513,14 +514,16 @@ module MGQ_MpBattlesPvp
       stand(members.map { |member| MGQ_MpBattlers.opponent(member, player) }.compact)
     end
 
-    # Stands rebuilt characters side by side at the screen's bottom.
+    # Stands rebuilt characters side by side at the bottom of the battle's screen.
     #
+    # @remarks The battle runs on the game's 640x480 screen, while the map that starts it, whose
+    #   screen Graphics tells here, is larger below UI Size Large.
     # @param opponents [Array<Opponent>] The characters, in the troop's order.
     # @return [Array<Opponent>] The same characters.
     def self.stand(opponents)
       opponents.each_with_index do |opponent, index|
-        opponent.screen_x = Graphics.width * (2 * index + 1) / (2 * opponents.size)
-        opponent.screen_y = Graphics.height
+        opponent.screen_x = Mod_Framework::Screen::LOGICAL_WIDTH * (2 * index + 1) / (2 * opponents.size)
+        opponent.screen_y = Mod_Framework::Screen::LOGICAL_HEIGHT
       end
       opponents
     end
