@@ -2,6 +2,7 @@
 #  overworld_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked that a world setting the relay tells is off goes to its route
 #      Paulinchen  2026-12-15: Checked that the hooks of an open world leave the game once the DLL heard that the world closed
 #                            - Read the player's state by its values
 #      Paulinchen  2026-11-15: Checked the hover outline around a player's ghost and followers, green for the party and light blue for the others
@@ -577,8 +578,10 @@ $world_bridge.post("world.route", { "field" => MGQ_MpOverworldSync::STORY_FIELD,
 world_frame
 check("the relay's push the DLL routes goes to its route without a sender, marked as the relay's", $pushes, [[nil, "7", true]])
 MGQ_MpOverworldSync.route(MGQ_MpOverworldSync::MODS_RULE_FIELD) { |peer, message| $pushes << [peer, message[MGQ_MpOverworldSync::MODS_RULE_FIELD], message["mods"], message[:relay]] }
-message_from(nil, { MGQ_MpOverworldSync::MODS_RULE_FIELD => "1", "mods" => "!Level Cap; Party Sheet" }, "", true)
-check("with every field the push carries", $pushes.last, [nil, "1", "!Level Cap; Party Sheet", true])
+message_from(nil, { MGQ_MpOverworldSync::MODS_RULE_FIELD => true, "mods" => "!Level Cap; Party Sheet" }, "", true)
+check("with every field the push carries", $pushes.last, [nil, true, "!Level Cap; Party Sheet", true])
+message_from(nil, { MGQ_MpOverworldSync::MODS_RULE_FIELD => false, "mods" => "" }, "", true)
+check("a setting turned off goes to its route too", $pushes.last, [nil, false, "", true])
 
 # A bitmap that measures each character at 10 pixels.
 class FakeBitmap; def text_size(text); Struct.new(:width).new(text.size * 10); end; end

@@ -2,6 +2,7 @@
 #  overworld_sync.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Handed over the messages whose field is false, such as raid bosses turned off
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Built the player's state only once one of its values changed
 #                            - Let the scripts tell the DLL what changed before every frame through one hook
@@ -426,7 +427,7 @@ module MGQ_MpOverworldSync
   # @param message [Hash] The message's fields.
   # @return [Boolean] Whether a script took it.
   def self.hand_over(peer, message)
-    field, handler = @routes.find { |key, _| message[key] }
+    field, handler = @routes.find { |key, _| !message[key].nil? }
     unless field
       fields = message.keys.reject { |key| key.is_a?(Symbol) }.first(4).join(", ")
       log_once([:unrouted, fields], "dropped a message from #{who(peer)} that no script takes (fields #{fields})")
