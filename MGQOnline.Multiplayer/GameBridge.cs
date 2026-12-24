@@ -7,7 +7,8 @@
 //                            - Handed the guard of the game's flow the maps the game's split party plays on
 //      Paulinchen  2026-11-18: Registered the count of slow frames
 //                            - Had a dropped hold of an earlier release's frozen fight lay the world's values again in place of handing the lay the held values
-//      Paulinchen  2026-11-16: Registered the topics of the Target frame
+//      Paulinchen  2026-11-16: Registered the topics of the party view
+//                            - Registered the topics of the Target frame
 //                            - Registered the topics of the Leader HUD's steps
 //      Paulinchen  2026-11-15: Registered the topics of the Bar's quickslots
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already
@@ -186,6 +187,7 @@ internal static unsafe class GameBridge
         OverviewTopics.Register(context, () => GameEvents.Current);
         EmoteTopics.Register(context);
         TargetFrameTopics.Register(context);
+        PartyViewTopics.Register(context);
         TradeLimitTopics.Register(context);
         GateTopics.Register(context);
         DifficultyTopics.Register(context);

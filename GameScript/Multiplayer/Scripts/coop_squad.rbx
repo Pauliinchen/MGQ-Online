@@ -6,6 +6,7 @@
 #                            - Told the state's fields as bare values in the names' order
 #                            - Told the DLL what the squad is read from only once it changed and took the squad as it tells it
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
+#      Paulinchen  2026-11-16: Colored the party view's rows by the groups the other player's game answered
 #      Paulinchen  2026-11-12: Lifted the Raid World's team cap while a story replay runs on the team
 #      Paulinchen  2026-11-11: Kept the squad read last while the DLL answers that it is unchanged
 #      Paulinchen  2026-11-08: Colored the party edit screen's rows through the Mod Framework's row patch instead of drawing them
@@ -797,6 +798,9 @@ module MGQ_MpCoopSquad
     log("follower hook FAILED: #{e.class}: #{e.message}")
   end
 
+  # The place in a squad of each group another player's game answers for the party view.
+  SHOWN_PLACES = { "front" => :front, "back" => :bench, "out" => :cut }
+
   # Greys the menu's formation list past the party's squad through the Mod Framework's row patch,
   # see formation_rows. The game's own drawing stays.
   def self.install_formation
@@ -836,15 +840,21 @@ module MGQ_MpCoopSquad
   # Gives the rows of the party edit screen the looks of their places in the player's squad while
   # they have one: the Frontline's share in the normal color, the Backline's share in the system
   # color, and the rest grey with a line above the first of them; an empty row by its place.
-  # Without squads every row stays the game's.
+  # Without squads every row stays the game's. In the party view the rows take the groups the other
+  # player's game answered instead (ui_party_view.rbx).
   #
   # @param ids [Array<Integer>] The ids of the characters the screen holds, in order.
   # @param rows [Array<Hash>] The screen's commands, one per place.
   # @return [Array<Hash>] The commands with their looks.
   def self.party_edit_rows(ids, rows)
-    return rows unless squads?
+    shown = defined?(MGQ_MpPartyView) ? MGQ_MpPartyView.shown_groups : nil
+    return rows unless shown || squads?
 
-    places = Array.new(rows.size) { |index| (ids[index] ? place_of($game_actors[ids[index]]) : place_at(index)) || :cut }
+    places = if shown
+               Array.new(rows.size) { |index| SHOWN_PLACES.fetch(shown[index], :cut) }
+             else
+               Array.new(rows.size) { |index| (ids[index] ? place_of($game_actors[ids[index]]) : place_at(index)) || :cut }
+             end
     rows.each_with_index.map do |row, index|
       case places[index]
       when :front then row.merge(:name_color => NORMAL_TEXT)

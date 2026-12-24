@@ -5,6 +5,7 @@
 #      Paulinchen  2026-12-21: Left the colors of the Leader HUD's bars to the Mod Framework, which names them
 #      Paulinchen  2026-12-15: Told where a kept part lies through its handle
 #                            - Kept the handle of a part the framework refuses, which tells where the part lay last
+#      Paulinchen  2026-11-18: Named the colors of the party view's bars, the Leader HUD's a little darker
 #      Paulinchen  2026-11-14: Took the cancel reason the Mod Framework tells the list box, a right click going back from its Name field as the cancel key does, and logged each cancel
 #                            - Kept the Name field when a right click moves the focus onto the rows, so the cancel that follows only takes the field away
 #      Paulinchen  2026-11-08: Closed the list box on a click outside while its Name field shows
@@ -37,13 +38,19 @@ module MGQ_Multiplayer
 end
 
 # The colors MGQ Online's screens name, given once to the Mod Framework's UI layer: a player's own
-# color, a party member's, a Raid World's, a featured world's, and the fills of the HUD's bars.
+# color, a party member's, a Raid World's, a featured world's, the raid bar's and the fills of the
+# party view's bars, which are the framework's Leader HUD colors 15 % darker.
 module MGQ_MpColors
   # Each color's name and what it is: a color name of the player's look it follows, or red, green
   # and blue.
   COLORS = [
     [:mgq_online_own, :own], [:mgq_online_member, :ally], [:mgq_online_raid, :error], [:mgq_online_featured, :gold],
-    [:mgq_online_raid_top, [156, 32, 50]], [:mgq_online_raid_middle, [110, 16, 30]], [:mgq_online_raid_bottom, [70, 8, 18]]
+    [:mgq_online_raid_top, [156, 32, 50]], [:mgq_online_raid_middle, [110, 16, 30]], [:mgq_online_raid_bottom, [70, 8, 18]],
+    [:mgq_online_view_hp_left, [128, 17, 17]], [:mgq_online_view_hp_right, [196, 51, 42]],
+    [:mgq_online_view_mp_left, [26, 68, 144]], [:mgq_online_view_mp_right, [60, 128, 204]],
+    [:mgq_online_view_base_left, [170, 128, 34]], [:mgq_online_view_base_right, [217, 187, 94]],
+    [:mgq_online_view_job_left, [34, 128, 60]], [:mgq_online_view_job_right, [94, 187, 102]],
+    [:mgq_online_view_race_left, [110, 60, 162]], [:mgq_online_view_race_right, [170, 119, 217]]
   ]
 
   extend MGQ_MpLog

@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Counted a rebuilt character's party boosts by its owner's party and its side of the battle, each actor once
+#      Paulinchen  2026-11-16: Named a rebuilt character by its own name alone where its owner shows already
+#                            - Took the HP, MP and exps a rebuilt character has now in its owner's game
 #      Paulinchen  2026-11-11: Let the owner check and pay the gold and item costs of their character in a co-op battle
 #                            - Converted a co-op character's damage into gold against the gold its owner sent with the turn's commands
 #      Paulinchen  2026-11-08: Built a rebuilt character with the game's own setup and changers, in the steps C# gives
@@ -596,6 +598,12 @@ class Game_MpActor < Game_Actor
   # @return [Integer, nil] The place, nil elsewhere.
   attr_accessor :mp_place
 
+  # Whether the character is named by its own name alone, as in the party view, whose screens
+  # show only one player's characters; a battle names it with its owner.
+  #
+  # @return [Boolean] Whether it is.
+  attr_accessor :plain_name
+
   # Rebuilds a character of another game.
   #
   # @param member [MGQ_MpActors::Builds::Member] The character's build.
@@ -624,11 +632,11 @@ class Game_MpActor < Game_Actor
   rescue
   end
 
-  # Names the character with its owner.
+  # Names the character with its owner, or alone with plain_name.
   #
-  # @return [String] The character's name with its owner's, like "Alice (<player>)".
+  # @return [String] The character's name with its owner's, like "Alice (<player>)", or "Alice".
   def name
-    "#{actor.name} (#{@player})"
+    @plain_name ? actor.name : "#{actor.name} (#{@player})"
   end
 
   # Names the player the character belongs to, whom name adds in parentheses.
@@ -852,6 +860,19 @@ class Game_MpActor < Game_Actor
       MGQ_MpActors.log("#{log_name} starts the battle as the owner's save says (switch #{switch_id} #{on_there ? 'on' : 'off'} there): " \
                        "#{on_there ? 'added' : 'removed'} #{state_ids.map { |state_id| MGQ_MpLog.named($data_states, state_id) }.join(', ')}")
     end
+  end
+
+  # Takes what the character has now in its owner's game, which a build lacks: its HP, MP and its
+  # base, job and race exps, its levels left as the build set them.
+  #
+  # @param now [Array<Integer>] HP, MP and the base, job and race exps.
+  def take_now(now)
+    hp, mp, base, job, race = now
+    self.base_exp = base
+    self.class_exp = job if @class_id
+    self.tribe_exp = race if @tribe_id
+    self.hp = hp
+    self.mp = mp
   end
 
   # Compares the rebuild with what the owner's game showed of the character, measured as that game

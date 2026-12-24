@@ -9,7 +9,8 @@
 #      Paulinchen  2026-12-20: Started the Bar's windows at the Mod Framework's default place in place of a place of their own
 #      Paulinchen  2026-12-15: Told the state's fields as bare values in the names' order
 #                            - Told the DLL where the player is only once it changed and took the state's fields as it tells them
-#      Paulinchen  2026-11-16: Started the Bar's windows in the room the docks leave
+#      Paulinchen  2026-11-16: Opened the Players window on a player's row, as after their party view
+#                            - Started the Bar's windows in the room the docks leave
 #      Paulinchen  2026-11-15: Dropped the key steps between the Bar's windows and their key help, as the Bar is mouse only
 #                            - Marked the Players button from the players the scripts know, without asking the DLL every frame
 #                            - Logged the pages by their names and a close by a hotkey as through it, as the WASD controls name them
@@ -254,6 +255,9 @@ module MGQ_MpWorldOverview
   # The page of the window open, see PAGES; nil while none is.
   @page = nil
 
+  # The key of the row the Players window opens on next, see open_on; nil for its own start.
+  @start_key = nil
+
   # The Players window's icon, a blue person, which it shows on the Bar and in the action wheel's
   # middle.
   PLAYERS_ICON = 187
@@ -283,6 +287,26 @@ module MGQ_MpWorldOverview
     key = MGQ_MpHotkeys.bound_key(MGQ_MpHotkeys.action(:overview_players))
     text = key.empty? ? "Players" : "Players (#{key})"
     MGQ_MpActions::Option.new(text, lambda { Mod_Framework::Additions::Bar.press(PlayersWindow, "the action wheel") }, nil, PLAYERS_ICON)
+  end
+
+  # Opens the Players window through the Bar with its cursor on a player's row, such as after the
+  # party view of that player.
+  #
+  # @param peer [MGQ_MpOverworldSync::Peers::Peer] The player.
+  # @param via [String] How, for the log.
+  def self.open_on(peer, via)
+    @start_key = peer.seat
+    Mod_Framework::Additions::Bar.press(PlayersWindow, via)
+    @start_key = nil unless Mod_Framework::Additions::Bar.open_window == PlayersWindow
+  end
+
+  # Tells the row the Players window's cursor starts on, once after open_on.
+  #
+  # @return [Integer, nil] The row's place in the list, nil for the list's own start.
+  def self.start_row
+    key = @start_key
+    @start_key = nil
+    key.nil? ? nil : player_rows.index { |row| row[:key] == key }
   end
 
   # Closes the window of the Bar open now, such as after a choice that leaves it.
@@ -743,6 +767,9 @@ module MGQ_MpWorldOverview
     # Where the window starts, read as it opens: the Mod Framework's default place, clear of the Bar.
     state(:first_place) { UI.default_place }
 
+    # The row of the Players window's cursor, at its start the one open_on asked for.
+    state(:picked_row) { MGQ_MpWorldOverview.start_row }
+
     watch(:every => WATCH_FRAMES) { MGQ_MpWorldOverview.signature }
 
     # Tells whether the window's page is there now, as its button shows on the Bar.
@@ -773,7 +800,7 @@ module MGQ_MpWorldOverview
     def players_page
       overview = MGQ_MpWorldOverview
       shown = overview.player_rows
-      list shown, id: PLAYERS_ID, rows_shown: :fill, height: :fill, autofocus: true, cells: PLAYER_CELLS,
+      list shown, id: PLAYERS_ID, rows_shown: :fill, height: :fill, autofocus: true, cells: PLAYER_CELLS, bind_index: :picked_row,
                   on_submit: ->(row) { overview.open_menu(row, shown.index(row)) }
     end
   end

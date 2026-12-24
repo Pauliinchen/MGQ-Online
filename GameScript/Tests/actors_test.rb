@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-11-18: Checked that a rebuilt character counts its party boosts by its owner's party and its side, each actor once
+#      Paulinchen  2026-11-16: Checked that a character rebuilt for the party view goes by its own name alone
 #      Paulinchen  2026-11-08: Checked that a rebuild applies the steps C# lists with the game's own changers and settles once
 #      Paulinchen  2026-11-07: Dropped the checks of the hero of a replaced Luka
 #      Paulinchen  2026-11-05: Checked the facts handed to C# and the members made of those it reads instead of the text's fields
@@ -150,6 +151,9 @@ check("a won battle leaves the player's affection alone", $affection, 7)
 rebuilt.instance_variable_set(:@player, "Player A")
 rebuilt.define_singleton_method(:actor) { Named.new("Alice") }
 check("a rebuilt character names its owner, its own name and both", [rebuilt.owner, rebuilt.base_name, rebuilt.name], ["Player A", "Alice", "Alice (Player A)"])
+rebuilt.plain_name = true
+check("one the party view shows goes by its own name alone", rebuilt.name, "Alice")
+rebuilt.plain_name = false
 
 # A rebuilt character in the host's battle, whose stats the game's battle boosters raise, such as
 # the boost at full HP: it compares with what its owner's game showed as that game measured it, on

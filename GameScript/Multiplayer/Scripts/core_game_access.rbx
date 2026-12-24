@@ -5,6 +5,7 @@
 #      Paulinchen  2026-12-21: Dropped the map's top left windows, which the Mod Framework keeps below its boxes
 #      Paulinchen  2026-12-20: Named the warp's list of places
 #      Paulinchen  2026-12-14: Dropped the map spriteset's parallax, its name and its picture sprites, which the Mod Framework looks after
+#      Paulinchen  2026-11-16: Named the Party Formation's party list
 #      Paulinchen  2026-11-14: Named the battler of an action result
 #      Paulinchen  2026-11-11: Named the map spriteset's parallax, its name and its picture sprites
 #                            - Named the party's gold
@@ -118,6 +119,9 @@ module MGQ_MpGame
 
     # Scene_Title and Scene_Menu: their commands.
     :command_window => :@command_window,
+
+    # Scene_PartyEdit: the party list, which the party view activates again after its own pick.
+    :party_member_window => :@party_member_window,
 
     # Spriteset_Map: its viewports, of the map with its characters, of the weather and pictures, and
     # the topmost; and the characters' sprites.

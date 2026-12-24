@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
+#      Paulinchen  2026-11-18: Wrote the size hint of the title with a capital, such as "M: Size"
 #      Paulinchen  2026-11-15: Hid the box while any window of the Bar is open, as it hid under the World overview
 #      Paulinchen  2026-11-08: Widened the crown's column to a whole icon so the leader's crown shows
 #                            - Gave its UI ids the mgq_online_ prefix
@@ -377,7 +378,7 @@ module MGQ_MpPartyBox
     SMALL_WIDTH = 210
 
     # What the title says at its right, with the hotkey that changes the box's size.
-    SIZE_HINT = "%s: size"
+    SIZE_HINT = "%s: Size"
 
     # Renders it anew once the players, its size or the hotkey's key changed.
     watch { MGQ_MpPartyBox.serial }

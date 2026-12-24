@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#      Paulinchen  2026-11-16: Built another player's characters to look at in the party view, each named by its own name alone
 #      Paulinchen  2026-11-08: Built the other side's characters of a PvP battle here too
 #      Paulinchen  2026-11-05: Created
 #
@@ -10,7 +11,8 @@
 
 # The one factory of the battlers the game's own setup never makes: another player's character in
 # a co-op battle's party, the enemies of a troop another game sent or set up after the battle's
-# start, and the other side's characters in a PvP battle, its Backline too. Each is made as the
+# start, the other side's characters in a PvP battle, its Backline too, and another player's
+# characters the party view shows (ui_party_view.rbx). Each is made as the
 # game makes its own (Game_Actor#setup and the game's changers through Game_MpActor, the troop's
 # own kind of enemy) and given the game's own
 # battle start (Game_Battler#on_battle_start) where the game's start never reaches it, as the rules
@@ -61,6 +63,23 @@ module MGQ_MpBattlers
     MGQ_MpBattlesPvp::Opponent.new(member, name)
   rescue => e
     log("building #{name}'s actor #{member.actor_id} for the other side failed: #{e.class}: #{e.message}")
+    nil
+  end
+
+  # Builds another player's character to look at in the party view, with the HP, MP and exps it
+  # has in their game where the answer told them, outside any battle, named by its own name alone.
+  #
+  # @param member [MGQ_MpActors::Builds::Member] The character's build.
+  # @param name [String] Its owner's name.
+  # @param now [Array<Integer>, nil] Its HP, MP and base, job and race exps; nil leaves it as rebuilt.
+  # @return [Game_MpActor, nil] The character, nil when it could not be built.
+  def self.viewed(member, name, now)
+    character = Game_MpActor.new(member, name)
+    character.plain_name = true
+    character.take_now(now) if now
+    character
+  rescue => e
+    log("building #{name}'s actor #{member.actor_id} to look at failed: #{e.class}: #{e.message}")
     nil
   end
 

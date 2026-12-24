@@ -3,6 +3,7 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Kept the map's log to the room the Mod Framework's docked boxes leave, such as its Bar
+#      Paulinchen  2026-11-18: Wrote what each key does in the box's hints with a capital first letter
 #      Paulinchen  2026-11-16: Built the name menu's choices through MGQ_MpActions.menu_of, which the Interaction menu shares
 #                            - Kept the map chat's default place in the room the Bar leaves on any edge
 #      Paulinchen  2026-11-15: Kept the map chat's place above the Bar
@@ -213,10 +214,10 @@ module MGQ_MpChat
   NOTICE_COLOR = :error
 
   # What the empty box says. It names no close key, by the player's wish.
-  BOX_HINT = "↑↓: scroll   Alt: more   /help: help"
+  BOX_HINT = "↑↓: Scroll   Alt: More   /help: Help"
 
   # What the empty box says while the left Alt is held.
-  ALT_HINT = "←→: tab   ↑↓: sent   Drag: move, resize"
+  ALT_HINT = "←→: Tab   ↑↓: Sent   Drag: Move, resize"
 
   # What the box says on the help tab, before the close keys.
   HELP_HINT = "Pick another tab to chat."
