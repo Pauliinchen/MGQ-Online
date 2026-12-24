@@ -2,6 +2,7 @@
 //  StoryReplayTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Covered a run that stopped with nothing of the player's own that can change being given up at once, and such a wait of an older save judged again
 //      Paulinchen  2026-11-14: Covered the catch-up's look being told that a page of the history waiting in the log was derived already
 //                            - Covered a key item the story gives again after the own runs used it up coming by its later gift
 //                            - Covered a page of the history named by its site answering its choice by the branch that closes it
@@ -841,6 +842,42 @@ public sealed class StoryReplayTopicsTests
     }
 
     /// <summary>
+    /// Asserts that a run of the world's track whose replay stopped short of its step having read
+    /// nothing of the player's own is given up at once, so the catch-up pays its site from the tables
+    /// (#89: Galda's landing waited for good with no reads), and that such a wait an older save kept
+    /// is taken again on load and given up under the current rules.
+    /// </summary>
+    [Fact]
+    public void Done_GivesUpARunThatStoppedWithNothingOfThePlayersOwnThatCanChange()
+    {
+        RubyHash landing = WorldGift();
+        Assert.Equal("replay", Take(landing, [])["do"].AsText());
+        RubyHash stopped = Done(landing, false, []);
+
+        Assert.Equal(1L, stopped["given_up"].AsLong());
+        Assert.Equal(new[] { "map:1:8:1" }, _topics.GivenUpSites);
+        Assert.Equal("0 replays waiting, 1 given up, 0 repaired", Call(StoryTopics.SyncTopic, RubyNil.Value).AsText());
+
+        RubyHash older = WorldGift();
+        older["id"] = "w6";
+        Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", RubyNil.Value }, { "place", RubyNil.Value } });
+        Take(older, []);
+        Call(StoryTopics.ReplayDoneTopic, new RubyHash
+        {
+            { "entry", older }, { "reached", false }, { "before", new RubyArray() }, { "reads", new RubyArray { Row(Variable(1001), 3) } },
+            { "had", new RubyArray() }, { "has", new RubyArray() },
+        });
+        RubyHash saved = Call(StoryTopics.ReplayLogSaveTopic, RubyNil.Value).AsHash();
+        saved["pending"] = new RubyArray(saved["pending"].AsArray().Select(run => (RubyValue)new RubyArray { run.AsArray()[0], new RubyHash() }));
+
+        RubyValue judgedAgain = Call(StoryTopics.ReplayLogTopic, new RubyHash { { "log", saved }, { "place", RubyNil.Value } });
+        Assert.Equal(new RubyArray { older }, judgedAgain);
+        Assert.Equal("replay", Next()["do"].AsText());
+        Assert.Equal(2L, Done(older, false, [])["given_up"].AsLong());
+        Assert.Equal(new[] { "map:1:8:1" }, _topics.GivenUpSites);
+    }
+
+    /// <summary>
     /// Asserts that the log of a save made before failed replays were counted loads with its steps
     /// and the run that waits to be taken, and that a replay that kept its changes before it failed
     /// counts as replayed, so its gains are not given twice.
@@ -1226,7 +1263,7 @@ public sealed class StoryReplayTopicsTests
     /// </summary>
     /// <param name="entry">The entry.</param>
     /// <param name="values">The rows of the receiver's values the request holds.</param>
-    /// <returns>The answer, without the entry it names.</returns>
+    /// <returns>The answer, without the entry it names and the count of runs given up.</returns>
     private RubyHash Take(RubyHash entry, RubyArray values)
     {
         Call(StoryTopics.ReplayQueueTopic, entry);
@@ -1235,6 +1272,7 @@ public sealed class StoryReplayTopicsTests
         {
             Assert.Equal(entry["id"], taken.AsHash()["id"]);
             answer.Remove("entry");
+            answer.Remove("given_up");
         }
 
         return answer;

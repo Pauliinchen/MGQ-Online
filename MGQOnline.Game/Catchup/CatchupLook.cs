@@ -2,6 +2,7 @@
 //  CatchupLook.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Gave the vehicle of a row whose replay the player gave up whatever the player's story shows, as the world's log ran it
 //      Paulinchen  2026-11-14: Left out a run to derive whose entry waits in the save's log or was given up, so a look whose runs all wait is quiet
 //                            - Judged the world's story past a key item gift by all its marks again, so a silent run never leaves its event open to give the item twice
 //                            - Judged the world's story past a key item row by the keys it carries alone
@@ -1436,12 +1437,14 @@ internal sealed class CatchupLook
 
     /// <summary>
     /// Finds which vehicles a row behind the player's story or the world's gave: true where a row
-    /// before the world's log did, or one whose replay the player gave up, nil where only a row the
-    /// log holds did, whose replay parks it, and false where none did.
+    /// before the world's log did, or any row whose replay the player gave up, nil where only a row
+    /// the log holds did, whose replay parks it, and false where none did.
     /// </summary>
     /// <remarks>
     /// A vehicle only the log gave is left to its replays, since a later event of the log may take it
-    /// off the map on purpose.
+    /// off the map on purpose. A row whose replay was given up counts whatever the stories show: the
+    /// world's log ran it, and its marks may hold the event's own self switch, which only the player's
+    /// own run sets (#89, Galda's landing).
     /// </remarks>
     /// <param name="story">The player's story.</param>
     /// <param name="told">The world's story while the player plays it.</param>
@@ -1451,8 +1454,10 @@ internal sealed class CatchupLook
         var given = new RubyArray();
         foreach (string vehicle in (string[])["boat", "ship", "airship"])
         {
-            CatchupVehicle[] passed = [.. _tables.Vehicles.Where(row => row.Vehicle == vehicle && PassedAny(row.Place, story, told))];
-            given.Add(passed.Any(row => BeforeLog(row.Place) || givenUp.Contains(row.Place.Site)) ? true : passed.Length > 0 ? RubyNil.Value : false);
+            CatchupVehicle[] rows = [.. _tables.Vehicles.Where(row => row.Vehicle == vehicle)];
+            CatchupVehicle[] passed = [.. rows.Where(row => PassedAny(row.Place, story, told))];
+            bool paid = rows.Any(row => givenUp.Contains(row.Place.Site)) || passed.Any(row => BeforeLog(row.Place));
+            given.Add(paid ? true : passed.Length > 0 ? RubyNil.Value : false);
         }
 
         Act("vehicles", given);

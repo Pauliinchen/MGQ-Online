@@ -2,6 +2,7 @@
 //  RunLog.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Gave up at once a run that waits on nothing of the player's own that can change, and judged such a wait of an older save again
 //      Paulinchen  2026-11-14: Kept each key item the save was seen holding with the event that gave it, and noted none a run used up, so a later gift still comes
 //                            - Kept the key items the save was seen holding, which the history's silent runs never give back
 //                            - Gave up a silent run of the history's key items at its first failure
@@ -298,6 +299,12 @@ public sealed class RunLog
     public IReadOnlyDictionary<int, int> HistoryGivenUp => _historyGivenUp;
 
     /// <summary>
+    /// Gets how many runs the save kept waiting on nothing that can change were put back to be
+    /// taken as the log was read, see <see cref="Read"/>.
+    /// </summary>
+    public int JudgedAgain { get; private set; }
+
+    /// <summary>
     /// Begins the empty log of a save at its first load.
     /// </summary>
     /// <param name="start">The save's place then, <see langword="null"/> for none known.</param>
@@ -492,20 +499,46 @@ public sealed class RunLog
     }
 
     /// <summary>
-    /// Keeps a run that waits for one of the player's own things.
+    /// Keeps a run that waits for one of the player's own things, or gives it up at once when
+    /// nothing it read can change (<see cref="CanWake"/>).
     /// </summary>
+    /// <remarks>
+    /// A run that waits on nothing would never be due again, never given up, and the catch-up would
+    /// never pay its step from the tables (#89, Galda's landing).
+    /// </remarks>
     /// <param name="entry">The run's entry.</param>
     /// <param name="reads">The player's own things the replay read, each with the value it read.</param>
-    public void Pend(ReplayEntry entry, IReadOnlyDictionary<string, string> reads)
+    /// <returns>Whether it waits; <see langword="false"/> when it was given up.</returns>
+    public bool Pend(ReplayEntry entry, IReadOnlyDictionary<string, string> reads)
     {
         ArgumentNullException.ThrowIfNull(entry);
         _pending.RemoveAll(run => run.Entry.Id == entry.Id);
         _pending.Add(new PendingRun(entry, new Dictionary<string, string>(reads, StringComparer.Ordinal)));
+        if (CanWake(reads))
+        {
+            return true;
+        }
+
+        _failures[entry.Id] = FailuresAllowed;
+        return false;
+    }
+
+    /// <summary>
+    /// Tells whether a waiting run can be due again: it read one of the player's own things whose
+    /// value was read, which may change.
+    /// </summary>
+    /// <param name="reads">The player's own things the replay read, each with the value it read, empty for one that could not be read.</param>
+    /// <returns>Whether it can.</returns>
+    public static bool CanWake(IReadOnlyDictionary<string, string> reads)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        return reads.Values.Any(value => value.Length > 0);
     }
 
     /// <summary>
     /// Counts a failed replay of a run, and keeps the run waiting for one of the player's own
-    /// things; once <see cref="FailuresAllowed"/> replays failed, the run is given up.
+    /// things; once <see cref="FailuresAllowed"/> replays failed, or when nothing it read can
+    /// change, the run is given up.
     /// </summary>
     /// <remarks>
     /// A run given up stays waiting, so the catch-up never derives it again and the player's own
@@ -513,26 +546,20 @@ public sealed class RunLog
     /// </remarks>
     /// <param name="entry">The run's entry.</param>
     /// <param name="reads">The player's own things the replay read, each with the value it read.</param>
-    /// <returns>How many of its replays failed.</returns>
+    /// <returns>How many of its replays failed, <see cref="FailuresAllowed"/> once it is given up.</returns>
     public int Failed(ReplayEntry entry, IReadOnlyDictionary<string, string> reads)
     {
         ArgumentNullException.ThrowIfNull(entry);
         int count = _failures.GetValueOrDefault(entry.Id) + 1;
         _failures[entry.Id] = count;
-        Pend(entry, reads);
-        return count;
+        return Pend(entry, reads) ? count : FailuresAllowed;
     }
 
     /// <summary>
     /// Gives a run up at once, as a replay of it cannot start, see <see cref="Failed"/>.
     /// </summary>
     /// <param name="entry">The run's entry.</param>
-    public void GiveUp(ReplayEntry entry)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        _failures[entry.Id] = FailuresAllowed;
-        Pend(entry, new Dictionary<string, string>(StringComparer.Ordinal));
-    }
+    public void GiveUp(ReplayEntry entry) => Pend(entry, new Dictionary<string, string>(StringComparer.Ordinal));
 
     /// <summary>
     /// Gives up a silent run of the history's key items that did not change its item at its first
@@ -829,7 +856,9 @@ public sealed class RunLog
     /// <summary>
     /// Reads a log as the save keeps it, see <see cref="Write"/>; a step a save kept without track
     /// numbers or its own entry reads with none, a log kept without counts of failed replays, key items, history given up or held gifts with none, and a run that
-    /// waited on everything the player held or on an item they held waits to be taken once more.
+    /// waited on everything the player held or on an item they held waits to be taken once more, as
+    /// does one an earlier release kept waiting on nothing that can change, which the current rules
+    /// judge again (<see cref="JudgedAgain"/>).
     /// </summary>
     /// <param name="value">The log.</param>
     /// <returns>The log.</returns>
@@ -852,6 +881,7 @@ public sealed class RunLog
             log._steps.Add(new RunStep(ReplaySite.Parse(fields[0].AsText()), ReplayEntry.KeysOf(fields[1]), DictionaryOf(fields[2]), numbers) { Own = own });
         }
 
+        Dictionary<string, long> failures = saved["failures"].IsNil ? new(StringComparer.Ordinal) : NumbersOf(saved["failures"]);
         foreach (RubyValue run in saved["pending"].AsArray())
         {
             RubyArray fields = run.AsArray();
@@ -860,6 +890,11 @@ public sealed class RunLog
             if (reads.Keys.Any(read => read == EarlierHoldingsRead || read.StartsWith(EarlierItemRead, StringComparison.Ordinal)))
             {
                 log._queued.Add(entry);
+            }
+            else if (!CanWake(reads) && !(failures.TryGetValue(entry.Id, out long failed) && failed >= FailuresAllowed))
+            {
+                log._queued.Add(entry);
+                log.JudgedAgain++;
             }
             else
             {
@@ -877,12 +912,9 @@ public sealed class RunLog
             log._cursors[stream] = number;
         }
 
-        if (!saved["failures"].IsNil)
+        foreach ((string id, long count) in failures)
         {
-            foreach ((string id, long count) in NumbersOf(saved["failures"]))
-            {
-                log._failures[id] = (int)count;
-            }
+            log._failures[id] = (int)count;
         }
 
         if (!saved["key_items"].IsNil)

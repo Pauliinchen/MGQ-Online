@@ -2,7 +2,10 @@
 #  world_catchup.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Set the story's switches, variables and settings as the multiplayer's own writes, which no story sends on as the player's
+#      Paulinchen  2026-12-24: Looked at a vehicle left on no map again only once a tile beside the player takes it, instead of at every look
+#      Paulinchen  2026-11-18: Put a vehicle the tables give that stands on no map beside the player on a field map instead of at its start
+#                            - Set the story's switches, variables and settings as the multiplayer's own writes, which no story sends on as the player's
+#                            - Looked at the vehicles once a replay was given up, and again until a vehicle the tables give stands on a map
 #      Paulinchen  2026-11-14: Gave an enchanted weapon or armor at the rarity its event gives it at
 #                            - Held the look while the roster's growth an earlier look gave is carried out
 #                            - Carried out every action a look answers, Luka's lessons too, a slice each quiet frame among the story's changes that wait, each kind logged in one line
@@ -145,6 +148,13 @@ module MGQ_MpWorldCatchup
   # The game's vehicles by the number the DLL's answers name them.
   VEHICLE_TYPES = [:boat, :ship, :airship]
 
+  # The map's check of a tile a vehicle can stand on, by the vehicle: water for the boat and the
+  # ship, a landing place for Galda.
+  VEHICLE_GROUND = { :boat => :boat_passable?, :ship => :ship_passable?, :airship => :airship_land_ok? }.freeze
+
+  # How many tiles away from the player a vehicle the story gave may stand beside them.
+  BESIDE_REACH = 3
+
   # Frames between two looks at the player's story, half a second.
   CHECK_FRAMES = 30
 
@@ -265,6 +275,9 @@ module MGQ_MpWorldCatchup
     @audit_due = true
     @riding_early = false
     @vehicles_due = false
+    @left_off = []
+    @left_off_at = nil
+    @given_up_seen = nil
     @watched = nil
     @visiting = []
     @ledger_sent = false
@@ -376,11 +389,15 @@ module MGQ_MpWorldCatchup
 
   # Has the DLL look at the player's story once and carries out its answer: everything the story
   # owes once when an audit is due (on entering, after a load, on a level up), the vehicles after a
-  # story written into the player's, else the rows new since, the rewards waiting for their gate,
-  # the roster's skills, classes and races, the shared companions, the Makina, the missed companions
-  # and the counts. Left out while the question stays the one kept (see keep_quiet).
+  # story written into the player's, a replay given up or once a vehicle left on no map finds a tile
+  # beside the player (see tile_for_left_off?), else the rows new since, the rewards waiting for
+  # their gate, the roster's skills, classes and races, the shared companions, the Makina, the missed
+  # companions and the counts. Left out while the question stays the one kept (see keep_quiet).
   def self.look
     note_held_items if @audit_due
+    given_up = MGQ_MpStoryReplay.given_up
+    @vehicles_due = true if (@given_up_seen && given_up > @given_up_seen) || tile_for_left_off?
+    @given_up_seen = given_up
     audit = @audit_due
     vehicles = !audit && @vehicles_due
     request = snapshot.merge("look" => "tick", "audit" => audit, "vehicles" => vehicles)
@@ -935,21 +952,25 @@ module MGQ_MpWorldCatchup
   end
 
   # Keeps the vehicles to the story as the DLL found it: one no event that gives it is behind the
-  # player's story or the world's leaves its map (park_vehicle), one the story gave before the
-  # world's log that stands on no map comes back to its start (return_vehicle), and one only the
-  # log gave stays where its replay parked it, off the map too where a later event of the log took
-  # it away.
+  # player's story or the world's leaves its map (park_vehicle), one the tables give, the story
+  # gave it before the world's log or its run was given up, that stands on no map comes to stand
+  # beside the player (return_vehicle), and one only the log gave stays where its replay parked it,
+  # off the map too where a later event of the log took it away.
+  #
+  # A vehicle the tables give that still stands on no map is kept for tile_for_left_off?.
   #
   # @param given [Array<Boolean, nil>] Whether the story gave each vehicle, by VEHICLE_TYPES: nil
   #   where only the world's log did.
   def self.place_vehicles(given)
+    @left_off = []
+    @left_off_at = player_spot
     VEHICLE_TYPES.each_with_index do |type, id|
       vehicle = $game_map.vehicle(type)
       next unless vehicle
 
       map_id = MGQ_MpGame.get(vehicle, :map_id).to_i
       if given[id]
-        return_vehicle(type, vehicle) if map_id == 0
+        @left_off << type if map_id == 0 && !return_vehicle(type, vehicle)
       elsif given[id] == false && map_id != 0
         park_vehicle(type, vehicle, map_id)
       end
@@ -973,21 +994,68 @@ module MGQ_MpWorldCatchup
     log("took the #{type} off map #{map_id}: no event that gives it is behind the story")
   end
 
-  # Puts a vehicle the story gave that stands on no map where a new game parks it, the start the
-  # database names for it, as a story laid over the player's gives Galda without the event that
-  # lands the player on it.
+  # Puts a vehicle the story gave that stands on no map beside the player (user decision
+  # 2026-11-18, "Beside the player"), as the tables give it without the event that lands the player
+  # on it; while no tile beside them takes it, it stays off (see tile_for_left_off?).
   #
   # @param type [Symbol] The vehicle's type.
   # @param vehicle [Game_Vehicle] The vehicle.
+  # @return [Boolean] Whether it stands on a map now.
   def self.return_vehicle(type, vehicle)
-    return if $game_player.vehicle.equal?(vehicle)
+    return true if $game_player.vehicle.equal?(vehicle)
 
-    start = $data_system.send(type)
-    map_id = start ? start.start_map_id.to_i : 0
-    return log_once([:no_start, type], "left the #{type} the story gave on no map: the game names no start for it") if map_id == 0
+    map_id = $game_map.map_id
+    spot = spot_beside_player(type)
+    unless spot
+      log_once([:no_spot, type, map_id], "left the #{type} the story gave on no map: no tile beside the player on map #{map_id} takes it, a later look tries again")
+      return false
+    end
 
-    vehicle.set_location(map_id, start.start_x, start.start_y)
-    log("put the #{type} back at its start on map #{map_id} (#{start.start_x},#{start.start_y}): the story gave it and it stood on no map")
+    vehicle.set_location(map_id, spot[0], spot[1])
+    log("put the #{type} the story gave beside the player on map #{map_id} (#{spot[0]},#{spot[1]}): it stood on no map")
+    true
+  end
+
+  # Reports whether the player came to a place where a tile beside them takes a vehicle place_vehicles
+  # left on no map, so the next look follows the vehicles. A place is judged once.
+  #
+  # @return [Boolean] Whether one does.
+  def self.tile_for_left_off?
+    return false if @left_off.empty? || @left_off_at == player_spot
+
+    @left_off_at = player_spot
+    @left_off.any? { |type| spot_beside_player(type) }
+  end
+
+  # Tells where the player stands.
+  #
+  # @return [Array<Integer>] The map, x and y.
+  def self.player_spot
+    [$game_map.map_id, $game_player.x, $game_player.y]
+  end
+
+  # Finds the nearest tile around the player a vehicle can stand on, with no event on it, on a
+  # field map, where the game's vehicles go.
+  #
+  # @param type [Symbol] The vehicle's type.
+  # @return [Array<Integer>, nil] The tile's x and y, nil for none.
+  def self.spot_beside_player(type)
+    map = $game_map
+    ground = VEHICLE_GROUND[type]
+    return nil unless map.respond_to?(:field?) && map.field? && map.respond_to?(ground)
+
+    (1..BESIDE_REACH).each do |reach|
+      (-reach..reach).each do |dy|
+        (-reach..reach).each do |dx|
+          next unless [dx.abs, dy.abs].max == reach
+
+          x = $game_player.x + dx
+          y = $game_player.y + dy
+          return [x, y] if map.valid?(x, y) && map.send(ground, x, y) && map.events_xy(x, y).empty?
+        end
+      end
+    end
+    nil
   end
 
   # Reports whether the player got off a vehicle that park_vehicle left while they rode it, which

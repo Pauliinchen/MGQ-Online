@@ -2,6 +2,7 @@
 //  CatchupEngineTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Checked that Galda comes once the replay of the landing, whose own self switch the player never set, was given up
 //      Paulinchen  2026-11-14: Checked that a key item gift behind the player's own self switch is left to its event
 //                            - Noted the key items of the history the save was seen holding by their gift steps
 //                            - Checked that the key item rows are judged by the keys the world's story carries
@@ -343,7 +344,8 @@ public sealed class CatchupEngineTests
     /// Asserts that the look at everything after a load leaves Galda to the replay of its step for a
     /// Raid World player past that step, which the world's log holds, so a later logged event that
     /// takes Galda off the map keeps it off (F82); that it brings Galda back once the player's replay
-    /// of the step was given up; and that a player before the step gets none.
+    /// of the step was given up, also of the landing, whose own self switch the player never set (#89);
+    /// and that a player before the step gets none.
     /// </summary>
     [Fact]
     public void LoggedGaldaStep_LeavesGaldaToItsReplay()
@@ -362,6 +364,7 @@ public sealed class CatchupEngineTests
 
         Assert.Equal(RubyNil.Value, Galda(40, []));
         Assert.Equal(RubyBool.True, Galda(40, ["map:645:33:1"]));
+        Assert.Equal(RubyBool.True, Galda(40, ["map:2:286:1"]));
         Assert.Equal(RubyBool.False, Galda(30, []));
     }
 
@@ -526,6 +529,7 @@ public sealed class CatchupEngineTests
             RubyHash request = Request(new RubyArray { new RubyArray { 1, 1, 40, RubyNil.Value } });
             request["own"].AsHash()["s"] = new RubyArray { 7096 };
             request["sharing"] = sharing;
+            request["vehicles"] = true;
             return engine.Check(tables, request)["actions"].AsArray();
         }
 

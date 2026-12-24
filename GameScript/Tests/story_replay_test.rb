@@ -2,6 +2,8 @@
 #  story_replay_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Checked that a read outside every command makes no object
+#                            - Checked that the opener notes the vehicle they ride and the place they stand, so the replay of Galda's landing takes its step for a receiver on foot
 #      Paulinchen  2026-11-14: Checked that the history's silent runs end on the game's question menus once they moved their item, or stop within their own time limit
 #                            - Checked that a run waits while changes of the story wait to be carried out
 #      Paulinchen  2026-11-13: Checked that a replay that gave a found item has the next quiet moment look at the bag at once
@@ -141,9 +143,11 @@ class Game_Message
 end
 # Stands in for a screen, noting the pictures shown.
 class Game_Screen; attr_reader :pictures; def initialize; @pictures = []; end; def show_picture(name); @pictures << name; end; end
-# Stands in for the player, noting a reserved transfer and the place they stand.
+# Stands in for the player, noting a reserved transfer, the place they stand and the vehicle they
+# ride.
 class Game_Player
   attr_reader :reserved, :x, :y
+  attr_accessor :vehicle
   def initialize; @x = 7; @y = 8; end
   def reserve_transfer(*args); @reserved = args; end
   def transfer?; false; end
@@ -259,6 +263,7 @@ class Game_Interpreter
              when 8 then $game_party.item_number(@params[1]) > 0
              when 11 then Input.press?(@params[1])
              when 12 then eval(@params[1])
+             when 13 then $game_player.vehicle == $game_map.vehicles[@params[1]]
              end
     @branch[@indent] = result
     command_skip unless @branch[@indent]
@@ -693,6 +698,35 @@ check("a run of the player's own chest names the party keys it changed, their va
 check("it carries the start values of the world keys its event reads, and the choice and draw of its player by their commands",
       [request["start"], request["inputs"]], [[[1, 1001, 5]], [[[["map", 215, 23, 1], 102, 0], 0, "choice", 0], [[["map", 215, 23, 1], 122, 0], 0, "rand", drawn - 1]]])
 check("its range of switches went to the DLL as a reset, and its entry to the party", [$resets, $handed.map { |entry| entry["id"] }], [[[0, 40, 45, false]], ["e1"]])
+
+# The landing on Galda (#89): the opener's event checks that the player rides the airship and
+# where they stand, then takes its step. The opener's game notes both reads, so the replay for a
+# receiver on foot elsewhere follows the opener and takes the step; the record of an earlier
+# release, which lacked them, stopped at the check.
+LANDING = [c(111, 13, 2), c(355, "$game_variables[22] = $game_player.x", indent: 1), c(121, 2045, 2045, 0, indent: 1), c(412), c(0)]
+new_game
+$game_map.map_id = 2
+$game_player.vehicle = $game_map.airship
+opener = Game_Interpreter.new
+opener.setup(LANDING, 286)
+opener.update while opener.running?
+landing = $ran.last
+check("the opener's landing notes the airship they ride and the place they stand as its inputs",
+      [landing["site"], landing["inputs"]],
+      [["map", 2, 286, 1], [[[["map", 2, 286, 1], 111, 0], 0, "player.vehicle", 2], [[["map", 2, 286, 1], 355, 0], 0, "player.x", 7]]])
+new_game
+$game_player.instance_variable_set(:@x, 40)
+page(2, 286, LANDING[0..-2])
+followed = replay(["map", 2, 286, 1], "keys" => [[0, 2045, false]], "inputs" => landing["inputs"])
+check("the landing replayed for a receiver on foot elsewhere follows the opener and takes its step",
+      [followed.state, followed.committed?, $game_switches[2045], $game_variables[22], $game_player.vehicle], [:done, true, true, 7, nil])
+new_game
+stopped = replay(["map", 2, 286, 1], "keys" => [[0, 2045, false]], "inputs" => [])
+check("a record without them stops at the check, kept nothing and read nothing of the receiver's own keys",
+      [stopped.committed?, $game_switches[2045], stopped.reads], [false, false, {}])
+reads_made = GC.stat(:total_allocated_objects)
+1000.times { $game_player.x }
+check("a read outside every command, as the engine makes each frame, makes no object of its own", GC.stat(:total_allocated_objects) - reads_made < 10, true)
 
 # Stands in for the DLL's log of the runs handed to the player: they wait in $inbox, oldest first,
 # and the one due now is decided by the block given, which stands for rule 2, its request holding

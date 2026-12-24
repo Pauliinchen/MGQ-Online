@@ -2,8 +2,10 @@
 #  story_keys.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Sent each write at its own value, as a frozen fight holds nothing of the shared story
+#      Paulinchen  2026-11-18: Noted each read of the player, their vehicle, an event's place, the timer and the map a run's command makes as it reads, so a replay follows the opener
+#                            - Sent each write at its own value, as a frozen fight holds nothing of the shared story
 #                            - Dropped a lost battle's run's writes only where its fight waits to be fought again, and logged a lost battle whose writes go
+#                            - Wrapped the reads it notes with one check before anything is made, as the engine reads them every frame
 #      Paulinchen  2026-11-13: Had the next quiet moment look at the bag once a run gave or used up a found item
 #                            - Handed the found items a purchase in a shop gave to the DLL, whose entry reaches every player as a battle's drops do
 #                            - Held a battle's writes apart from its event's run until the battle is won or goes on, dropped them on the game's retry and took the retry's self switches as the run's
@@ -140,6 +142,17 @@ module MGQ_MpStoryKeys
   # Every map, as a reset of self switches by Game_SelfSwitches.new covers them.
   ALL_MAPS = 999_999
 
+  # The reads of an event a Control Variables command makes that are noted by the command, by the
+  # command's read: its direction and place on the screen, which every sprite reads each frame, so
+  # their methods stay unhooked (note_read).
+  EVENT_COMMAND_READS = { 2 => :direction, 3 => :screen_x, 4 => :screen_y }.freeze
+
+  # The reads noted as they read (note_read), by what they read: the player's place, state and
+  # vehicle, an event's place, the timer and the map's kind, each as the replay's stand-ins read it.
+  NOTED_READS = { "Game_Player" => [:x, :y, :direction, :real_x, :real_y, :screen_x, :screen_y, :in_boat?, :in_ship?, :in_airship?,
+                                    :in_vehicle?, :normal_walk?, :dash?, :vehicle],
+                  "Game_Event" => [:x, :y], "Game_Timer" => [:sec, :working?], "Game_Map" => [:field?] }.freeze
+
   # A run of the player's own game: its site and place; the party, world and work keys it wrote,
   # each with its scope and value before its first write; the world and work keys anything wrote
   # while it ran, each with its value before; its inputs, counted by command and kind; the keys
@@ -212,6 +225,9 @@ module MGQ_MpStoryKeys
 
   # How deep the multiplayer's own writes go, which are no writes of the player's.
   @applying = 0
+
+  # Whether a read is being noted, so what it reads inside is no read of the command's (note_read).
+  @noting_read = false
 
   # The interpreters running a command, innermost last, of the interpreter being updated.
   @running = []
@@ -1104,9 +1120,10 @@ module MGQ_MpStoryKeys
     input("present", item_id, @present_at[1], @present_at[0]) if @present_at
   end
 
-  # Notes what a command reads of the player, an event, the timer or what the party holds before it
-  # runs: a conditional branch on the timer or a character's direction, a variable set from the
-  # timer, a character or a count of what the party holds.
+  # Notes what a command reads before it runs of an event's direction or place on the screen, which
+  # stay unhooked as every sprite reads them each frame (EVENT_COMMAND_READS), or of what the party
+  # holds; the reads of the player, an event's place, the timer and the map are noted as they read
+  # (note_read).
   #
   # @param interpreter [Game_Interpreter] The interpreter.
   # @param code [Integer] The command's code.
@@ -1114,21 +1131,63 @@ module MGQ_MpStoryKeys
   def self.note_reads(interpreter, code, params)
     return if current_run.nil? || replaying?
 
-    if code == 111 && params[0] == 3
-      input("timer.working?", $game_timer.working?)
-      input("timer.sec", $game_timer.sec) if $game_timer.working?
-    elsif code == 111 && params[0] == 6
+    if code == 111 && params[0] == 6 && params[1] >= 0
       note_character(interpreter, params[1], :direction)
-    elsif code == 122 && params[3] == 3 && params[4] == 5
-      read = [:x, :y, :direction, :screen_x, :screen_y][params[6]]
+    elsif code == 122 && params[3] == 3 && params[4] == 5 && params[5] >= 0
+      read = EVENT_COMMAND_READS[params[6]]
       note_character(interpreter, params[5], read) if read
-    elsif code == 122 && params[3] == 3 && params[4] == 7 && params[5] == 5
-      input("timer.sec", $game_timer.sec)
     elsif code == 122 && params[3] == 3 && MGQ_MpStoryReplay.holding_read?(params[4], params[5])
       input("holding", interpreter.game_data_operand(params[4], params[5], params[6]))
     end
   rescue => e
     log_once([:note_reads, e.class], "noting what a command reads failed: #{e.class}: #{e.message}")
+  end
+
+  # Reads the player, an event, the timer or the map, and notes what a run's command read as an
+  # input by the name the replay's stand-ins read it by (MGQ_MpStoryReplay::Player and the others),
+  # so a replay follows the opener; what such a read reads inside is no read of the command's.
+  #
+  # @param object [Game_Player, Game_Event, Game_Timer, Game_Map] What is read.
+  # @param read [Symbol] The read, such as :x or :vehicle.
+  # @yield Reads it.
+  # @return [Object] The value read.
+  def self.note_read(object, read)
+    return yield if current_run.nil? || replaying?
+
+    @noting_read = true
+    begin
+      value = yield
+    ensure
+      @noting_read = false
+    end
+    input(read_name(object, read), read == :vehicle ? vehicle_place(value) : value)
+    value
+  end
+
+  # Reports whether a read may be one a run's command makes, the one check a wrapped read makes
+  # before it notes anything (note_read): a command runs and no read is being noted.
+  #
+  # @return [Boolean] Whether it may.
+  def self.noting?
+    !@running.empty? && !@noting_read
+  end
+
+  # Names a read as the record names it, such as "player.x", "event12.y" or "timer.sec".
+  #
+  # @param object [Game_Player, Game_Event, Game_Timer, Game_Map] What is read.
+  # @param read [Symbol] The read.
+  # @return [String] The name.
+  def self.read_name(object, read)
+    owner = object.is_a?(Game_Player) ? "player" : object.is_a?(Game_Event) ? "event#{object.id}" : object.is_a?(Game_Timer) ? "timer" : "map"
+    "#{owner}.#{read}"
+  end
+
+  # Tells a vehicle's place among the map's vehicles, as the record holds the player's vehicle.
+  #
+  # @param vehicle [Game_Vehicle, nil] The vehicle, nil on foot.
+  # @return [Integer] Its place, -1 on foot.
+  def self.vehicle_place(vehicle)
+    vehicle ? $game_map.vehicles.index(vehicle) || -1 : -1
   end
 
   # Notes a conditional branch's result as an input once it ran: a key held, and the checks a
@@ -1600,6 +1659,21 @@ begin
   # The inputs of a run's player, each noted with its command.
   MGQ_MpHooks.before(Game_Interpreter, :command_122, "story_keys") { MGQ_MpStoryKeys.note_reads(self, 122, @params) } if has.call(Game_Interpreter, :command_122)
   MGQ_MpHooks.after(Game_Interpreter, :command_285, "story_keys") { MGQ_MpStoryKeys.input("location", $game_variables[@params[0]]) } if has.call(Game_Interpreter, :command_285)
+  # The reads a run's command makes of the player, an event, the timer and the map (note_read): the
+  # engine reads them every frame, so a read outside every command costs one check and makes
+  # nothing, which a hook of core_hooks.rbx would not. A second load keeps the first wrap.
+  MGQ_MpStoryKeys::NOTED_READS.each do |owner_name, reads|
+    next unless Object.const_defined?(owner_name)
+
+    owner = Object.const_get(owner_name)
+    reads.each do |read|
+      plain = :"mgq_mp_story_keys_unnoted_#{read.to_s.sub('?', '_p')}"
+      next unless has.call(owner, read) && !has.call(owner, plain)
+
+      owner.send(:alias_method, plain, read)
+      owner.send(:define_method, read) { MGQ_MpStoryKeys.noting? ? MGQ_MpStoryKeys.note_read(self, read) { send(plain) } : send(plain) }
+    end
+  end
   # A battle's handler is wrapped where the command sets it, before the command waits for the battle.
   if defined?(BattleManager) && has.call(BattleManager.singleton_class, :event_proc=)
     MGQ_MpHooks.around(BattleManager.singleton_class, :event_proc=, "story_keys") { |_manager, args, original| original.call(MGQ_MpStoryKeys.noted_battle(args[0])) }

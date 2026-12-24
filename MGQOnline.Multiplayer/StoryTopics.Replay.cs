@@ -2,6 +2,7 @@
 //  StoryTopics.Replay.cs
 //
 //  Changelog:
+//      Paulinchen  2026-11-18: Gave up at once a run that stops or waits with nothing of the player's own that can change, logged the waits of an older save judged again, and answered the count of runs given up with the run due
 //      Paulinchen  2026-11-14: Told the catch-up whether a run its look names was derived already, so a look whose runs all wait hands out none
 //                            - Noted a key item a run gave as held by the event that gave it and none a run used up, so a silent run of the history still gives a later gift
 //                            - Answered the choices of a derived run of a page by the branch that turns on the self switches closing it, so a Makina given by level asks the player nothing
@@ -866,7 +867,7 @@ internal sealed partial class StoryTopics
     /// waits in it while the later runs are decided.
     /// </summary>
     /// <param name="request">{"values", "asking"}.</param>
-    /// <returns>The answer, nil while no run is due.</returns>
+    /// <returns>The answer with "given_up" (how many runs were given up since the game started), nil while no run is due.</returns>
     private RubyValue ReplayNext(RubyHash request)
     {
         Dictionary<string, string> values = StoryPlain.ThingTextsOf(request["values"]);
@@ -904,6 +905,7 @@ internal sealed partial class StoryTopics
             _refusals.Remove(entry.Id);
             _asked.Remove(entry.Id);
             answer["entry"] = entry.Write();
+            answer["given_up"] = _givenUp;
             return answer;
         }
 
@@ -972,10 +974,8 @@ internal sealed partial class StoryTopics
                     reads[missing] = string.Empty;
                 }
 
-                _log.Pend(entry, reads);
                 string lacking = $"it lacks the player's own {string.Join(", ", own.Missing)}, which could not be read";
-                Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {lacking}");
-                return new RubyHash { { "do", "pending" }, { "why", lacking } };
+                return Wait(entry, reads, lacking);
             }
 
             asked.UnionWith(own.Missing);
@@ -1011,8 +1011,30 @@ internal sealed partial class StoryTopics
             return new RubyHash { { "do", "done" }, { "why", why } };
         }
 
-        _log.Pend(entry, own.Reads);
-        Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {why}");
+        return Wait(entry, own.Reads, why);
+    }
+
+    /// <summary>
+    /// Keeps a run the player's values do not replay waiting for one of their own things it read,
+    /// or gives it up at once when none of them can change, so the catch-up pays its step from the
+    /// tables.
+    /// </summary>
+    /// <param name="entry">The run's entry.</param>
+    /// <param name="reads">The player's own things it read, each with the value read.</param>
+    /// <param name="why">Why it is not replayed.</param>
+    /// <returns>The answer: pending.</returns>
+    private RubyHash Wait(ReplayEntry entry, IReadOnlyDictionary<string, string> reads, string why)
+    {
+        if (_log.Pend(entry, reads))
+        {
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} waits, {why}");
+        }
+        else
+        {
+            _givenUp++;
+            Log.Write($"replay: entry {entry.Id} of {entry.Site} is not replayed, {why}, and nothing of the player's own it read can change, so it is given up; {GivenUpPay(entry)}");
+        }
+
         return new RubyHash { { "do", "pending" }, { "why", why } };
     }
 
@@ -1203,7 +1225,16 @@ internal sealed partial class StoryTopics
         if (request["reached"] is not RubyBool { Flag: true })
         {
             Dictionary<string, string> reads = StoryPlain.ThingTextsOf(request["reads"]);
-            if (request["failed"] is not RubyBool { Flag: true })
+            bool failed = request["failed"] is RubyBool { Flag: true };
+            if (!RunLog.CanWake(reads))
+            {
+                _log.GiveUp(entry);
+                _givenUp++;
+                Log.Write($"replay: entry {entry.Id} of {entry.Site} {(failed ? "failed" : "did not reach its step")} and nothing of the player's own it read can change, so it is given up; {GivenUpPay(entry)}");
+                return DoneAnswer(null);
+            }
+
+            if (!failed)
             {
                 _log.Pend(entry, reads);
                 Log.Write($"replay: entry {entry.Id} of {entry.Site} did not reach its step and waits");
@@ -1404,6 +1435,10 @@ internal sealed partial class StoryTopics
             {
                 _log = RunLog.Read(request["log"]);
                 Log.Write($"replay: read the log of the save, {_log.Steps.Count} steps, {_log.Pending.Count} runs waiting for the player's own things and {_log.Queued.Count} to take");
+                if (_log.JudgedAgain > 0)
+                {
+                    Log.Write($"replay: {_log.JudgedAgain} runs the save kept waiting on nothing of the player's own that can change are taken again under the current rules");
+                }
             }
             catch (RubyValueException ex)
             {

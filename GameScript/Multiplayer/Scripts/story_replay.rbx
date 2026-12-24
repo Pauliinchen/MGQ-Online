@@ -2,6 +2,7 @@
 #  story_replay.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-11-18: Took how many runs the DLL gave up from its answer of the run due too, so the catch-up's next look pays a run given up without its replay
 #      Paulinchen  2026-11-14: Ended a silent replay once it moved its key items, and stopped one still running after a quarter of a second
 #                            - Answered a choice that comes again in a silent replay with its next answer, so a menu that asks until its last ends
 #                            - Read what the player holds in a silent replay's checks the record lacks
@@ -491,6 +492,7 @@ module MGQ_MpStoryReplay
   def self.take(answer)
     return unless answer.is_a?(Hash) && (entry = answer["entry"])
 
+    @given_up = answer["given_up"] if answer["given_up"]
     start(answer["inputs"] ? entry.merge("inputs" => answer["inputs"]) : entry, answer["page"], answer["recorded"], answer["only"]) if answer["do"] == "replay"
     gain(entry, answer["items"]) if answer["do"] == "gain"
   end
@@ -621,7 +623,7 @@ module MGQ_MpStoryReplay
   # How many runs the DLL gave up since the game started, whose rewards and joins the catch-up's
   # next look gives, so a look whose question is the one kept still runs once it grew.
   #
-  # @return [Integer] The count, as a replay's end answered last.
+  # @return [Integer] The count, as the DLL answered last.
   def self.given_up
     @given_up
   end

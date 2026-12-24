@@ -2,7 +2,10 @@
 #  world_catchup_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-11-18: Checked that the story's values the catch-up sets are the multiplayer's own writes
+#      Paulinchen  2026-12-24: Checked that a boat with no water beside the player is asked for again only once they stand beside water
+#      Paulinchen  2026-11-18: Checked that a vehicle the tables give stands beside the player on a field map and waits off the map elsewhere
+#                            - Checked that the story's values the catch-up sets are the multiplayer's own writes
+#                            - Checked that a vehicle the tables give is placed by a later look without a lay or an audit, and once a replay was given up
 #      Paulinchen  2026-11-14: Checked that the catch-up gives an enchanted armor at the rarity its event gives it at
 #                            - Checked that the roster's growth goes over several frames, each within its slice, and is logged in one line
 #                            - Checked that every kind of action a look gives goes over several frames in its order, a story laid over the player's meanwhile followed after, each kind logged in one line
@@ -337,7 +340,21 @@ $game_variables[1001] = 26
 check("nor once its story is in another part", catchup.holds_story?, false)
 
 # The vehicles go as the DLL found the story: one no event gave yet leaves its map unless the
-# player rides it, one the story gave that stands on no map comes back to its start.
+# player rides it, one the tables give that stands on no map comes to stand beside the player on a
+# field map (#89, "Beside the player"). Map 2 is the field, land from x 2 east, the boat's water from
+# x 20 east.
+class Game_Map
+  # Answers whether the map is a field map.
+  def field?; @map_id == 2; end
+  # Answers whether a tile lies on the map.
+  def valid?(x, y); x >= 0 && y >= 0; end
+  # Answers whether Galda can land on a tile: land.
+  def airship_land_ok?(x, _y); x >= 2; end
+  # Answers whether the boat can sail a tile: the water in the east.
+  def boat_passable?(x, _y); x >= 20; end
+  # Answers the events on a tile: none.
+  def events_xy(_x, _y); []; end
+end
 # Answers the map a vehicle stands on.
 #
 # @param type [Symbol] The vehicle.
@@ -352,24 +369,70 @@ answers.set("catchup.check", "actions" => [["vehicles", [true, false, true]]])
 frames(1)
 relay({ "rev" => 26, "wrev" => 26, "p" => 9, "part" => "1" }, packed({ 1001 => 9 }))
 frames(40)
-check("Galda the story gave comes back to its start, the ship it has not given stays while the player rides it, the boat without a start stays off",
-      [$game_map.vehicle(:airship).spot, vehicle_map.call(:ship), vehicle_map.call(:boat)], [[2, 186, 1], 2, 0])
+check("Galda the tables give waits off the map while the player stands in a town, the ship it has not given stays while the player rides it",
+      [vehicle_map.call(:airship), vehicle_map.call(:ship), vehicle_map.call(:boat)], [0, 2, 0])
 $game_player.vehicle = nil
 frames(40)
 check("the ship leaves once the player got off, at the look at everything that follows",
       [vehicle_map.call(:ship), answers.asked("catchup.check").last["audit"]], [0, true])
+$game_map.map_id = 2
+seen = answers.asked("catchup.check").size
+lines = logged_lines { frames(40) }
+check("on the field the next look, owing Galda still, sets it on the nearest land beside the player, logged, and the boat with no water beside them stays off",
+      [answers.asked("catchup.check")[seen]["vehicles"], $game_map.vehicle(:airship).spot, vehicle_map.call(:boat),
+       lines.grep(/put the airship the story gave beside the player on map 2 \(2,0\)/).size], [true, [2, 2, 0], 0, 1])
 $game_map.vehicle(:airship).set_location(2, 237, 239)
 answers.set("catchup.check", "actions" => [["vehicles", [nil, nil, true]]])
 catchup.level_up
 frames(40)
 check("a Galda on a map stays where it is, and a ship only the world's log gave stays off the map, where a logged event left it",
       [$game_map.vehicle(:airship).spot, vehicle_map.call(:ship)], [[2, 237, 239], 0])
+# A replay given up whose step the tables pay (#89, Galda's landing): the next look asks for the
+# vehicles, with no story laid and no audit.
+$game_map.vehicle(:airship).set_location(0, 0, 0)
+answers.set("catchup.check", "actions" => [])
+frames(40)
+answers.set("catchup.check", "actions" => [["vehicles", [nil, nil, true]]])
+$replays_given_up += 1
+frames(40)
+check("a replay given up has the next look ask for the vehicles, which sets Galda beside the player",
+      [answers.asked("catchup.check").map { |request| request["vehicles"] }.include?(true), $game_map.vehicle(:airship).spot], [true, [2, 2, 0]])
 $game_map.vehicle(:airship).set_location(0, 0, 0)
 $game_player.vehicle = $game_map.vehicle(:airship)
 catchup.level_up
 frames(40)
 check("and one the player rides is never moved", vehicle_map.call(:airship), 0)
 $game_player.vehicle = nil
+
+# A boat the tables give with no water beside the player, as in a town: the looks go quiet, instead of
+# asking for the vehicles and logging it twice a second until the player finds water.
+new_game({ 1001 => 9 }, [], 40)
+answers.set("catchup.check") do |request|
+  { "actions" => request["audit"] || request["vehicles"] ? [["vehicles", [true, nil, nil]], ["join", 80, nil, "shared"], ["gifts"]] : [["gifts"]], "growth" => { "count" => 0 } }
+end
+# Moves the player to a tile and lets five looks pass.
+#
+# @param map_id [Integer] The map.
+# @param x [Integer] The tile's x.
+# @return [Array] How many looks asked for the vehicles, how many times changes were carried out, and
+#   the boat's map.
+stand = lambda do |map_id, x|
+  $game_map.map_id = map_id
+  $game_player.instance_variable_set(:@x, x)
+  asked = answers.asked("catchup.check").size
+  lines = logged_lines { frames(150) }
+  [answers.asked("catchup.check")[asked..-1].count { |request| request["vehicles"] }, lines.grep(/carrying out/).size, vehicle_map.call(:boat)]
+end
+frames(1)
+$game_map.map_id = 5
+relay({ "rev" => 27, "wrev" => 27, "p" => 9, "part" => "1" }, packed({ 1001 => 9 }))
+lines = logged_lines { frames(150) }
+check("the look at everything leaves the boat off, logged once, and carries out what follows it",
+      [vehicle_map.call(:boat), lines.grep(/left the boat the story gave on no map/).size, roster.include?(80)], [0, 1, true])
+check("no look asks for the boat again in the town, in another one nor inland on the field [asked, carried out, the boat's map]",
+      [stand.call(3, 1), stand.call(4, 1), stand.call(2, 5), stand.call(2, 6)], [[0, 0, 0]] * 4)
+check("beside water one look does, which sets it there, and none after", [stand.call(2, 18), $game_map.vehicle(:boat).spot, stand.call(2, 17)], [[1, 1, 2], [2, 20, 0], [0, 0, 2]])
+$game_player.instance_variable_set(:@x, 1)
 
 # A value the story sets of the player's own: the random encounters unless a page of the map that
 # applies now sets them the other way, and a place only on the map of the event that sets it.
