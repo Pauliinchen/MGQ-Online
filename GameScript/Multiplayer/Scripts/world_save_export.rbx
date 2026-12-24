@@ -2,6 +2,7 @@
 #  world_save_export.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Renamed the menu's command to Save copy, which fits the menu's width
 #      Paulinchen  2026-11-07: Greyed Copy to my game through disabled: until the world has a save
 #      Paulinchen  2026-11-06: Added Copy to my game to the game's menu through a patch of the UI layer, its message the layer's
 #      Paulinchen  2026-11-01: Added Copy to my game to the game's menu through the Mod Framework, showing how it went in its message
@@ -25,7 +26,7 @@
 # menu while a world is open. It must never interrupt the game, so every entry point rescues.
 module MGQ_MpSaveExport
   # The menu's command while a world is open, and the title of the message that shows how it went.
-  MENU_COMMAND = "Copy to my game"
+  MENU_COMMAND = "Save copy"
 
   # The menu command's id, which other mods' patches name as #mgq_online_save_export.
   MENU_ID = :mgq_online_save_export
@@ -89,7 +90,7 @@ module MGQ_MpSaveExport
     File.open(target, "wb") { |file| file.write(bytes) }
   end
 
-  # Adds Copy to my game to the game's menu, before Save: only while a world is open, and greyed
+  # Adds Save copy to the game's menu, before Save: only while a world is open, and greyed
   # out until the player saved in it. Picking it shows how the copy went in a message, and the
   # framework gives the menu back once the message closed.
   def self.add_to_menu
@@ -112,7 +113,7 @@ module MGQ_MpSaveExport
   #
   # @return [String] What happened, for the player.
   def self.export_open_world
-    log("Copy to my game chosen in the menu")
+    log("Save copy chosen in the menu")
     MGQ_MpWorld.open? ? export(MGQ_MpWorld.world) : "No world is open."
   end
 end

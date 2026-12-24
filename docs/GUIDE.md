@@ -150,7 +150,7 @@ The creator can change Max Players, Mods, *Shared Mod Settings*, *Turn off other
 - **Hidden worlds:** the creator copies the id with *Copy the world id* and sends it. The others pick *Add a hidden world* and type or paste it (Ctrl+V); **Enter** adds it, and the cursor lands on the world in their list ("\<name> was added to your list. Confirm to enter it."). *Remove from my list* takes it off again as long as you never entered it. Your game keeps the 50 worlds you added last.
 - **Favourites:** *Mark as a favourite* puts a world at the top of your list.
 - Your favourites and the hidden worlds you added are kept in `Patch\Multiplayer\Player.ini`.
-- **Taking a save home:** *Copy my latest save to my game* on a world you've played, or *Copy to my game* in the menu while you're in it (greyed until the world has a save of yours), copies that world's latest save into the first free slot of your own saves. Your own Library, medals and affection stay as they are.
+- **Taking a save home:** *Copy my latest save to my game* on a world you've played, or *Save copy* in the menu while you're in it (greyed until the world has a save of yours), copies that world's latest save into the first free slot of your own saves. Your own Library, medals and affection stay as they are.
 - **Deleting your saves:** *Delete my saves of it* removes your saves of a world from this PC. You'd start anew there, and need its password again.
 - **The creator** can remove a player, who can then no longer enter, or delete the world for everyone. MGQ Online's admins can edit and delete any world.
 
