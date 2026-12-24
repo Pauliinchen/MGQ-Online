@@ -2,6 +2,7 @@
 #  world_overview.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Logged why a player's menu did not open
 #      Paulinchen  2026-12-21: Named the Players keybind in the action wheel through the key name the Bar shows
 #                            - Put the four windows on the Mod Framework's Bar and closed the open one by the action wheel's keybind
 #                            - Opened each window by its own keybind while the Bar is off, where its page is there
@@ -699,21 +700,10 @@ module MGQ_MpWorldOverview
       choice[:tooltip] = option.refusal if option.refusal && !option.run
       choice
     end
-    refuse = lambda { |_choice, index| refused(options[index], player) }
+    refuse = lambda { |choice, place_or_why| log(MGQ_MpActions.menu_refusal(who(player), options, choice, place_or_why)) }
     UI.menu(choices, :beside => "##{PLAYERS_ID}", :row => place, :width => MENU_WIDTH, :on_refuse => refuse) do |_choice, index|
       index ? choose(options[index], player) : log("menu closed")
     end
-  end
-
-  # Logs why a greyed choice of a player's menu cannot be taken; the menu buzzed already and shows
-  # why as the choice's tooltip.
-  #
-  # @param option [MGQ_MpActions::Option, nil] The choice.
-  # @param row [Row] The player whose menu it is.
-  def self.refused(option, row)
-    return unless option
-
-    log("#{option.text} for #{who(row)} refused: #{option.refusal || 'no reason given'}")
   end
 
   # Names a player of the list for the log.

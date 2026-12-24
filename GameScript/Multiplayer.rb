@@ -11,6 +11,7 @@
 #                            - Stated its Title tag and the Mod Framework as its requirement in its code
 #                            - Dropped the Discord invite carried through the restart, since going back to the title no longer
 #                              starts the game again
+#      Paulinchen  2026-11-16: Loaded ui_target_frame.rbx last
 #      Paulinchen  2026-11-15: Loaded ui_party_frames.rbx after ui_party_box.rbx
 #                            - Loaded ui_quickslots.rbx after ui_bar.rbx
 #                            - Loaded ui_bar.rbx after ui_actions.rbx
@@ -242,6 +243,7 @@ module MGQ_Multiplayer
     battles_balance_pvp battles_pvp battles_pvp_backline battles_duel battles_team
     trade ui_trade
     world_overview world_overview_pages ui_party_box ui_party_frames ui_edge_arrows ui_raid_bar ui_raid_freeze ui_single_player ui_notices ui_bug_report
+    ui_target_frame
   ]
 
   # The scripts that load under the Mod Framework as the game starts: the log, the hooks, the

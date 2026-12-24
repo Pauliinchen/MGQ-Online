@@ -3,7 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-21: Kept the map's log to the room the Mod Framework's docked boxes leave, such as its Bar
-#      Paulinchen  2026-11-16: Kept the map chat's default place in the room the Bar leaves on any edge
+#      Paulinchen  2026-11-16: Built the name menu's choices through MGQ_MpActions.menu_of, which the Interaction menu shares
+#                            - Kept the map chat's default place in the room the Bar leaves on any edge
 #      Paulinchen  2026-11-15: Kept the map chat's place above the Bar
 #      Paulinchen  2026-11-11: Staged the scene for the chat's model only when it changes
 #      Paulinchen  2026-11-08: Gave its UI ids the mgq_online_ prefix
@@ -640,8 +641,7 @@ module MGQ_MpChat
     return log("no menu: the player of id #{id} left the world") unless peer
 
     name = MGQ_MpOverworldSync::Peers.label_of(peer) || peer.state["name"].to_s
-    whisper = MGQ_MpActions::Option.new("Whisper", lambda { MGQ_MpChat.take_view(MGQ_MpChat.call(WHISPER_TOPIC, peer.seat)) }, nil)
-    options = SceneManager.scene.is_a?(Scene_Map) ? MGQ_MpActions.peer_options(peer) + [whisper] : [whisper]
+    options = MGQ_MpActions.menu_of(peer, SceneManager.scene.is_a?(Scene_Map))
     choices = options.map { |option| { :text => option.text.to_s, :disabled => option.run.nil?, :tooltip => option.refusal } }
     menu = UI.menu(choices, :title => name, :at => :pointer) { |_choice, index| MGQ_MpChat.menu_taken(name, options, index) }
     return log("the menu of #{name} did not open: another menu is open") unless menu

@@ -2,6 +2,7 @@
 #  world_overview_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Checked that a player's menu that does not open is logged with why
 #      Paulinchen  2026-12-21: Checked a click on the badge's room beside the Players plate
 #                            - Checked the four windows on the Mod Framework's Bar, which covers its own buttons, keys, badge and slots
 #                            - Checked the key each window button shows on its box, rebound and unbound
@@ -462,6 +463,8 @@ check("confirm on a player opens their menu beside the row, greying what cannot 
       [[["Invite to party", true], ["Duel", false]], "Duels are not available right now.", ["#mgq_online_overview_players", 4]])
 refusing = logged_lines { pick.call(1, "refuse") }
 check("a greyed choice the player tries is logged with why", refusing.grep(/refused/), ["overview: Duel for Friend (seat 2) refused: Duels are not available right now."])
+unopened = logged_lines { $menu[1][:on_refuse].call(nil, "another menu is open") }
+check("a menu that does not open is logged with the framework's reason", unopened.grep(/overview: /), ["overview: menu of Friend (seat 2) did not open: another menu is open"])
 $party_answer = party_view("me-p", [], -1, "inviting" => true, "invite_ends" => 900, "targets" => ["friend"])
 pick.call(0, nil)
 $party_answer = nil

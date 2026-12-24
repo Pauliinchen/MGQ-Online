@@ -4,6 +4,7 @@
 #  Changelog:
 #      Paulinchen  2026-12-15: Checked that the hooks of an open world leave the game once the DLL heard that the world closed
 #                            - Read the player's state by its values
+#      Paulinchen  2026-11-15: Checked the hover outline around a player's ghost and followers, green for the party and light blue for the others
 #      Paulinchen  2026-11-11: Checked that a state field changed in place and a Float each reach the DLL once
 #      Paulinchen  2026-11-09: Checked that an outline drawn in an earlier look is freed once no follower shows it
 #      Paulinchen  2026-11-08: Played the DLL telling who stands near the player
@@ -514,11 +515,36 @@ MGQ_MpOverworldSync.tick
 MGQ_MpOverworld.update_ghosts
 check("a jump gathers the followers, as many as told", ghost.followers.map { |f| [f.x, f.y] }, [[24, 40]])
 
+# The hover outline: the pointer on a follower outlines its player's ghost and followers, in green
+# for a party member, until the pointer leaves. Stands in for UI.show, noting each outline shown in
+# $outlines and hiding it as its handle does.
+OutlineShown = Struct.new(:character, :color, :hidden) do
+  # Takes the outline away.
+  def hide(_options = {}); self.hidden = true; end
+end
+UI_LOOK.send(:alias_method, :show_in_layer, :show)
+$outlines = []
+UI_LOOK.send(:define_method, :show) { |_klass, params = {}| ($outlines << OutlineShown.new(params[:character], params[:outline_color], false)).last }
+follower = ghost.followers.first
+MGQ_MpOverworld.hovered(follower, :hover)
+check("the ghosts and followers on the map are listed for the hover, and the pointer on a member's follower outlines the ghost and the follower in green",
+      [MGQ_MpOverworld.hover_targets.include?(follower), $outlines.map { |shown| [shown.character, shown.color] }],
+      [true, [[ghost, :mgq_online_party_outline], [follower, :mgq_online_party_outline]]])
+MGQ_MpOverworld.hovered(follower, :leave)
+check("and the outline goes as the pointer leaves", $outlines.map(&:hidden), [true, true])
+UI_LOOK.send(:alias_method, :show, :show_in_layer)
+
 $party_answer = party_view(nil)
 take_choice(LEAVE)
 $party_answer = nil
 MGQ_MpOverworld.update_ghosts
 check("a stranger's ghost has no followers", ghost.followers, [])
+$outlines = []
+UI_LOOK.send(:define_method, :show) { |_klass, params = {}| ($outlines << OutlineShown.new(params[:character], params[:outline_color], false)).last }
+MGQ_MpOverworld.hovered(ghost, :hover)
+MGQ_MpOverworld.hovered(ghost, :leave)
+UI_LOOK.send(:alias_method, :show, :show_in_layer)
+check("another player's ghost is outlined in light blue", $outlines.map { |shown| [shown.character, shown.color] }, [[ghost, :mgq_online_non_party_outline]])
 check("leaving asks the DLL", [$party_calls.last, MGQ_MpCoop::Party.id], [["leave", "the player chose it"], nil])
 check("no party to leave", option(LEAVE), ["Leave the party", false])
 

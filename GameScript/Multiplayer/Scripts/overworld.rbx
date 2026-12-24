@@ -3,6 +3,8 @@
 #
 #  Changelog:
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
+#      Paulinchen  2026-11-16: Handed left and right clicks on another player's ghost and followers and clicks beside them to the Target frame
+#      Paulinchen  2026-11-15: Outlined another player's ghost and followers while the pointer rests on them, green for the party and light blue for the others
 #      Paulinchen  2026-11-09: Freed an outline drawn in an earlier look once no follower shows it
 #      Paulinchen  2026-11-08: Gave its UI ids the mgq_online_ prefix
 #      Paulinchen  2026-11-06: Read the colors of a follower's outline in the player's look through UI.color_now
@@ -198,6 +200,7 @@ module MGQ_MpOverworld
         log("hid the ghost of #{MGQ_MpOverworldSync.who(peer)}: #{peer.away ? 'their connection is down' : "they are on map #{peer.state['map']}, the player on #{map}"}")
       end
     end
+    list_hover_targets
   rescue => e
     log_once(:ghosts, "ghost update failed: #{e.class}: #{e.message}")
   end
@@ -756,6 +759,224 @@ module MGQ_MpOverworld
   end
 end
 
+# The hover outline: while the pointer rests on another player's ghost or one of its followers,
+# where a click would reach it, a 1 px line in the party's or the other players' color runs around
+# the ghost and its followers. The Mod Framework tells which listed character the pointer rests on
+# (UI::Game.on_character with :hover); the outline is a hud that follows each character, holding
+# the outline picture of its frame.
+module MGQ_MpOverworld
+  # The outline's color around a party member's group: bright green.
+  PARTY_OUTLINE = :mgq_online_party_outline
+
+  # The outline's color around another player's group: light blue.
+  NON_PARTY_OUTLINE = :mgq_online_non_party_outline
+
+  # The outlines' colors, as UI.color adds them.
+  HOVER_COLORS = { PARTY_OUTLINE => [96, 255, 96], NON_PARTY_OUTLINE => [128, 208, 255] }
+
+  # The registration's id with the framework's map characters.
+  HOVER_ID = :mgq_online_players
+
+  # Outline pictures kept at most, one per sprite sheet, frame and color; the one used longest ago
+  # goes first.
+  MOST_OUTLINES = 64
+
+  # The ghosts and followers on this map, which the hover takes; and their players by character.
+  @hover_targets = []
+  @hover_owners = {}
+
+  # The handles of the outlines shown.
+  @outlined = []
+
+  # The outline pictures, by sheet, index, pattern, direction and color, the longest unused first.
+  @outline_pictures = {}
+
+  # Lists the ghosts on this map and their followers for the hover, and which player each is.
+  # Called after the ghosts moved every frame.
+  def self.list_hover_targets
+    owners = {}
+    ghosts.each do |peer|
+      owners[peer.ghost] = peer
+      peer.ghost.followers.each { |follower| owners[follower] = peer }
+    end
+    @hover_owners = owners
+    @hover_targets = owners.keys
+  end
+
+  # Tells whose ghost or follower a character on this map is.
+  #
+  # @param character [Game_Character, nil] The character.
+  # @return [MGQ_MpOverworldSync::Peers::Peer, nil] The player, nil for none.
+  def self.owner_of(character)
+    character ? @hover_owners[character] : nil
+  end
+
+  # Lists the characters the hover takes, kept up to date as the ghosts move.
+  #
+  # @return [Array<Game_Character>] The ghosts and their followers on this map.
+  def self.hover_targets
+    @hover_targets
+  end
+
+  # Follows the framework's hover: outlines the group of the player whose ghost or follower the
+  # pointer came onto, and takes the outline away as it leaves.
+  #
+  # @param character [Game_Character] The ghost or the follower.
+  # @param how [Symbol] :hover or :leave.
+  def self.hovered(character, how)
+    case how
+    when :hover then outline_group(@hover_owners[character])
+    when :leave then hide_outlines
+    end
+  rescue => e
+    log_once(:hovered, "the hover outline failed: #{e.class}: #{e.message}")
+  end
+
+  # Shows the outline around a player's ghost and their followers.
+  #
+  # @param peer [MGQ_MpOverworldSync::Peers::Peer, nil] The player, nil for none.
+  def self.outline_group(peer)
+    hide_outlines
+    return unless peer && peer.ghost
+
+    color = peer.ghost.member ? PARTY_OUTLINE : NON_PARTY_OUTLINE
+    @outlined = ([peer.ghost] + peer.ghost.followers).map { |each| UI.show(HoverOutline, :character => each, :outline_color => color) }.compact
+    @outlines_shown = @outlines_shown.to_i + 1
+  end
+
+  # Takes every outline shown away at once.
+  def self.hide_outlines
+    @outlined.each { |handle| handle.hide(:at_once => true) }
+    @outlined = []
+  end
+
+  # Logs how many outlines the map showed as it ends, and takes them away.
+  def self.map_ends
+    hide_outlines
+    log("hover outlines shown on map #{$game_map.map_id}: #{@outlines_shown}") if @outlines_shown
+    @outlines_shown = nil
+  end
+
+  # Tells the frame a character shows now, which its outline follows.
+  #
+  # @param character [Game_Character] The character.
+  # @return [Array] Its sprite's file and index, its pattern and its direction.
+  def self.frame_of(character)
+    [character.character_name.to_s, character.character_index.to_i, character.pattern.to_i, character.direction.to_i]
+  end
+
+  # Gives the outline picture of a frame in a color: the transparent pixels next to an opaque one of
+  # the frame, on a picture 1 px larger on every side, made once and kept.
+  #
+  # @param frame [Array] The frame, see frame_of.
+  # @param name [Symbol] The color's name, see HOVER_COLORS.
+  # @return [Bitmap, nil] The picture, nil when the sprite cannot be read.
+  def self.outline_picture(frame, name)
+    color = UI.color_now(name)
+    key = frame + [color.red, color.green, color.blue]
+    picture = @outline_pictures.delete(key) || draw_outline(frame, color)
+    return nil unless picture
+
+    @outline_pictures[key] = picture
+    @outline_pictures.delete(@outline_pictures.keys.first).dispose while @outline_pictures.size > MOST_OUTLINES
+    picture
+  rescue => e
+    log_once([:outline_picture, frame[0]], "drawing the hover outline of #{frame[0]} failed: #{e.class}: #{e.message}")
+    nil
+  end
+
+  # Draws the outline picture of a frame.
+  #
+  # @param frame [Array] The frame, see frame_of.
+  # @param color [Color] The line's color.
+  # @return [Bitmap] The picture.
+  def self.draw_outline(frame, color)
+    name, index, pattern, direction = frame
+    sheet = Cache.character(name)
+    single = name[/^[\!\$]./].to_s.include?("$")
+    width = sheet.width / (single ? 3 : 12)
+    height = sheet.height / (single ? 4 : 8)
+    left = (index % 4 * 3 + pattern) * width
+    top = (index / 4 * 4 + (direction - 2) / 2) * height
+    opaque = Array.new(height) { |y| Array.new(width) { |x| sheet.get_pixel(left + x, top + y).alpha > 0 } }
+    filled = lambda { |x, y| x >= 0 && y >= 0 && x < width && y < height && opaque[y][x] }
+    picture = Bitmap.new(width + 2, height + 2)
+    (-1..height).each do |y|
+      (-1..width).each do |x|
+        next if filled.call(x, y)
+
+        picture.set_pixel(x + 1, y + 1, color) if filled.call(x - 1, y) || filled.call(x + 1, y) || filled.call(x, y - 1) || filled.call(x, y + 1)
+      end
+    end
+    picture
+  end
+
+  # The outline around one character: a hud on the character that follows it, holding the outline
+  # picture of the frame it shows.
+  class HoverOutline < UI::Component
+    # The character.
+    param :character
+
+    # The color's name, see HOVER_COLORS.
+    param :outline_color
+
+    watch { MGQ_MpOverworld.frame_of(character) }
+
+    # Describes the outline.
+    def render
+      hud follow: character, side: :middle, shown_in: [Scene_Map], frame: false, padding: 0, mouse: :none, fade: false do
+        outline_line frame: MGQ_MpOverworld.frame_of(character), outline_color: outline_color
+      end
+    end
+  end
+
+  # The outline picture of a frame, drawn by hand.
+  class OutlineLine < UI::Drawn
+    # The frame, see MGQ_MpOverworld.frame_of.
+    param :frame
+
+    # The color's name, see HOVER_COLORS.
+    param :outline_color
+
+    # Takes the picture's size.
+    #
+    # @param _width [Integer, nil] The room's width.
+    # @param _height [Integer, nil] The room's height.
+    # @return [Array<Integer>] The picture's width and height, none while it cannot be drawn.
+    def measure(_width, _height)
+      picture = MGQ_MpOverworld.outline_picture(frame, outline_color)
+      picture ? [picture.width, picture.height] : [0, 0]
+    end
+
+    # Draws the picture in its place.
+    #
+    # @param bitmap [Bitmap] The game's picture it draws on.
+    # @param rect [Rect] Its place.
+    def draw(bitmap, rect)
+      picture = MGQ_MpOverworld.outline_picture(frame, outline_color)
+      bitmap.blt(rect.x, rect.y, picture, picture.rect) if picture
+    end
+  end
+end
+
+# The hover and the clicks on the ghosts, through the Mod Framework's map characters, and its
+# colors: a left click selects the player in the Target frame, a right click opens their
+# Interaction menu and a left click beside them all ends the selection (ui_target_frame.rbx).
+
+begin
+  MGQ_MpOverworld::HOVER_COLORS.each { |name, rgb| Mod_Framework::UI.color(name, rgb) }
+  Mod_Framework::UI::Game.on_character(MGQ_MpOverworld::HOVER_ID, :takes => [:hover, :click, :right_click, :miss],
+                                       :characters => lambda { MGQ_MpOverworld.hover_targets }) do |character, how|
+    if how == :hover || how == :leave
+      MGQ_MpOverworld.hovered(character, how)
+    elsif defined?(MGQ_MpTargetFrame)
+      MGQ_MpTargetFrame.take(MGQ_MpOverworld.owner_of(character), how, character)
+    end
+  end
+rescue => e
+  MGQ_MpOverworld.log("hover FAILED: #{e.class}: #{e.message}")
+end
+
 # Game hooks, through core_hooks.rbx.
 
 begin
@@ -791,6 +1012,9 @@ begin
 
     peers.each { |peer| (@mgq_mp_ghosts[peer.ghost] ||= Sprite_Character.new(viewport, peer.ghost)).update }
   end
+
+  # As the map ends, the hover outlines go and their count is logged.
+  MGQ_MpHooks.after(Scene_Map, :terminate, "overworld") { MGQ_MpOverworld.map_ends }
 
   MGQ_MpHooks.before(Spriteset_Map, :dispose, "overworld") do
     (@mgq_mp_ghosts || {}).each_value { |sprite| sprite.dispose }

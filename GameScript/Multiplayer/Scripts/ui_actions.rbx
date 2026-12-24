@@ -2,6 +2,8 @@
 #  ui_actions.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Told why another player's menu did not open or refused a greyed choice, for the menus' logs
+#      Paulinchen  2026-11-16: Listed another player's menu as the map shows it, the player menu then Whisper, for the chat and the Interaction menu
 #      Paulinchen  2026-11-07: Greyed a wheel choice that cannot be taken through disabled:
 #      Paulinchen  2026-11-06: Named the line's color by its name in the player's look
 #                            - Built the action wheel as a wheel of the Mod Framework's UI layer, its hotkey declared on its class
@@ -194,6 +196,32 @@ module MGQ_MpActions
   # @return [Array<Option>] The choices, none when no script offers anything.
   def self.peer_options(peer)
     @offers.map { |offers| offers.peer_option(peer) }.compact
+  end
+
+  # Lists the choices of another player's menu as the chat's name menu and the Interaction menu
+  # show it: what every script offers with them, then Whisper.
+  #
+  # @param peer [MGQ_MpOverworldSync::Peers::Peer] The other player.
+  # @param offers [Boolean] Whether the scripts' offers come first; off the map only Whisper shows.
+  # @return [Array<Option>] The choices, Whisper last.
+  def self.menu_of(peer, offers = true)
+    whisper = Option.new("Whisper", lambda { MGQ_MpChat.take_view(MGQ_MpChat.call(MGQ_MpChat::WHISPER_TOPIC, peer.seat)) }, nil)
+    (offers ? peer_options(peer) : []) + [whisper]
+  end
+
+  # Words for the log what UI.menu tells the on_refuse of a player's menu: a greyed choice the
+  # player tried to take, or that the menu did not open.
+  #
+  # @param name [String] The player whose menu it is.
+  # @param options [Array<Option>] The menu's choices.
+  # @param choice [Hash, nil] The choice tried, nil for a menu that did not open.
+  # @param place_or_why [Integer, String] The choice's place, or why the menu did not open.
+  # @return [String] The line.
+  def self.menu_refusal(name, options, choice, place_or_why)
+    return "menu of #{name} did not open: #{place_or_why}" unless choice
+
+    option = options[place_or_why]
+    "#{option.text} for #{name} refused: #{option.refusal || 'no reason given'}"
   end
 
   # Lists the choices of the player's own menu, such as leaving the party.
