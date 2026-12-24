@@ -2,6 +2,7 @@
 #  battles_coop_hotjoin.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Placed the enemies a player brings on the battle's own screen, whatever the UI Size
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #                            - Took the party members' offers as the DLL tells them once they changed
@@ -79,9 +80,6 @@ module MGQ_MpBattlesHotjoin
 
   # Width of an enemy's picture when this game cannot measure it.
   DEFAULT_WIDTH = 160
-
-  # Width of the battle screen when this game cannot read it.
-  SCREEN_WIDTH = 640
 
   # What marks a fallen enemy where the troop's enemies a message carries mark hidden ones, see
   # late_entries.
@@ -821,15 +819,6 @@ module MGQ_MpBattlesHotjoin
     DEFAULT_WIDTH
   end
 
-  # Reads the battle screen's width.
-  #
-  # @return [Integer] The width, SCREEN_WIDTH when unknown.
-  def self.screen_width
-    Graphics.width
-  rescue
-    SCREEN_WIDTH
-  end
-
   # Turns the battle the player fights alone live for the players taken in, once one of them
   # joined, before the command phase opens: the player hosts it, the multiplayer rules on, the
   # player's squad as the party's first player, the battle streamed. Called as a command phase
@@ -1018,7 +1007,7 @@ module MGQ_MpBattlesHotjoin
       [enemy.enemy_id, enemy.screen_x, shown ? enemy_width(enemy) : 0, enemy.hidden? ? true : false, fallen?(enemy)]
     end
     request = { "bid" => bid, "troop" => troop, "queued" => queued_enemies.map { |id, x, _y, _mark| [id, x, id_width(id)] },
-                "entries" => entries.map { |id, _x, y, _mark| [id, y, id_width(id)] }, "screen" => screen_width }
+                "entries" => entries.map { |id, _x, y, _mark| [id, y, id_width(id)] }, "screen" => Mod_Framework::Screen::LOGICAL_WIDTH }
     request["widths"] = widths unless widths == :kept
     placed = Array(MGQ_Multiplayer::Bridge.call(PLACE_TOPIC, request)).map { |id, x, y| [id, x, y, 0] }
     dropped = entries.drop(placed.size)
