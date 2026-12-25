@@ -2,6 +2,7 @@
 #  ui_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Looked for a starting event without a list of the map's events made on every frame
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Kept the frozen fight's own events alone from starting, as a fight holds no story value whose writers it would keep
 #      Paulinchen  2026-11-11: Looked at the frozen fights afresh for a start only once the world's list or the player's own records changed
@@ -585,11 +586,11 @@ module MGQ_MpRaidFreezeUi
   #
   # @param map [Game_Map] The map.
   def self.block_starts(map)
-    starting = map.events.values.select { |event| event.starting }
-    return if starting.empty?
+    shown = nil
+    map.events.each_value do |event|
+      next unless event.starting
 
-    shown = blocking(true)
-    starting.each do |event|
+      shown ||= blocking(true)
       tableau, reason = blocker_of(event, shown)
       next unless tableau
 

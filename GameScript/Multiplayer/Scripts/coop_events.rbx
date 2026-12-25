@@ -2,6 +2,7 @@
 #  coop_events.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-24: Looked for a starting event without a list of the map's events made on every frame
 #      Paulinchen  2026-12-23: Told the DLL how long a page of the leader's story has shown whole, which its reading time counts from
 #      Paulinchen  2026-12-15: Asked the Mod Framework which common event starts by itself now, in place of a search through all of them every frame
 #                            - Took the hooks that do nothing without an open world out of the game's methods meanwhile
@@ -1957,7 +1958,7 @@ begin
   # Before the map starts the event that is starting, every one that is story the leader's game
   # plays is left out, and the one guard of the game's flow puts back what it would have.
   MGQ_MpHooks.before(Game_Map, :setup_starting_map_event, "coop_events", :world => true) do
-    @events.values.each do |event|
+    @events.each_value do |event|
       next unless event.starting && MGQ_MpCoopEvents.hand_over(event)
 
       event.clear_starting_flag
