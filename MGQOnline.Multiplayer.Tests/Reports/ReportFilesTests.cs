@@ -2,6 +2,7 @@
 //  ReportFilesTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Checked that the newest crash reports go along, from before the game's start too
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-10-30: Dropped the check of how sizes read
 //      Paulinchen  2026-10-15: Checked that only the newest log of each type goes along
@@ -273,18 +274,38 @@ public sealed class ReportFilesTests : IDisposable
     }
 
     /// <summary>
+    /// Asserts that the newest three crash reports go along, those from before the game's start too, as the game closed by a crash is started again before the player reports it.
+    /// </summary>
+    [Fact]
+    public void Build_TakesTheNewestCrashReportsFromBeforeTheStartToo()
+    {
+        Write(@"Logs\Crashes\2026-10-08 20-00-00.txt", "oldest\r\n", Since.AddDays(-3));
+        Write(@"Logs\Crashes\2026-10-10 20-00-00.txt", "yesterday\r\n", Since.AddDays(-1));
+        Write(@"Logs\Crashes\2026-10-11 11-59-00.txt", "just before\r\n", Since.AddMinutes(-1));
+        Write(@"Logs\Crashes\2026-10-11 12-05-00.txt", "this session\r\n", Since.AddMinutes(5));
+
+        var files = ReportFiles.Build(Page, null, _game, Since);
+
+        Assert.Equal(
+            ["report.md", "Crashes/2026-10-10 20-00-00.txt", "Crashes/2026-10-11 11-59-00.txt", "Crashes/2026-10-11 12-05-00.txt", "mods.txt"],
+            files.Select(file => file.Name));
+        Assert.Equal("just before\r\n", Unpack(files[2]));
+        Assert.Contains("(Crashes/2026-10-11%2012-05-00.txt) - 1 KB\n", Unpack(files[0]));
+    }
+
+    /// <summary>
     /// Asserts that a log is named by its file name cleaned to the characters the relay takes, starting with a letter or digit, at most 120 characters with its folder, and unique regardless of case.
     /// </summary>
     [Fact]
-    public void LogName_CleansAndKeepsNamesUnique()
+    public void NameIn_CleansAndKeepsNamesUnique()
     {
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        Assert.Equal("Logs/Multiplayer __1 (a).log", ReportFiles.LogName(@"C:\Game\Logs\Multiplayer ä#1 (a).LOG", taken));
-        Assert.Equal("Logs/log_hidden.txt", ReportFiles.LogName(@"C:\Game\Logs\_hidden.txt", taken));
-        Assert.Equal("Logs/multiplayer __1 (a) (2).log", ReportFiles.LogName(@"C:\Game\Logs\multiplayer ä#1 (a).log", taken));
+        Assert.Equal("Logs/Multiplayer __1 (a).log", ReportFiles.NameIn("Logs", @"C:\Game\Logs\Multiplayer ä#1 (a).LOG", taken));
+        Assert.Equal("Logs/log_hidden.txt", ReportFiles.NameIn("Logs", @"C:\Game\Logs\_hidden.txt", taken));
+        Assert.Equal("Logs/multiplayer __1 (a) (2).log", ReportFiles.NameIn("Logs", @"C:\Game\Logs\multiplayer ä#1 (a).log", taken));
 
-        var longName = ReportFiles.LogName($@"C:\Game\Logs\{new string('x', 200)}.log", taken);
+        var longName = ReportFiles.NameIn("Logs", $@"C:\Game\Logs\{new string('x', 200)}.log", taken);
         Assert.Equal(120, longName.Length);
         Assert.EndsWith("x.log", longName, StringComparison.Ordinal);
     }

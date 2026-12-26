@@ -2,6 +2,7 @@
 #  ui_bug_report.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Named the crash reports among what the logs' checkbox attaches
 #      Paulinchen  2026-12-24: Laid the form with the dialogs, above a dialog open in the menu it is asked for in
 #                            - Handed the DLL the screenshot's real size, which a UI size of its own makes larger than the game's
 #      Paulinchen  2026-12-15: Told the DLL the scene in front and the hotkey as they change instead of every frame
@@ -76,7 +77,7 @@ module MGQ_MpBugReport
   SCREENSHOT_HINT = "The screen as it was when you opened the report. Only the developer sees it."
 
   # What the help line says while the focus is on the logs' checkbox.
-  LOGS_HINT = "The mod's logs of this game session and the list of your mods. Only the developer sees them."
+  LOGS_HINT = "This session's logs, the last crash reports and your mods. Only the developer sees them."
 
   # What the help line says while the focus is on the send button.
   SEND_HINT = "Sends the report. Title and text become a public issue on GitHub."

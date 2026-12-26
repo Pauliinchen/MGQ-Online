@@ -2,6 +2,7 @@
 //  ReportFiles.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Sent the newest crash reports of the Mod Framework along
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-10-15: Sent only the newest log of each type
 //      Paulinchen  2026-10-11: Left a file out of mods.txt that is gone by the time it is read
@@ -23,8 +24,8 @@ namespace MGQOnline.Multiplayer.Reports;
 
 /// <summary>
 /// Puts a bug report's files together as the relay commits them, each readable on its own:
-/// <c>report.md</c> as their index, the screenshot, and on request the newest log of each type,
-/// <c>errors.txt</c> and <c>mods.txt</c>, a list of the Patch folder. Text files go gzipped.
+/// <c>report.md</c> as their index, the screenshot, and on request the newest log of each type, the
+/// newest crash reports, <c>errors.txt</c> and <c>mods.txt</c>, a list of the Patch folder. Text files go gzipped.
 /// </summary>
 internal static class ReportFiles
 {
@@ -42,6 +43,17 @@ internal static class ReportFiles
     /// The folder of the logs in a report, as in the game folder.
     /// </summary>
     private const string LogsFolder = "Logs";
+
+    /// <summary>
+    /// The folder of the crash reports: in the game's logs folder, and of its own in a report, since
+    /// the relay takes one folder before a file's name.
+    /// </summary>
+    private const string CrashesFolder = "Crashes";
+
+    /// <summary>
+    /// The most crash reports that go along.
+    /// </summary>
+    private const int MaxCrashes = 3;
 
     /// <summary>
     /// The longest name of a file the relay takes, its folder included.
@@ -82,7 +94,7 @@ internal static class ReportFiles
     /// <param name="gameFolder">The game folder whose logs, <c>errors.txt</c> and Patch folder go in; <see langword="null"/> without logs.</param>
     /// <param name="since">The logs and <c>errors.txt</c> go in when written at or after it, in UTC.</param>
     /// <param name="limits">The limits; <see langword="null"/> for the relay's.</param>
-    /// <returns>The files in the order the body carries them: <c>report.md</c>, the screenshot, the logs, <c>errors.txt</c>, <c>mods.txt</c>.</returns>
+    /// <returns>The files in the order the body carries them: <c>report.md</c>, the screenshot, the logs, the crash reports, <c>errors.txt</c>, <c>mods.txt</c>.</returns>
     public static IReadOnlyList<ReportFile> Build(ReportPage page, byte[]? screenshot, string? gameFolder, DateTime since, ReportLimits? limits = null)
     {
         limits ??= ReportLimits.Relay;
@@ -93,19 +105,26 @@ internal static class ReportFiles
         {
             var errors = Path.Combine(gameFolder, ErrorsFile);
             var hasErrors = File.Exists(errors) && File.GetLastWriteTimeUtc(errors) >= since;
-            var room = limits.Files - 2 - (screenshot != null ? 1 : 0) - (hasErrors ? 1 : 0);
-            var logs = RecentLogs(Path.Combine(gameFolder, LogsFolder), since);
+            var logsFolder = Path.Combine(gameFolder, LogsFolder);
+            var crashes = NewestCrashes(Path.Combine(logsFolder, CrashesFolder));
+            var room = limits.Files - 2 - (screenshot != null ? 1 : 0) - (hasErrors ? 1 : 0) - crashes.Count;
+            var logs = RecentLogs(logsFolder, since);
 
             foreach (var log in logs.Skip(Math.Max(0, room)))
             {
-                leftOut.Add((LogName(log, []), $"left out, a report carries at most {limits.Files} files"));
+                leftOut.Add((NameIn(LogsFolder, log, []), $"left out, a report carries at most {limits.Files} files"));
             }
 
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var log in logs.Take(Math.Max(0, room)).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             {
-                AddFile(parts, leftOut, LogName(log, names), log, File.GetLastWriteTimeUtc(log), limits);
+                AddFile(parts, leftOut, NameIn(LogsFolder, log, names), log, File.GetLastWriteTimeUtc(log), limits);
+            }
+
+            foreach (var crash in crashes)
+            {
+                AddFile(parts, leftOut, NameIn(CrashesFolder, crash, names), crash, DateTime.MaxValue, limits);
             }
 
             if (hasErrors)
@@ -296,12 +315,13 @@ internal static class ReportFiles
     }
 
     /// <summary>
-    /// Names a log in the report: in the Logs folder, its name cleaned to what the relay takes and made unique.
+    /// Names a log or crash report in the report, its name cleaned to what the relay takes and made unique.
     /// </summary>
-    /// <param name="path">The log's path.</param>
+    /// <param name="folder">Its folder in the report.</param>
+    /// <param name="path">The file's path.</param>
     /// <param name="taken">The names given so far, compared regardless of case; the name is added.</param>
     /// <returns>The name, such as <c>Logs/Multiplayer 2026-10-11 20-19-33.log</c>.</returns>
-    internal static string LogName(string path, HashSet<string> taken)
+    internal static string NameIn(string folder, string path, HashSet<string> taken)
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
         var stem = new string(Path.GetFileNameWithoutExtension(path).Select(character => char.IsAsciiLetterOrDigit(character) || character is ' ' or '.' or '_' or '(' or ')' or '+' or '-' ? character : '_').ToArray());
@@ -311,12 +331,12 @@ internal static class ReportFiles
             stem = $"log{stem}";
         }
 
-        var room = MaxNameLength - LogsFolder.Length - 1 - extension.Length;
+        var room = MaxNameLength - folder.Length - 1 - extension.Length;
 
         for (var number = 1; ; number++)
         {
             var suffix = number == 1 ? string.Empty : $" ({number.ToString(CultureInfo.InvariantCulture)})";
-            var name = $"{LogsFolder}/{stem[..Math.Min(stem.Length, room - suffix.Length)]}{suffix}{extension}";
+            var name = $"{folder}/{stem[..Math.Min(stem.Length, room - suffix.Length)]}{suffix}{extension}";
 
             if (taken.Add(name))
             {
@@ -385,6 +405,19 @@ internal static class ReportFiles
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .DistinctBy(LogType, StringComparer.OrdinalIgnoreCase)
                 .ToList()
+            : [];
+
+    /// <summary>
+    /// Lists the newest crash reports, the oldest of them first.
+    /// </summary>
+    /// <remarks>
+    /// They go in from before the game's start too, since a player whose game closed reports it after starting it again.
+    /// </remarks>
+    /// <param name="folder">The folder of the crash reports.</param>
+    /// <returns>Their paths, at most <see cref="MaxCrashes"/>, none when the folder is missing.</returns>
+    private static List<string> NewestCrashes(string folder) =>
+        Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder, "*.txt").OrderByDescending(File.GetLastWriteTimeUtc).Take(MaxCrashes).Reverse().ToList()
             : [];
 
     /// <summary>
