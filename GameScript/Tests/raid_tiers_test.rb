@@ -360,7 +360,10 @@ end
 # @return [Hash] The fields.
 def event_invite(troop)
   $game_map.interpreter.instance_variable_set(:@event_id, 7)
-  MGQ_MpRaidTiers.in_map { MGQ_MpRaidTiers.at_command { MGQ_MpRaidTiers.invite_fields(troop) } }
+  MGQ_MpRaidTiers.at_command = true
+  MGQ_MpRaidTiers.in_map { MGQ_MpRaidTiers.invite_fields(troop) }
+ensure
+  MGQ_MpRaidTiers.at_command = false
 end
 
 # Has the relay, or someone else, push a Classic world's raid bosses.

@@ -2,6 +2,7 @@
 #  coop_scene.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Noted the interpreter whose update runs before and after it, not around it
 #      Paulinchen  2026-12-21: Named what the guard lays beneath the leader's scene apart from the number of its state
 #      Paulinchen  2026-12-20: Let go of an interpreter whose update raised, so a game the crash guard rescued tells the story's changes as before
 #                            - Told the guard the state beneath the leader's scene, its number and whether the scene hid or showed the character
@@ -190,20 +191,22 @@ module MGQ_MpCoopScene
   LOG_TAG = "co-op scene"
 
   # Notes the interpreter whose commands run while its update runs, which tells whether a change of
-  # a picture or the screen is the story's. Wraps every interpreter's update.
+  # a picture or the screen is the story's. Called before every interpreter's update.
   #
   # The update tells interpreters apart, not the command, since a called common event runs inside its
-  # caller's update and a command may wait frames before it runs, as while the party gathers. An
-  # update that raises lets go of its interpreter too, as the crash guard lets the game go on.
+  # caller's update and a command may wait frames before it runs, as while the party gathers.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
-  # @yield The update.
-  # @return [Object] What the update returns.
   def self.updating(interpreter)
     @updating.push(interpreter)
-    yield
-  ensure
-    @updating.pop
+  end
+
+  # Lets go of the interpreter whose update ended, also of one that raised, as the crash guard lets
+  # the game go on. Called after every interpreter's update.
+  #
+  # @param interpreter [Game_Interpreter] The interpreter.
+  def self.updated(interpreter)
+    @updating.pop if @updating.last.equal?(interpreter)
   end
 
   # Reports whether the leader's story makes the change happening now: the map's main event, or a
@@ -1133,7 +1136,8 @@ end
 # Game hooks shared with other scripts, through core_hooks.rbx.
 
 begin
-  MGQ_MpHooks.around(Game_Interpreter, :update, "coop_scene", :lend => true) { |interpreter, _args, original| MGQ_MpCoopScene.updating(interpreter) { original.call } }
+  MGQ_MpHooks.before(Game_Interpreter, :update, "coop_scene") { MGQ_MpCoopScene.updating(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :update, "coop_scene", :paired => true) { MGQ_MpCoopScene.updated(self) }
 
   MGQ_MpCoopScene::PICTURE_METHODS.each do |name|
     MGQ_MpHooks.before(Game_Picture, name, "coop_scene", :world => true) { |*args| MGQ_MpCoopScene.picture(self, name, args) }

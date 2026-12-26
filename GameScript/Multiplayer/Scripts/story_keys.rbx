@@ -2,6 +2,7 @@
 #  story_keys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Kept each interpreter's running commands before and after its update, not around it
 #      Paulinchen  2026-12-21: Told the DLL of a run that changed no shared key but answered a choice
 #                            - Handed over a run that changed no shared key when the DLL finds it at a reward site, as the first camp's tent
 #      Paulinchen  2026-12-20: Dropped the held writes of an event the crash guard ended
@@ -245,6 +246,10 @@ module MGQ_MpStoryKeys
 
   # The place each of those commands started at, in the same order.
   @indexes = []
+
+  # Each interpreter whose update runs now, the innermost last, with the @running and @indexes its
+  # update put aside.
+  @outer = []
 
   # The running interpreters and their places of each interpreter whose update a wait left, by its
   # object id.
@@ -521,18 +526,24 @@ module MGQ_MpStoryKeys
     @origin = outer
   end
 
-  # Keeps the stack of running interpreters of the interpreter whose update runs, apart from those of
-  # the others: a wait inside a command leaves the update with the command still running.
+  # Takes the stack of running interpreters of the interpreter whose update starts, kept apart from
+  # those of the others: a wait inside a command leaves the update with the command still running.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
-  # @yield The update.
   def self.updating(interpreter)
-    outer = [@running, @indexes]
+    @outer.push([interpreter, @running, @indexes])
     @running, @indexes = @stacks.delete(interpreter.object_id) || [[], []]
-    yield
-  ensure
+  end
+
+  # Keeps the stack of running interpreters of the interpreter whose update ended, and takes the one
+  # its update put aside.
+  #
+  # @param interpreter [Game_Interpreter] The interpreter.
+  def self.updated(interpreter)
+    return unless @outer.last && @outer.last[0].equal?(interpreter)
+
     @stacks[interpreter.object_id] = [@running, @indexes] unless @running.empty?
-    @running, @indexes = outer
+    _interpreter, @running, @indexes = @outer.pop
   end
 
   # Notes the interpreter that starts a command and the command's place, so a write it makes names
@@ -1675,7 +1686,8 @@ end
 
 begin
   # Which interpreter runs a command, so a write names its event.
-  MGQ_MpHooks.around(Game_Interpreter, :update, "story_keys", :world => true, :lend => true) { |interpreter, _args, original| MGQ_MpStoryKeys.updating(interpreter) { original.call } }
+  MGQ_MpHooks.before(Game_Interpreter, :update, "story_keys", :world => true) { MGQ_MpStoryKeys.updating(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :update, "story_keys", :world => true, :paired => true) { MGQ_MpStoryKeys.updated(self) }
   MGQ_MpHooks.before(Game_Interpreter, :execute_command, "story_keys", :world => true) { MGQ_MpStoryKeys.executing(self) }
   MGQ_MpHooks.after(Game_Interpreter, :execute_command, "story_keys", :world => true) { MGQ_MpStoryKeys.executed(self) }
 

@@ -533,7 +533,9 @@ check("the event runs on at once", $ran, [:after])
 reset
 harpy("defeated" => true)
 $game_map.interpreter.instance_variable_set(:@event_id, 7)
-pool.in_map { pool.at_command { check("a battle about to fight pools the rules call empty is won already", pool.won_already?(71), true) } }
+pool.at_command = true
+pool.in_map { check("a battle about to fight pools the rules call empty is won already", pool.won_already?(71), true) }
+pool.at_command = false
 start([[:battle, 71], [:mark, :after]])
 check("its battle tells the player it is won at once", $notices.last, "The world already beat Queen Harpy. This battle is won at once.")
 
@@ -573,7 +575,9 @@ check("a boss battle in a common event the event calls is the event's",
 reset
 harpy("kind" => nil, "won" => true)
 $game_map.interpreter.instance_variable_set(:@event_id, 7)
-pool.in_map { pool.at_command { check("a refight of a boss the story beat is won already, so it invites nobody", pool.won_already?(71), true) } }
+pool.at_command = true
+pool.in_map { check("a refight of a boss the story beat is won already, so it invites nobody", pool.won_already?(71), true) }
+pool.at_command = false
 start([[:battle, 71], [:mark, :after]])
 check("it fights no pool, its boss starts dead", [pool.fight, enemy.dead?], [nil, true])
 $scene.start_party_command_selection

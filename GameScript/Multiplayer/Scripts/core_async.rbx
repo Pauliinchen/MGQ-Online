@@ -2,6 +2,7 @@
 #  core_async.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Left the event commands alone while no world is open, when none is ever held
 #      Paulinchen  2026-12-14: Left the switch at once between the map and menus to the Mod Framework, which switches so for every player
 #                            - Left the parallax and pictures of the live map kept for the next menu alone, since the Mod Framework keeps the game's cached pictures from being freed under another sprite
 #      Paulinchen  2026-11-11: Let the live map kept for the next menu give up the parallax and pictures it shares with the map, so neither frees them under the other
@@ -514,7 +515,7 @@ end
 begin
   # Before an event command runs, its interpreter waits until the player is back on the map when
   # the command needs them and the map runs behind another screen.
-  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "core_async") do
+  MGQ_MpHooks.before(Game_Interpreter, :execute_command, "core_async", :world => true) do
     command = MGQ_MpGame.get(self, :list)[MGQ_MpGame.get(self, :index)]
     if MGQ_MpAsync.hold?(command)
       MGQ_MpAsync.hold(self, command) { Fiber.yield while MGQ_MpAsync.hold?(MGQ_MpGame.get(self, :list)[MGQ_MpGame.get(self, :index)]) }

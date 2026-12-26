@@ -2,6 +2,7 @@
 #  battles_raid_tiers.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Noted an event's battle command before and after it, not around it
 #      Paulinchen  2026-12-15: Lent the hook the game calls every frame its arguments
 #      Paulinchen  2026-11-05: Asked the DLL which battles fight at their tier, why not and whether a bar shows, in place of deciding here
 #                            - Kept and read its switch in Player.ini as true or false, which the DLL writes as 1 or 0
@@ -116,14 +117,11 @@ module MGQ_MpRaidTiers
     @in_map = was
   end
 
-  # Runs an event's battle command, noting that the battle set up next is the event's.
+  # Notes whether an event's battle command runs, so the battle set up next is the event's.
   #
-  # @return [Object] What the block returns.
-  def self.at_command
-    @at_command = true
-    yield
-  ensure
-    @at_command = false
+  # @param running [Boolean] Whether it runs.
+  def self.at_command=(running)
+    @at_command = running
   end
 
   # Runs the game's retry of a lost battle, noting that the battle set up next is a retry.
@@ -296,7 +294,8 @@ begin
   MGQ_MpHooks.before(Scene_Title, :start, "battles_raid_tiers") { MGQ_MpRaidTiers.forget }
   MGQ_MpHooks.after(BattleManager.singleton_class, :setup, "battles_raid_tiers") { |troop_id, *_rest| MGQ_MpRaidTiers.set_up(troop_id) }
   MGQ_MpHooks.around(Game_Map, :update_interpreter, "battles_raid_tiers", :lend => true) { |_map, _args, original| MGQ_MpRaidTiers.in_map { original.call } }
-  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_tiers") { |_interpreter, _args, original| MGQ_MpRaidTiers.at_command { original.call } }
+  MGQ_MpHooks.before(Game_Interpreter, :command_301, "battles_raid_tiers") { MGQ_MpRaidTiers.at_command = true }
+  MGQ_MpHooks.after(Game_Interpreter, :command_301, "battles_raid_tiers", :paired => true) { MGQ_MpRaidTiers.at_command = false }
 rescue => e
   MGQ_MpRaidTiers.log("hooks FAILED: #{e.class}: #{e.message}")
 end

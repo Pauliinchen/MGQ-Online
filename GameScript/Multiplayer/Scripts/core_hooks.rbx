@@ -2,6 +2,7 @@
 #  core_hooks.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Let an after block end what its script's block before the method began, however the call ends
 #      Paulinchen  2026-12-24: Added the gate of the hooks that do nothing unless another player's game moves the map's events
 #      Paulinchen  2026-12-20: Ran a script's block as the Mod Framework's crash guard rescues the game
 #      Paulinchen  2026-12-15: Handed every hook to the Mod Framework's hooks, which take one whose gate is off out of the game's method
@@ -119,10 +120,12 @@ module MGQ_MpHooks
   # @param owner [Module] The class that has the method, the singleton class for a module's method.
   # @param name [Symbol] The method.
   # @param script [String] Who registers, which a second registration of replaces.
-  # @param options [Hash] :world (true for a block that does nothing while no world is open).
+  # @param options [Hash] :world (true for a block that does nothing while no world is open); :paired
+  #   (true for one that ends what the script's block before the method began, also where the method
+  #   raised).
   # @yield [*args] Runs with the object as self and the method's arguments.
   def self.after(owner, name, script, options = {}, &block)
-    Mod_Framework::Hooks.after(owner, name, script, self, gated(options), &block)
+    Mod_Framework::Hooks.after(owner, name, script, self, gated(options).merge(:paired => options[:paired] == true), &block)
     keep_plain(owner, name, script)
   end
 

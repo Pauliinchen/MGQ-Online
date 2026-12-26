@@ -2,6 +2,8 @@
 #  battles_raid_freeze.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Noted an event's calls of common events and its battle command before and after them, not around them
+#                            - Placed a common event a resume runs from within as the game sets it up, not in a copy of the game's call
 #      Paulinchen  2026-12-24: Renewed the Mod Framework's kept max HP and MP as the party's temporary members are put back
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #      Paulinchen  2026-11-18: Wrote the story values a resume or a defeat puts back through the story's one writer, never lowering affection
@@ -356,39 +358,34 @@ module MGQ_MpRaidFreeze
     log_once(:note_run, "noting the story at an event's start failed: #{e.class}: #{e.message}")
   end
 
-  # Runs a common event the map's event calls, keeping its frame on the stack while it runs; a
-  # resume's next frame takes the call over (see hand_over). Called around Game_Interpreter#command_117.
+  # Puts the frame of a common event call of the map's chain on the stack, where it stays while the
+  # common event runs, and takes the resume's frame of it, if any (see place_handed). Called before
+  # Game_Interpreter#command_117.
+  #
+  # A frame is the interpreter, its list, the index of the call, its branches and the common event's
+  # id; no map interpreter running leaves none.
   #
   # @param interpreter [Game_Interpreter] The calling interpreter.
-  # @param original [Proc] Runs the game's command.
-  # @return [Object] What the command returns.
-  def self.call_common(interpreter, original)
-    frame = push_call(interpreter)
-    begin
-      frame && frame[5] ? hand_over(interpreter, frame[5], original) : original.call
-    ensure
-      @stack.pop if frame && @stack.last.equal?(frame)
-    end
-  end
-
-  # Puts the frame of a common event call of the map's chain on the stack, with the resume's frame
-  # it hands over, if any.
-  #
-  # @param interpreter [Game_Interpreter] The calling interpreter.
-  # @return [Array, nil] The frame: interpreter, list, index of the call, branches, common event id
-  #   and the resume's frame; nil while no map interpreter runs.
-  def self.push_call(interpreter)
-    return nil unless MGQ_MpRaidPool.respond_to?(:in_map?) && MGQ_MpRaidPool.in_map?
+  def self.call_started(interpreter)
+    @handed = nil
+    return unless MGQ_MpRaidPool.respond_to?(:in_map?) && MGQ_MpRaidPool.in_map?
 
     list = MGQ_MpGame.get(interpreter, :list)
     index = MGQ_MpGame.get(interpreter, :index).to_i
     id = list[index].parameters[0].to_i
-    frame = [interpreter, list, index, (MGQ_MpGame.get(interpreter, :branch) || {}).dup, id, handed_frame(interpreter, id)]
-    @stack.push(frame)
-    frame
+    @stack.push([interpreter, list, index, (MGQ_MpGame.get(interpreter, :branch) || {}).dup, id])
+    @handed = handed_frame(interpreter, id)
   rescue => e
-    log_once(:push_call, "noting a common event call failed: #{e.class}: #{e.message}")
-    nil
+    log_once(:call_started, "noting a common event call failed: #{e.class}: #{e.message}")
+  end
+
+  # Takes the frame of a common event call off the stack as the call ends. Called after
+  # Game_Interpreter#command_117.
+  #
+  # @param interpreter [Game_Interpreter] The calling interpreter.
+  def self.call_ended(interpreter)
+    @handed = nil
+    @stack.pop if @stack.last && @stack.last[0].equal?(interpreter)
   end
 
   # Takes the resume's next frame when the interpreter calling a common event is the previous
@@ -408,31 +405,28 @@ module MGQ_MpRaidFreeze
     frame
   end
 
-  # Runs a common event of the resume's chain from its recorded place instead of its start.
+  # Puts a common event of the resume's chain at its recorded place instead of its start. Called after
+  # Game_Interpreter#setup, which the game runs for the common event a call names.
   #
-  # @param interpreter [Game_Interpreter] The calling interpreter.
-  # @param frame [Array] The resume's frame of the common event: site key, index, branches, and the
-  #   map and event its interpreter ran on at the battle.
-  # @param original [Proc] Runs the game's command, when the common event is missing.
-  # @return [Object] What the call returns.
-  def self.hand_over(interpreter, frame, original)
+  # The resume's frame is the common event's site key, index, branches, and the map and event its
+  # interpreter ran on at the battle.
+  #
+  # @param child [Game_Interpreter] The common event's interpreter.
+  # @param list [Array<RPG::EventCommand>] Its commands.
+  def self.place_handed(child, list)
+    frame = @handed
+    return unless frame
+
+    @handed = nil
     resume = @resume
     id = frame[0][1].to_i
-    common = $data_common_events[id]
-    return original.call unless common && common.list
-
     innermost = resume[:frames].empty?
     record = resume[:record]
-    list = common.list
     index = innermost ? found_battle(list, frame[1], record) : found_call(list, frame[1], resume[:frames][0])
-    unless index
-      log("the resume of #{record['boss']} found no #{innermost ? 'battle command' : 'call'} near command #{frame[1]} of common event #{id}: it runs from its start")
-      return original.call
-    end
+    return log("the resume of #{record['boss']} found no #{innermost ? 'battle command' : 'call'} near command #{frame[1]} of common event #{id}: it runs from its start") unless index
 
-    child = Game_Interpreter.new(MGQ_MpGame.get(interpreter, :depth).to_i + 1)
     map, event_id = frame[3].is_a?(Array) ? frame[3] : [nil, nil]
-    child.setup(list, event_id || (interpreter.same_map? ? interpreter.event_id : 0))
+    MGQ_MpGame.set(child, :event_id, event_id) if event_id
     MGQ_MpGame.set(child, :map_id, map) if map.to_i > 0
     start = innermost ? record["resume"].to_i + index - frame[1].to_i : index
     MGQ_MpGame.set(child, :index, start)
@@ -440,24 +434,18 @@ module MGQ_MpRaidFreeze
     MGQ_MpGame.set(child, :common_event_id, id)
     resume[:caller] = child
     log("the resume of #{record['boss']} runs common event #{id} from command #{start}#{innermost ? ', right before its battle' : ''}")
-    child.run
   end
 
   # Notes the battle command an interpreter runs, which the battle set up next belongs to. Called
-  # around Game_Interpreter#command_301, whose block returns only once the battle ended.
+  # before Game_Interpreter#command_301.
   #
   # @param interpreter [Game_Interpreter] The interpreter.
-  # @param original [Proc] Runs the game's command.
-  # @return [Object] What the command returns.
-  def self.battle_command(interpreter, original)
-    begin
-      @at_301 = [interpreter, MGQ_MpGame.get(interpreter, :index).to_i, MGQ_MpGame.get(interpreter, :indent).to_i,
-                 (MGQ_MpGame.get(interpreter, :branch) || {}).dup, MGQ_Multiplayer::Bridge.frame_number]
-    rescue => e
-      @at_301 = nil
-      log_once(:battle_command, "noting a battle command failed: #{e.class}: #{e.message}")
-    end
-    original.call
+  def self.battle_command(interpreter)
+    @at_301 = [interpreter, MGQ_MpGame.get(interpreter, :index).to_i, MGQ_MpGame.get(interpreter, :indent).to_i,
+               (MGQ_MpGame.get(interpreter, :branch) || {}).dup, MGQ_Multiplayer::Bridge.frame_number]
+  rescue => e
+    @at_301 = nil
+    log_once(:battle_command, "noting a battle command failed: #{e.class}: #{e.message}")
   end
 
   # Takes what a raid boss battle needs should it be lost: its kind, the story's values before it,
@@ -2442,10 +2430,14 @@ end
 
 begin
   # After a list of commands is set up, the story at the map's event's start is noted, after
-  # coop_events.rbx sorted the event.
-  MGQ_MpHooks.after(Game_Interpreter, :setup, "battles_raid_freeze", :world => true) { |*args| MGQ_MpRaidFreeze.note_run(self, args[0], args[1] || 0) }
-  MGQ_MpHooks.around(Game_Interpreter, :command_117, "battles_raid_freeze", :world => true) { |interpreter, _args, original| MGQ_MpRaidFreeze.call_common(interpreter, original) }
-  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_freeze", :world => true) { |interpreter, _args, original| MGQ_MpRaidFreeze.battle_command(interpreter, original) }
+  # coop_events.rbx sorted the event, and a common event a resume runs goes to its recorded place.
+  MGQ_MpHooks.after(Game_Interpreter, :setup, "battles_raid_freeze", :world => true) do |*args|
+    MGQ_MpRaidFreeze.note_run(self, args[0], args[1] || 0)
+    MGQ_MpRaidFreeze.place_handed(self, args[0])
+  end
+  MGQ_MpHooks.before(Game_Interpreter, :command_117, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.call_started(self) }
+  MGQ_MpHooks.after(Game_Interpreter, :command_117, "battles_raid_freeze", :world => true, :paired => true) { MGQ_MpRaidFreeze.call_ended(self) }
+  MGQ_MpHooks.before(Game_Interpreter, :command_301, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.battle_command(self) }
   # After MGQ_MpRaidPool.set_up, which registered first.
   MGQ_MpHooks.after(BattleManager.singleton_class, :setup, "battles_raid_freeze") { |troop_id, *_rest| MGQ_MpRaidFreeze.battle_set_up(troop_id) }
   MGQ_MpHooks.before(BattleManager.singleton_class, :process_defeat, "battles_raid_freeze", :world => true) { MGQ_MpRaidFreeze.defeated }

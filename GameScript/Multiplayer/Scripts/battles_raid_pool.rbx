@@ -2,6 +2,7 @@
 #  battles_raid_pool.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-26: Noted an event's battle command before and after it, not around it
 #      Paulinchen  2026-12-15: Took the hooks that do nothing without an open world out of the game's methods meanwhile
 #                            - Told the state's fields as bare values in the names' order
 #      Paulinchen  2026-11-18: Raised an enemy's max HP no further than a pool tracks, logged
@@ -371,14 +372,11 @@ module MGQ_MpRaidPool
     @set_up_kind
   end
 
-  # Runs an event's battle command, noting that the battle set up next is the event's.
+  # Notes whether an event's battle command runs, so the battle set up next is the event's.
   #
-  # @return [Object] What the block returns.
-  def self.at_command
-    @at_command = true
-    yield
-  ensure
-    @at_command = false
+  # @param running [Boolean] Whether it runs.
+  def self.at_command=(running)
+    @at_command = running
   end
 
   # Runs the game's retry of a lost battle, noting that the battle set up next is a retry.
@@ -1374,7 +1372,8 @@ end
 
 begin
   MGQ_MpHooks.around(Game_Map, :update_interpreter, "battles_raid_pool", :world => true, :lend => true) { |_map, _args, original| MGQ_MpRaidPool.in_map { original.call } }
-  MGQ_MpHooks.around(Game_Interpreter, :command_301, "battles_raid_pool", :world => true) { |_interpreter, _args, original| MGQ_MpRaidPool.at_command { original.call } }
+  MGQ_MpHooks.before(Game_Interpreter, :command_301, "battles_raid_pool", :world => true) { MGQ_MpRaidPool.at_command = true }
+  MGQ_MpHooks.after(Game_Interpreter, :command_301, "battles_raid_pool", :world => true, :paired => true) { MGQ_MpRaidPool.at_command = false }
 rescue => e
   MGQ_MpRaidPool.log("battle command hooks FAILED: #{e.class}: #{e.message}")
 end
