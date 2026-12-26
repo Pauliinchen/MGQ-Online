@@ -2,6 +2,7 @@
 //  EventTopicsTests.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-26: Checked that a sort of the game's resets names every value they set at once
 //      Paulinchen  2026-11-08: Moved to the MGQOnline.Multiplayer namespace
 //      Paulinchen  2026-11-05: Checked the castle's maps and a map's chests and pages without the events database, and a resumed fight's page as story
 //                            - Checked that a sort answers the one decision of where its list runs
@@ -84,6 +85,44 @@ public sealed class EventTopicsTests
         Assert.Equal(new RubyHash { { "needs", new RubyHash { { "s", new RubyArray { 443 } }, { "v", new RubyArray { 1001 } } } } }, first);
         Assert.Equal("story", held!.AsHash()["kind"].AsText());
         Assert.Equal("talk", passed!.AsHash()["kind"].AsText());
+    }
+
+    /// <summary>
+    /// Asserts that a sort of a list that resets whole ranges, as the game's common events 153 and 154
+    /// do, names all their switches and variables in its first answer and sorts at the second, as
+    /// story once a single one of them is not the player's own.
+    /// </summary>
+    [Fact]
+    public void Sort_OfTheGamesResets_NamesEveryValueAtOnce()
+    {
+        RubyArray list =
+        [
+            Row(121, 0, [10001, 11000, 1]), Row(121, 0, [11001, 12000, 1]), Row(122, 0, [2001, 3000, 0, 0, 0]), Row(122, 0, [3001, 4000, 0, 0, 0]), Row(0, 0, []),
+        ];
+        (string List, int Calls) Sort(long shared)
+        {
+            var values = new RubyHash { { "s", new RubyHash { { 443, false } } }, { "ps", new RubyHash() }, { "pv", new RubyHash() } };
+            for (int calls = 1; ; calls++)
+            {
+                RubyHash answer = _topics.Call(EventTopics.Sort, new RubyHash { { "list", list }, { "values", values } })!.AsHash();
+                if (answer["needs"] is not RubyHash needs)
+                {
+                    return (answer["list_kind"].AsText(), calls);
+                }
+
+                foreach (string kind in new[] { "ps", "pv" })
+                {
+                    foreach (RubyValue id in needs[kind].AsArray())
+                    {
+                        values[kind].AsHash()[id] = id.AsLong() != shared;
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(("talk", 2), Sort(0));
+        Assert.Equal(("story", 2), Sort(11500));
+        Assert.Equal(("story", 2), Sort(4000));
     }
 
     /// <summary>

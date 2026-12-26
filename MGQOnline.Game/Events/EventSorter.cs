@@ -2,6 +2,7 @@
 //  EventSorter.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-26: Read every value a command sets at once, so a sort of the game's resets needs one more call instead of thousands
 //      Paulinchen  2026-11-05: Decided in one place how a list runs, whether it is the player's own and a Pocket Castle resident's
 //                            - Kept a resident's talk from turning into story behind a choice
 //                            - Read the story's band of switches, which are never scratch, from StoryIds
@@ -14,6 +15,7 @@
 //
 //----------------------------------------------------------------
 
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -463,14 +465,14 @@ public sealed class EventSorter(IEventSource source)
             switch (command.Code)
             {
                 case EventCodes.ControlSwitches:
-                    if (!marks.HasFlag(EventMarks.Sets) && !Ids(command).All(id => sorter.TemporarySwitch(id, state)))
+                    if (SetsStory(command, id => sorter.TemporarySwitch(id, state)))
                     {
                         marks |= EventMarks.Sets;
                     }
 
                     break;
                 case EventCodes.ControlVariables:
-                    if (!marks.HasFlag(EventMarks.Sets) && !Ids(command).All(id => sorter.TemporaryVariable(id, state)))
+                    if (SetsStory(command, id => sorter.TemporaryVariable(id, state)))
                     {
                         marks |= EventMarks.Sets;
                     }
@@ -525,6 +527,19 @@ public sealed class EventSorter(IEventSource source)
 
             return ids;
         }
+
+        /// <summary>
+        /// Reports whether a Control Switches or Control Variables command sets a value that is no
+        /// scratch and not the player's own.
+        /// </summary>
+        /// <remarks>
+        /// Every id is read even once the answer is known, since a state may collect the values it lacks
+        /// to ask for them at once.
+        /// </remarks>
+        /// <param name="command">The command.</param>
+        /// <param name="temporary">Reports whether a switch or variable is scratch or the player's own.</param>
+        /// <returns>Whether it does.</returns>
+        private static bool SetsStory(EventCommand command, Func<long, bool> temporary) => Ids(command).Count(id => !temporary(id)) > 0;
 
         /// <summary>
         /// Lists the switches or variables a Control Switches or Control Variables command sets.
