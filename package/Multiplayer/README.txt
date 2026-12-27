@@ -117,7 +117,8 @@ QUICK START
 3. Everyone confirms on that world and picks "Enter the world".
 4. On the map, stand next to a friend, press B and pick "Invite to a
    party"; they accept in their own wheel. You now play the leader's
-   story together and fight co-op battles.
+   story together and fight co-op battles. In a Raid World everyone
+   plays the world's story.
 
 A world may start its new players from its creator's save. A save can
 run code on your PC, so take it only from creators you trust. The game
@@ -131,15 +132,20 @@ website does not have you get from its author.
 KEYBINDS
 --------
    B        action wheel: invite, duel, trade, chat, report a bug,
-            teleport to the leader
+            leave the party, the Players window, teleport to the leader
+            or, in a Raid World, to the story
    T        chat: /g everyone, /m your map, /p your party, /w one player, /help
             (Alt + Left/Right switches tabs, Alt + drag resizes the chat)
-   E        emote wheel
+   E        emote wheel (G in the WASD layout)
    O U L V  the Players, World, Quests or Unlocks window on the
-            Mod Framework's Bar
+            Mod Framework's Bar. Players and World work in a world,
+            Unlocks in a Raid World, Quests in single player too
    Y / N    accept / decline the first invite among the notices
-   M        make the party box small or full
-   J        join the battle of a player next to you in a Raid World
+   M        make the party box small or full, in a raid boss battle the
+            boss's HP bar
+   J        join the battle of a player near you, in a Classic world
+            only your party members'. In a Raid World also fight a raid
+            boss alongside a full battle or where it beat you
    F3       report a bug, with a screenshot and your logs
 
 Rebind them on the "Keybinds" tab of "Settings" under MGQ Online, Y
@@ -157,8 +163,9 @@ The guide's troubleshooting section explains the game's messages:
 The log is in the Logs folder of your game folder, one per day you
 played, named after the day, such as "Multiplayer 2026-10-07.log". It
 tells what the mod did inside the game and what the connection did.
-The quickest way to report a bug is F3 in the game, which sends
-today's log and a screenshot to the developer. Otherwise please attach
+The quickest way to report a bug is F3 in the game. The title and text
+you write become a public issue on GitHub. Only the developer sees the
+screenshot, the logs and your mod list. Otherwise please attach
 the log of the day that went wrong to a bug report.
 
 Starting the game deletes the logs of earlier days, so send it on the
