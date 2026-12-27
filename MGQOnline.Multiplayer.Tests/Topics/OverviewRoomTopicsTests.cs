@@ -2,7 +2,8 @@
 //  OverviewRoomTopicsTests.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-27: Dropped the checks of the quests, which the Mod Framework reads
+//      Paulinchen  2026-12-27: Checked the groups of the Unlocks page in place of its folds, which the Mod Framework keeps
+//                            - Dropped the checks of the quests, which the Mod Framework reads
 //      Paulinchen  2026-12-15: Took the state's fields as an event
 //      Paulinchen  2026-11-09: Checked the World page's head values with their captions
 //      Paulinchen  2026-11-08: Walked the quests through their topic and handed the pages each quest's messages
@@ -78,21 +79,24 @@ public sealed class OverviewRoomTopicsTests
         RubyHash page = Call(OverviewTopics.WorldPage, request)!.AsHash();
 
         Assert.Equal(new RubyArray { new RubyArray { "Players online", "1 / 8" }, new RubyArray { "Story", "Part 1" } }, page["head"].AsHash()["fields"]);
-        Assert.Equal(new RubyArray { RubyNil.Value, "Alma Elma", "25%", false, 250_000 }, page["rows"].AsArray()[1].AsArray()[1]);
+        Assert.Equal(new RubyArray { RubyNil.Value, "Alma Elma", "25%", false, 250_000 }, GroupOf(page)[2].AsArray()[0].AsArray()[0]);
     }
 
     /// <summary>
-    /// Asserts that a group the player folded stays folded on the next look.
+    /// Asserts that the Unlocks page puts the levels the player has under a folded Passed and the
+    /// others under an open Coming up, and says so in words without any.
     /// </summary>
     [Fact]
-    public void Fold_KeepsTheGroupFolded()
+    public void UnlocksPage_FoldsThePassedLevelsAway()
     {
-        var request = new RubyHash { { "target", 20 }, { "level", 5 }, { "unlocks", new RubyArray { new RubyArray { 10, "Harpy", false, false } } } };
+        var unlocks = new RubyArray { new RubyArray { 5, "Slime", true, false }, new RubyArray { 10, "Harpy", false, true } };
 
-        Call(OverviewTopics.Fold, new RubyHash { { "page", "unlocks" }, { "key", "coming" }, { "open", false } });
-        RubyArray rows = Call(OverviewTopics.UnlocksPage, request)!.AsHash()["rows"].AsArray();
+        RubyHash page = Call(OverviewTopics.UnlocksPage, new RubyHash { { "target", 20 }, { "level", 5 }, { "unlocks", unlocks } })!.AsHash();
+        RubyHash bare = Call(OverviewTopics.UnlocksPage, new RubyHash { { "target", 20 }, { "level", 5 }, { "unlocks", new RubyArray() } })!.AsHash();
 
-        Assert.Equal(new RubyArray { "fold", "coming", "Coming up (1)", false }, Assert.Single(rows).AsArray()[2]);
+        Assert.Equal([("Passed", true, "Level 5"), ("Coming up", false, "Level 10")], page["groups"].AsArray().Select(group => group.AsArray())
+            .Select(group => (group[0].AsText(), group[1].AsBool(), Assert.Single(group[2].AsArray()).AsArray()[0].AsArray()[0].AsText())));
+        Assert.Equal((RubyNil.Value, "Nothing to catch up with yet.", 0), (page["none"], bare["none"].AsText(), bare["groups"].AsArray().Count));
     }
 
     /// <summary>
@@ -158,6 +162,13 @@ public sealed class OverviewRoomTopicsTests
         Assert.Equal(new RubyArray { new RubyArray { "place", "Unnamed place" }, new RubyArray { "player", 0 }, new RubyArray { "place", "Ilias Village" }, new RubyArray { "player", 1 } }, first["lines"]);
         Assert.Equal(new RubyArray { 4, "Sara", "Ilias Village", "Lv 13", "", "", "", false, RubyNil.Value }, changed["players"].AsArray()[1]);
     }
+
+    /// <summary>
+    /// Finds the only group of a page's list.
+    /// </summary>
+    /// <param name="page">The page.</param>
+    /// <returns>[title, whether it starts folded, entries].</returns>
+    private static RubyArray GroupOf(RubyHash page) => Assert.Single(page["groups"].AsArray()).AsArray();
 
     /// <summary>
     /// Writes a request of the lists.

@@ -2,7 +2,8 @@
 #  overview_support.rb
 #
 #  Changelog:
-#      Paulinchen  2026-12-27: Dropped the quests, which the Mod Framework reads
+#      Paulinchen  2026-12-27: Left the folds to the Mod Framework
+#                            - Dropped the quests, which the Mod Framework reads
 #      Paulinchen  2026-12-15: Left the overview's fields to the DLL's event
 #      Paulinchen  2026-11-08: Answered the quest walk
 #      Paulinchen  2026-11-05: Answered the World overview's models with the values each test sets instead of a copy of the C# rules
@@ -11,13 +12,13 @@
 #----------------------------------------------------------------
 
 # Answers the World overview's topics of the DLL (OverviewTopics: what the player tells the others,
-# the lists of players and the World and Unlocks pages) on a FakeBridge with
-# the fixed values each test sets for its case. The lists go out with a serial that moves on
+# the lists of players and the World and Unlocks pages) on a FakeBridge with the fixed values each
+# test sets for its case. The lists go out with a serial that moves on
 # whenever the test sets others, and nil to a request that holds it, as the DLL hands them once per
 # change. Unless a test sets an answer, nothing changed of what the player told, the state carries
 # the place alone, the lists are empty and a page has nothing in it. Every rule
-# (what is told, how the lists are built and ordered, how a page is laid
-# out and folded) is the C# tests' to cover.
+# (what is told, how the lists are built and ordered, how a page is laid out) is the C# tests' to
+# cover.
 
 require_relative "bridge_support"
 
@@ -26,13 +27,13 @@ class OverviewAnswers
   include NotedRequests
 
   # The topics answered.
-  TOPICS = %w(overview.tell overview.fields overview.rows overview.world overview.unlocks overview.fold).freeze
+  TOPICS = %w(overview.tell overview.fields overview.rows overview.world overview.unlocks).freeze
 
   # The lists while the test set none.
   NO_LISTS = { "players" => [], "lines" => [], "party" => [], "raid_party" => [], "map" => [] }.freeze
 
   # A page with nothing in it.
-  EMPTY_PAGE = { "head" => { "title" => nil, "note" => nil, "lines" => [] }, "rows" => [] }.freeze
+  EMPTY_PAGE = { "head" => { "title" => nil, "note" => nil, "lines" => [] }, "none" => nil, "groups" => [] }.freeze
 
   # @return [FakeBridge] The bridge answered on.
   attr_reader :fake

@@ -2,7 +2,9 @@
 #  world_overview_pages.rbx
 #
 #  Changelog:
-#      Paulinchen  2026-12-27: Left the quests to the Mod Framework, whose main quest the World page lists and whose Quest Portraits row picks the pictures
+#      Paulinchen  2026-12-27: Framed the catch-up beside the portrait, two members a row
+#                            - Laid the pages out with the groups, the head and the pane of the Mod Framework's page view, which counts and keeps the folds
+#                            - Left the quests to the Mod Framework, whose main quest the World page lists and whose Quest Portraits row picks the pictures
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Listed the items unlocking a job or race among the key items, as the catch-up names them
 #      Paulinchen  2026-11-09: Lined the labels' column up by every entry's label, folded ones too, measured by the Mod Framework
@@ -35,9 +37,8 @@
 # The Bar's windows laid out with a head, a list and a reading pane: the World window and
 # a Raid World's Unlocks window, each a page view of the Mod Framework's UI layer
 # (OverviewPage). The DLL lays each page out (OverviewPages in MGQOnline.Game) from what the script
-# reads of the game; the script adds the pictures and the panes that name the game's things, and the
-# view shows it and tells the folds. The World page's main quest is the Mod Framework's, which reads
-# the quests for its Quests window.
+# reads of the game; the script adds the pictures and the panes that name the game's things. The
+# World page's main quest is the Mod Framework's, which reads the quests for its Quests window.
 module MGQ_MpWorldOverview
   # Luka's actor, whose portrait heads the Unlocks page.
   LUKA = 1
@@ -57,10 +58,6 @@ module MGQ_MpWorldOverview
   # due] each) in; the page out, see model_of.
   UNLOCKS_TOPIC = "overview.unlocks"
 
-  # The topic that keeps whether the player opened or folded a group of a page: "page", "key" and
-  # "open" in.
-  FOLD_TOPIC = "overview.fold"
-
   # The whole parts a gauge's share crosses the bridge in, since no float crosses it.
   GAUGE_PARTS = 1_000_000
 
@@ -69,16 +66,14 @@ module MGQ_MpWorldOverview
   # columns.
   Head = Struct.new(:actor, :icon, :title, :note, :fields, :lines, :grid)
 
-  # A page's model as the DLL laid it out: its head, the rows of its list ([:none, text], [:fold,
-  # Entry] or [:entry, Entry]) and the labels of every entry, those of folded groups too.
-  Model = Struct.new(:head, :rows, :labels)
+  # A page's model as the DLL laid it out: its head, what its list says without groups (nil with
+  # any) and the groups of its list as the page view takes them, their items each an Entry.
+  Model = Struct.new(:head, :none, :groups)
 
-  # A group or an entry of a page's list as the DLL describes it: its kind ("fold", "boss" or
-  # "level"), what its row shows (RowView) and what it holds, the DLL's description itself:
-  # ["fold", key, title, open], ["boss", section, name, defeated, by, pane lines] or ["level",
-  # level, unlocks (places in the list handed), got, due]; or the main quest, "objective", which
-  # holds its texts.
-  Entry = Struct.new(:kind, :row, :value)
+  # An entry of a page's list: what its row shows (RowView) and what it holds, the DLL's
+  # description itself: ["boss", section, name, defeated, by, pane lines] or ["level", level, unlocks
+  # (places in the list handed), got, due].
+  Entry = Struct.new(:row, :value)
 
   # A level of the Unlocks page: the level, what it brings (MGQ_MpWorldCatchup::Unlock), whether the
   # player got all of it, and whether any of it is due.
@@ -88,9 +83,9 @@ module MGQ_MpWorldOverview
   # and the share of a gauge, if any.
   RowView = Struct.new(:label, :text, :note, :dim, :gauge)
 
-  # What the reading pane shows: its title, the character it is about, and its lines, each
-  # [:text, paragraph], [:item, PaneItem], [:gauge, share, text] or [:gap].
-  Pane = Struct.new(:title, :actor, :lines)
+  # What the reading pane shows: its title, its paragraphs, and its lines, each [:text, line],
+  # [:item, PaneItem], [:gauge, share, text] or [:gap].
+  Pane = Struct.new(:title, :texts, :lines)
 
   # A pane line naming something by its icon or its character's picture, with a note at the right.
   PaneItem = Struct.new(:icon, :actor, :name, :note, :dim)
@@ -123,7 +118,7 @@ module MGQ_MpWorldOverview
     @models[page] = old && old.to_a == built.to_a ? old : built
   rescue => e
     log_once([:model, page], "laying out the #{page} page failed: #{e.class}: #{e.message}")
-    @models[page] = Model.new(nil, [], [])
+    @models[page] = Model.new(nil, nil, [])
   end
 
   # Has a page's model read again at its next look.
@@ -134,8 +129,8 @@ module MGQ_MpWorldOverview
   end
 
   # Lays the World page out through the DLL: the world's name, type, difficulty, players and story
-  # at the top; in a Raid World every raid boss by its section in the list, under the main quest. The
-  # script hands what only the game knows: the raid bosses' tables.
+  # at the top; in a Raid World every raid boss by its section in the list. The script hands what
+  # only the game knows: the raid bosses' tables.
   #
   # @return [Model] The model.
   def self.world_model
@@ -153,10 +148,6 @@ module MGQ_MpWorldOverview
     data.head.title = world_name
     data.head.note = world_note
     data.head.icon = WORLD_ICON
-    if (main = Mod_Framework::Additions::Quests.page["main"])
-      data.rows.unshift([:entry, Entry.new("objective", RowView.new(OBJECTIVE, main["first"], nil, false, nil), main["texts"])])
-      data.labels.unshift(OBJECTIVE)
-    end
     data
   end
 
@@ -179,22 +170,27 @@ module MGQ_MpWorldOverview
 
   # Reads a page the DLL laid out.
   #
-  # @param answer [Hash, nil] "head" ("title", "note", "fields", "lines"), "rows" (["none", text], or
-  #   ["fold"] or ["entry"] with the row's view [label, text, note, dim, gauge in GAUGE_PARTS] and
-  #   the entry, see Entry) and "labels" (every entry's label, those of folded groups too).
+  # @param answer [Hash, nil] "head" ("title", "note", "fields", "lines"), "none" (what the list says
+  #   without groups) and "groups" ([title, whether it starts folded, entries] each, an entry the
+  #   row's view [label, text, note, dim, gauge in GAUGE_PARTS] and its value, see Entry).
   # @return [Model] The model; an empty one while the DLL did not answer.
   def self.model_of(answer)
-    return Model.new(Head.new(nil, nil, "", nil, [], [], nil), [], []) unless answer
+    return Model.new(Head.new(nil, nil, "", nil, [], [], nil), nil, []) unless answer
 
     told = answer["head"]
     head = Head.new(nil, nil, told["title"].to_s, told["note"], Array(told["fields"]), Array(told["lines"]), nil)
-    rows = answer["rows"].map do |kind, view, value|
-      next [:none, view.to_s] if kind == "none"
+    groups = answer["groups"].map { |title, folded, entries| { :title => title, :folded => folded, :items => entries.map { |view, value| entry_of(view, value) } } }
+    Model.new(head, answer["none"], groups)
+  end
 
-      label, text, note, dim, gauge = view
-      [kind == "fold" ? :fold : :entry, Entry.new(value[0], RowView.new(label, text.to_s, note, dim ? true : false, gauge && gauge.to_f / GAUGE_PARTS), value)]
-    end
-    Model.new(head, rows, Array(answer["labels"]))
+  # Reads an entry the DLL laid out, see model_of.
+  #
+  # @param view [Array] The row's view.
+  # @param value [Array] The entry's value.
+  # @return [Entry] The entry.
+  def self.entry_of(view, value)
+    label, text, note, dim, gauge = view
+    Entry.new(RowView.new(label, text.to_s, note, dim ? true : false, gauge && gauge.to_f / GAUGE_PARTS), value)
   end
 
   # Tells a formation member's catch-up experience for the Unlocks page's head.
@@ -206,30 +202,30 @@ module MGQ_MpWorldOverview
     [actor.name.to_s, LEVEL_SHORT % actor.base_level, MGQ_MpWorldCatchupExp.factor_text(actor.base_level, target)]
   end
 
-  # Tells what the reading pane shows of an entry: the main quest with its paragraphs, a raid boss
-  # as the DLL wrote its pane, or what a level brings, see level_pane.
+  # Lists what stands above the groups of a page's list: on the World page the main quest, then what
+  # the list says without groups.
   #
-  # @param entry [Entry, nil] The entry.
-  # @return [Pane, nil] The pane; nil for nothing picked and for a group.
-  def self.pane_of(entry)
-    return nil unless entry
-
-    value = entry.value
-    case entry.kind
-    when "objective" then Pane.new(OBJECTIVE, nil, paragraphs(value))
-    when "boss"
-      lines = value[5].map { |kind, text, share| kind == "gauge" ? [:gauge, share.to_f / GAUGE_PARTS, text] : [:text, text] }
-      Pane.new(value[2].to_s, nil, lines)
-    when "level" then level_pane(Level.new(value[1], value[2].map { |place| Array(@unlocks)[place] }.compact, value[3], value[4]))
-    end
+  # @param page [Symbol] One of SPLIT_PAGES.
+  # @param data [Model] The page's model.
+  # @return [Array<Hash, String>] The main quest as the Mod Framework tells it, and the text.
+  def self.loose_items(page, data)
+    [page == :world ? Mod_Framework::Additions::Quests.page["main"] : nil, data.none].compact
   end
 
-  # Lays texts out as paragraphs with a gap between two.
+  # Tells what the reading pane shows of the item picked: the main quest with its paragraphs, a raid
+  # boss as the DLL wrote its pane, or what a level brings, see level_pane.
   #
-  # @param texts [Array<String>] The texts.
-  # @return [Array<Array>] The pane's lines.
-  def self.paragraphs(texts)
-    texts.each_with_index.inject([]) { |lines, (text, index)| lines + (index > 0 ? [[:gap]] : []) + [[:text, text]] }
+  # @param item [Hash, Entry, nil] The main quest or an entry; nil for none.
+  # @return [Pane, nil] The pane; nil for nothing picked.
+  def self.pane_of(item)
+    return nil unless item
+    return Pane.new(OBJECTIVE, item["texts"], []) if item.is_a?(Hash)
+
+    kind, *value = item.value
+    return level_pane(Level.new(value[0], value[1].map { |place| Array(@unlocks)[place] }.compact, value[2], value[3])) if kind == "level"
+
+    lines = value[4].map { |line, text, share| line == "gauge" ? [:gauge, share.to_f / GAUGE_PARTS, text] : [:text, text] }
+    Pane.new(value[1].to_s, nil, lines)
   end
 
   # Lays a level out for the pane: what it brings in groups half a line apart, the key items first,
@@ -285,55 +281,31 @@ module MGQ_MpWorldOverview
     MGQ_MpRaidBosses.key_tier(name) || MGQ_MpRaidBosses.tier(MGQ_MpRaidBosses.troop_of_key(name))
   end
 
-  # Tells the pane of a pick.
-  #
-  # @param data [Model] The page's model.
-  # @param pick [Object, nil] The item picked, a model's row [:entry, Entry]; nil for none.
-  # @return [Pane, nil] The pane.
-  def self.pick_pane(data, pick)
-    pick.is_a?(Array) && pick[0] == :entry ? pane_of(pick[1]) : nil
-  end
-
-  # Opens or folds a group of an own page, which the DLL keeps while the game runs; the page reads
-  # its model anew.
-  #
-  # @param page [Symbol] One of SPLIT_PAGES.
-  # @param key [String] The group.
-  # @param open [Boolean] Whether it is open now.
-  def self.fold(page, key, open)
-    MGQ_Multiplayer::Bridge.call(FOLD_TOPIC, "page" => page.to_s, "key" => key.to_s, "open" => open ? true : false)
-    forget_model(page)
-    log("#{open ? 'opened' : 'folded'} #{key} on the #{page} page")
-  end
-
-  # Makes the list row of a model's row: a line of text, a group with whether it is open, or an
+  # Makes the list row of an item: a dim line of text, the main quest by its first sentence, or an
   # entry with its label, its text, its note at the right, dimmed, and a thin gauge.
   #
-  # @param item [Array] The model's row: [:none, text], [:fold, Entry] or [:entry, Entry].
+  # @param item [String, Hash, Entry] The text, the main quest or an entry.
   # @return [Hash] The row.
   def self.entry_row(item)
-    kind, value = item
-    return { :none => value.to_s } if kind == :none
+    return { :none => item } if item.is_a?(String)
+    return { :label => OBJECTIVE, :text => item["first"] } if item.is_a?(Hash)
 
-    _kind, key, title, open = value.value
-    return { :group => key, :text => title.to_s, :open => open ? true : false } if kind == :fold
-
-    view = value.row
-    row = { :text => view.text.to_s, :right_color => :dim, :faint => view.dim ? true : false }
+    view = item.row
+    row = { :text => view.text, :right_color => :dim, :faint => view.dim }
     row[:label] = view.label if view.label
     row[:right] = view.note if view.note
     row[:gauge] = view.gauge if view.gauge
     row
   end
 
-  # The page of the World or the Unlocks window: a page view of a head, the model's rows
-  # in their groups, and a reading pane of the entry picked.
+  # The page of the World or the Unlocks window: a page view of a head, the main quest, the model's
+  # groups, and a reading pane of the item picked.
   class OverviewPage < UI::Component
-    # Side of a portrait or an icon in the head.
-    HEAD_PICTURE = 64
-
     # Side of a portrait beside a thing named in the pane.
     ITEM_PICTURE = 24
+
+    # Height of a line of members in the head, two of which end with its portrait.
+    MEMBER_LINE = 17
 
     # Room a gap between two groups of the pane's lines takes.
     GAP = 8
@@ -341,23 +313,26 @@ module MGQ_MpWorldOverview
     # The page: :world or :unlocks.
     param :kind
 
-    # The item picked: a model's row.
+    # The item picked: the main quest or an entry.
     state :picked, nil
 
     # The model is read only while its page shows, since each read asks the DLL.
-    watch(:every => WATCH_FRAMES) { MGQ_MpWorldOverview.page == kind ? [MGQ_MpWorldOverview.model(kind).object_id, Mod_Framework::Additions.quest_faces?] : nil }
+    watch(:every => WATCH_FRAMES) do
+      next nil unless MGQ_MpWorldOverview.page == kind
+
+      additions = Mod_Framework::Additions
+      [MGQ_MpWorldOverview.model(kind).object_id, additions.quest_faces?, kind == :world ? additions::Quests.serial : nil]
+    end
 
     # Describes the page.
     def render
       overview = MGQ_MpWorldOverview
       data = overview.model(kind)
-      head = data.head
-      view = { id: :"mgq_online_overview_#{kind}", row: ->(item) { overview.entry_row(item) }, bind: :picked, height: :fill,
-               on_fold: ->(group, open) { overview.fold(kind, group, open) } }
-      view[:label_width] = data.labels unless data.labels.empty?
-      page_view data.rows, view do
-        page_head { head_of(head) } if head
-        page_pane { pane_of(overview.pick_pane(data, picked)) }
+      page_view overview.loose_items(kind, data), groups: data.groups, row: ->(item) { overview.entry_row(item) }, bind: :picked, height: :fill,
+                id: :"mgq_online_overview_#{kind}", on_fold: ->(group, open) { overview.log("#{open ? 'opened' : 'folded'} #{group} on the #{kind} page") } do
+        head_of(data.head) if data.head
+        pane = overview.pane_of(picked)
+        page_pane(pane ? { title: pane.title, texts: pane.texts } : {}) { lines_of(pane.lines) if pane }
       end
     end
 
@@ -368,52 +343,36 @@ module MGQ_MpWorldOverview
     #
     # @param head [Head] The head.
     def head_of(head)
-      stack row: true do
-        if head.actor
-          avatar Mod_Framework::Additions::Quests.portrait(head.actor).merge(shape: :box, width: HEAD_PICTURE, height: HEAD_PICTURE)
-        elsif head.icon
-          icon head.icon
+      members = Array(head.grid)
+      page_head title: head.title, note: head.note, icon: head.icon, avatar: head.actor && Mod_Framework::Additions::Quests.portrait(head.actor), framed: !members.empty? do
+        captions = head.fields.map { |caption, _value| caption }
+        head.fields.each do |caption, value|
+          field(caption, caption_width: captions, key: caption) { text value, typo: :body2 }
         end
-        stack grow: 1 do
-          stack row: true do
-            text head.title.to_s, typo: :subtitle1, most_lines: 1, grow: 1
-            text(head.note.to_s, color: :dim) if head.note
-          end
-          captions = head.fields.map { |caption, _value| caption.to_s }
-          head.fields.each do |caption, value|
-            field(caption.to_s, caption_width: captions, key: caption.to_s) { text value.to_s, typo: :body2 }
-          end
-          Array(head.lines).each { |line| text line.to_s, typo: :body2, wrap: true }
-          head_grid(head.grid) unless Array(head.grid).empty?
-        end
+        head.lines.each { |line| text line, typo: :body2, wrap: true }
+        head_grid(members) unless members.empty?
       end
     end
 
-    # Describes the head's grid: each member's name, level and catch-up factor in columns that line
-    # up from member to member.
+    # Describes the head's grid: each member's name, level and catch-up factor, two members a row, in
+    # columns that line up from row to row.
     #
     # @param cells [Array<Array<String>>] Each member's [name, level, factor].
     def head_grid(cells)
-      grid spacing: 1 do
+      grid spacing: 0 do
         cells.each_with_index do |(name, level, factor), index|
-          grid_item(xs: 6, key: :"name_#{index}") { text name.to_s, typo: :body2 }
-          grid_item(xs: 3, key: :"level_#{index}") { text level.to_s, typo: :body2 }
-          grid_item(xs: 3, key: :"factor_#{index}") { text factor.to_s, typo: :body2, color: :title }
+          grid_item(xs: 3, key: :"name_#{index}") { text name.to_s, typo: :body2, line_height: MEMBER_LINE }
+          grid_item(xs: 2, key: :"level_#{index}") { text level.to_s, typo: :body2, line_height: MEMBER_LINE }
+          grid_item(xs: 1, key: :"factor_#{index}") { text factor.to_s, typo: :body2, line_height: MEMBER_LINE, color: :title }
         end
       end
     end
 
-    # Describes the pane: its title beside a portrait, then its lines.
+    # Describes the pane's lines.
     #
-    # @param pane [Pane, nil] The pane, nil for nothing picked.
-    def pane_of(pane)
-      return unless pane
-
-      stack row: true do
-        avatar(Mod_Framework::Additions::Quests.portrait(pane.actor).merge(size: :medium)) if pane.actor
-        text pane.title.to_s, typo: :subtitle2, wrap: true, grow: 1
-      end
-      pane.lines.each do |kind, value, extra|
+    # @param lines [Array<Array>] The lines, see Pane.
+    def lines_of(lines)
+      lines.each do |kind, value, extra|
         case kind
         when :text then text value.to_s, wrap: true
         when :gap then stack(height: GAP) {}

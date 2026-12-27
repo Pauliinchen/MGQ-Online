@@ -2,7 +2,8 @@
 //  OverviewTopics.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-27: Dropped the quest walk and the Quests page, which the Mod Framework reads
+//      Paulinchen  2026-12-27: Handed the pages over as whole groups and left their folds to the Mod Framework
+//                            - Dropped the quest walk and the Quests page, which the Mod Framework reads
 //      Paulinchen  2026-12-15: Took where the player is once it changed and posted the state's fields in the frame step
 //      Paulinchen  2026-11-09: Handed the head's values with their captions apart from its lines
 //                            - Handed the labels of every entry of a page, those of folded groups too
@@ -83,12 +84,6 @@ internal static class OverviewTopics
     public const string UnlocksPage = "overview.unlocks";
 
     /// <summary>
-    /// Opens or folds a group of a page's list: <c>page</c>, <c>key</c> and <c>open</c> (whether it
-    /// is open now) in; nothing out.
-    /// </summary>
-    public const string Fold = "overview.fold";
-
-    /// <summary>
     /// The whole parts a gauge's share crosses the bridge in, since no float crosses it.
     /// </summary>
     public const long GaugeParts = 1_000_000;
@@ -132,15 +127,8 @@ internal static class OverviewTopics
         });
         var feed = new OverviewFeed();
         context.Register(Rows, (asked, request) => RowsOf(feed, asked.Frame, request.AsHash(), name => OverviewRows.All(room, state, name)));
-        var folds = new OverviewFolds();
-        context.Register(WorldPage, (_, request) => ModelValue(OverviewPages.World(WorldFactsOf(room, request.AsHash()), folds, ledger.Pools(), ledger.KeysAsTold())));
-        context.Register(UnlocksPage, (_, request) => UnlocksOf(request.AsHash(), folds));
-        context.Register(Fold, (_, request) =>
-        {
-            RubyHash fold = request.AsHash();
-            folds.Choose(fold["page"].AsText(), fold["key"].AsText(), fold["open"] is RubyBool { Flag: true });
-            return null;
-        });
+        context.Register(WorldPage, (_, request) => ModelValue(OverviewPages.World(WorldFactsOf(room, request.AsHash()), ledger.Pools(), ledger.KeysAsTold())));
+        context.Register(UnlocksPage, (_, request) => UnlocksOf(request.AsHash()));
     }
 
     /// <summary>
@@ -180,15 +168,14 @@ internal static class OverviewTopics
     /// Answers <see cref="UnlocksPage"/>.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <param name="folds">The groups the player opened or folded.</param>
     /// <returns>The page.</returns>
-    private static RubyHash UnlocksOf(RubyHash request, OverviewFolds folds)
+    private static RubyHash UnlocksOf(RubyHash request)
     {
         List<OverviewUnlock> unlocks = [.. request["unlocks"].AsArray().Select(unlock => unlock.AsArray())
             .Select(unlock => new OverviewUnlock(unlock[0].AsInt(), unlock[1].AsText(), unlock[2] is RubyBool { Flag: true }, unlock[3] is RubyBool { Flag: true }))];
         RubyValue target = request["target"];
         RubyValue level = request["level"];
-        return ModelValue(OverviewPages.Unlocks(target.IsNil ? null : target.AsInt(), level.IsNil ? null : level.AsInt(), unlocks, folds));
+        return ModelValue(OverviewPages.Unlocks(target.IsNil ? null : target.AsInt(), level.IsNil ? null : level.AsInt(), unlocks));
     }
 
     /// <summary>
@@ -196,18 +183,14 @@ internal static class OverviewTopics
     /// </summary>
     /// <param name="model">The page.</param>
     /// <returns><c>head</c> (<c>title</c>, <c>note</c>, <c>fields</c> ([caption, value] each) and <c>lines</c>),
-    /// <c>rows</c> (["none", text], or ["fold"] or ["entry"] with the row's view, see <see cref="ViewValue"/>,
-    /// and its entry, see <see cref="EntryValue"/>) and <c>labels</c> (every entry's label, those of folded groups too).</returns>
+    /// <c>none</c> (what the list says without groups, nil with any) and <c>groups</c> ([title, whether it starts folded,
+    /// entries] each, an entry its row's view, see <see cref="ViewValue"/>, and itself, see <see cref="EntryValue"/>).</returns>
     private static RubyHash ModelValue(OverviewModel model)
     {
-        var rows = new RubyArray();
-        foreach (OverviewItem item in model.Rows)
+        var groups = new RubyArray(model.Groups.Select(group => (RubyValue)new RubyArray
         {
-            rows.Add(item.Entry is { } entry
-                ? new RubyArray { entry is OverviewFold ? "fold" : "entry", ViewValue(entry.Row()), EntryValue(entry) }
-                : new RubyArray { "none", item.None });
-        }
-
+            group.Title, group.Folded, new RubyArray(group.Entries.Select(entry => (RubyValue)new RubyArray { ViewValue(entry.Row()), EntryValue(entry) })),
+        }));
         var head = new RubyHash
         {
             { "title", model.Head.Title },
@@ -215,7 +198,7 @@ internal static class OverviewTopics
             { "fields", new RubyArray(model.Head.Fields.Select(field => (RubyValue)new RubyArray { field.Caption, field.Value })) },
             { "lines", Texts(model.Head.Lines) },
         };
-        return new RubyHash { { "head", head }, { "rows", rows }, { "labels", Texts(model.Labels) } };
+        return new RubyHash { { "head", head }, { "none", model.None }, { "groups", groups } };
     }
 
     /// <summary>
@@ -230,11 +213,10 @@ internal static class OverviewTopics
     /// Describes an entry for the scripts.
     /// </summary>
     /// <param name="entry">The entry.</param>
-    /// <returns>["fold", key, title, open], ["boss", section, name, defeated, by, pane ([kind, text, share in
+    /// <returns>["boss", section, name, defeated, by, pane ([kind, text, share in
     /// <see cref="GaugeParts"/>] each)] or ["level", level, unlocks (places in the list handed), got, due].</returns>
     private static RubyArray EntryValue(OverviewEntry entry) => entry switch
     {
-        OverviewFold fold => new() { "fold", fold.Key, fold.Title, fold.Open },
         OverviewBossEntry boss => new()
         {
             "boss", boss.Section, boss.Boss.Name, boss.Boss.Defeated, boss.Boss.By,

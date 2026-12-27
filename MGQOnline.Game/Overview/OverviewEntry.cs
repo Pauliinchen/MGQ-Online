@@ -2,7 +2,8 @@
 //  OverviewEntry.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-27: Dropped the quests and the objective, which the Mod Framework reads
+//      Paulinchen  2026-12-27: Dropped the groups' rows, which the Mod Framework shows
+//                            - Dropped the quests and the objective, which the Mod Framework reads
 //      Paulinchen  2026-11-09: Dropped the marks of a group's row, which the scripts never show
 //      Paulinchen  2026-10-31: Created
 //
@@ -33,7 +34,7 @@ public sealed record OverviewRowView(string? Label, string Text, string? Note, b
 public sealed record OverviewPaneLine(string Kind, string Text, double Share);
 
 /// <summary>
-/// What a page's list can pick: a group's row or an entry.
+/// What a page's list can pick.
 /// </summary>
 public abstract record OverviewEntry
 {
@@ -42,18 +43,6 @@ public abstract record OverviewEntry
     /// </summary>
     /// <returns>The row.</returns>
     public abstract OverviewRowView Row();
-}
-
-/// <summary>
-/// A group's row, which folds its entries away until it is opened again.
-/// </summary>
-/// <param name="Key">The group's key, which keeps whether it is open.</param>
-/// <param name="Title">Its title.</param>
-/// <param name="Open">Whether it is open.</param>
-public sealed record OverviewFold(string Key, string Title, bool Open) : OverviewEntry
-{
-    /// <inheritdoc />
-    public override OverviewRowView Row() => new(null, Title, null, false, null);
 }
 
 /// <summary>

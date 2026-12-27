@@ -2,7 +2,8 @@
 #  world_overview_test.rb
 #
 #  Changelog:
-#      Paulinchen  2026-12-27: Dropped the checks of the quests, which the Mod Framework reads, and checked the main quest the World page takes from it
+#      Paulinchen  2026-12-27: Checked the pages' groups as the Mod Framework's page view takes them
+#                            - Dropped the checks of the quests, which the Mod Framework reads, and checked the main quest the World page takes from it
 #                            - Checked that the chat and the action wheel's keybind close the Mod Framework's Quests window too
 #      Paulinchen  2026-12-24: Checked that a player's menu that does not open is logged with why
 #      Paulinchen  2026-12-21: Checked a click on the badge's room beside the Players plate
@@ -714,19 +715,22 @@ $overviews.lists = { "players" => [[-1, "Me (you)", "Ilias Village", "Lv 55", "P
                      "lines" => [["place", "Ilias Village"], ["player", 0], ["player", 2], ["place", "Forest"], ["player", 1]], "party" => map_lists["party"] }
 
 # The pages as the DLL lays them out (OverviewPagesTests): the head's title, note, values with
-# their captions and lines and the rows ([kind, view, entry], see MGQ_MpWorldOverview.model_of).
-page_of = lambda { |lines, rows, head = {}| { "head" => { "title" => nil, "note" => nil, "fields" => [], "lines" => lines }.merge(head), "rows" => rows } }
+# their captions and lines, what its list says without groups and its groups ([title, folded,
+# entries], see MGQ_MpWorldOverview.model_of).
+page_of = lambda { |lines, groups, head = {}, none = nil| { "head" => { "title" => nil, "note" => nil, "fields" => [], "lines" => lines }.merge(head), "none" => none, "groups" => groups } }
+# Lists what a page's list shows above its groups, each its row.
+loose_rows = lambda { |page| overview.loose_items(page, overview.model(page)).map { |item| overview.entry_row(item) } }
 online = ["Players online", "3 / 8"]
-$overviews.set("overview.world", page_of.call(["Each party plays its leader's story."], [["none", "Raid bosses fight in Raid Worlds."]], "fields" => [online]))
+$overviews.set("overview.world", page_of.call(["Each party plays its leader's story."], [], { "fields" => [online] }, "Raid bosses fight in Raid Worlds."))
 
 # Turning to the World page reads it.
 MGQ_MpChat.stop_typing
 bar.press(overview::WorldWindow, "click")
 world = overview.model(:world)
 check("turning to the World page reads it, headed by the world's name with its type and difficulty, the DLL laying out the rest from the seats and the story the script hands",
-      [overview.page, world.head.title, world.head.note, $overviews.asked("overview.world").last.values_at("seats", "story"), world.head.fields, world.head.lines, world.rows],
-      [:world, "Test World", "Classic | Per player", [8, nil], [online], ["Each party plays its leader's story."], [[:none, "Raid bosses fight in Raid Worlds."]]])
-check("its head shows the globe, its list a dim line in place of raid bosses", [world.head.icon, world.rows.map { |item| overview.entry_row(item) }],
+      [overview.page, world.head.title, world.head.note, $overviews.asked("overview.world").last.values_at("seats", "story"), world.head.fields, world.head.lines, world.groups],
+      [:world, "Test World", "Classic | Per player", [8, nil], [online], ["Each party plays its leader's story."], []])
+check("its head shows the globe, its list a dim line in place of raid bosses", [world.head.icon, loose_rows.call(:world)],
       [3988, [{ :none => "Raid bosses fight in Raid Worlds." }]])
 
 # The world turns into a Raid World with a difficulty and a story.
@@ -744,51 +748,35 @@ $unlocks = [unlock.new(10, :story, "Part 1", nil, true, false, nil, [gain.new(:i
             unlock.new(25, :companion, "Lime", nil, false, true, 54, []),
             unlock.new(40, :makina, "Super Vibro Blade", 183, false, false, 701, [])]
 $counted_level = 30
-passed_fold = ["fold", [nil, "Passed (1)", nil, false, nil], ["fold", "passed", "Passed (1)", false]]
-passed_open = ["fold", [nil, "Passed (1)", nil, false, nil], ["fold", "passed", "Passed (1)", true]]
-coming_fold = ["fold", [nil, "Coming up (2)", nil, false, nil], ["fold", "coming", "Coming up (2)", true]]
-coming_shut = ["fold", [nil, "Coming up (2)", nil, false, nil], ["fold", "coming", "Coming up (2)", false]]
-level_10 = ["entry", ["Level 10", "Part 1", nil, true, nil], ["level", 10, [0], true, false]]
-level_25 = ["entry", ["Level 25", "Part 2, Lime", "Due", false, nil], ["level", 25, [1, 2], false, true]]
-level_40 = ["entry", ["Level 40", "Super Vibro Blade", nil, false, nil], ["level", 40, [3], false, false]]
+level_10 = [["Level 10", "Part 1", nil, true, nil], ["level", 10, [0], true, false]]
+level_25 = [["Level 25", "Part 2, Lime", "Due", false, nil], ["level", 25, [1, 2], false, true]]
+level_40 = [["Level 40", "Super Vibro Blade", nil, false, nil], ["level", 40, [3], false, false]]
 unlocks_head = { "title" => "Catch-up EXP", "note" => "Your level 30" }
-unlocks_folded = page_of.call(["Starts once the world's story raises the level cap."], [passed_fold, coming_fold, level_25, level_40], unlocks_head)
-$overviews.set("overview.unlocks", unlocks_folded)
+no_cap = ["Starts once the world's story raises the level cap."]
+$overviews.set("overview.unlocks", page_of.call(no_cap, [["Passed", true, [level_10]], ["Coming up", false, [level_25, level_40]]], unlocks_head))
 overview.opened(:unlocks)
 unlocks = overview.model(:unlocks)
 check("in a Raid World the Unlocks page, the DLL laying it out from the levels the script hands",
       [overview.page, $overviews.asked("overview.unlocks").last, unlocks.head.title, unlocks.head.note, unlocks.head.lines, unlocks.head.grid],
       [:unlocks, { "target" => nil, "level" => 30, "unlocks" => [[10, "Part 1", true, false], [25, "Part 2", false, true], [25, "Lime", false, true], [40, "Super Vibro Blade", false, false]] },
        "Catch-up EXP", "Your level 30", ["Starts once the world's story raises the level cap."], nil])
-pane = overview.pane_of(unlocks.rows[2][1])
+passed, coming = unlocks.groups
+pane = overview.pane_of(coming[:items].first)
 check("its pane lists key items and unlocks first, then moving on, the companions, the skills, the Makina and the other items, each with its icon or portrait, the note they share once in the title",
       [pane.title, pane.lines.map { |kind, item| item ? [item.name, item.icon, item.note] : kind }],
       ["Level 25 · Due", [["Informant Papers", 230, nil], :gap, ["Moving on from Part 2", nil, nil], :gap, ["Lime", nil, nil], :gap, ["Hero Slash", 40, nil], :gap, ["Herb x3", 20, nil]]])
 mixed = overview.level_pane(overview::Level.new(25, [$unlocks[1].dup.tap { |part| part.got = true; part.due = false }, $unlocks[2]], false, true))
 check("a level whose unlocks differ keeps each one's note", [mixed.title, mixed.lines.map { |_, item| item && item.note }.compact.uniq], ["Level 25", ["Done", "Due"]])
-check("its list holds the groups, whether each is open, and the levels under them, each due one saying so",
-      unlocks.rows.map { |item| overview.entry_row(item).values_at(:group, :open, :label, :text, :right) },
-      [["passed", false, nil, "Passed (1)", nil], ["coming", true, nil, "Coming up (2)", nil], [nil, nil, "Level 25", "Part 2, Lime", "Due"], [nil, nil, "Level 40", "Super Vibro Blade", nil]])
-check("a level picked shows its pane, a group none", [overview.pick_pane(unlocks, unlocks.rows[2]).title, overview.pick_pane(unlocks, unlocks.rows[0])], ["Level 25 · Due", nil])
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_open, level_10, coming_fold, level_25, level_40], unlocks_head))
-overview.fold(:unlocks, "passed", true)
-unlocks = overview.model(:unlocks)
-check("opening Passed has the DLL open it, and the page reads its model anew",
-      [$overviews.asked("overview.fold").last, unlocks.rows.first(2).map { |item| overview.entry_row(item)[:text] }], [{ "page" => "unlocks", "key" => "passed", "open" => true }, ["Passed (1)", "Part 1"]])
+check("its list holds the groups, Passed starting folded, and the levels under them, each due one saying so",
+      unlocks.groups.map { |group| [group[:title], group[:folded], group[:items].map { |item| overview.entry_row(item).values_at(:label, :text, :right) }] },
+      [["Passed", true, [["Level 10", "Part 1", nil]]], ["Coming up", false, [["Level 25", "Part 2, Lime", "Due"], ["Level 40", "Super Vibro Blade", nil]]]])
 check("a passed level's pane says so, its unlocks dimmed",
-      [overview.pane_of(unlocks.rows[1][1]).title, overview.pane_of(unlocks.rows[1][1]).lines.map { |kind, item| item ? [item.name, item.note, item.dim] : kind }],
+      [overview.pane_of(passed[:items].first).title, overview.pane_of(passed[:items].first).lines.map { |kind, item| item ? [item.name, item.note, item.dim] : kind }],
       ["Level 10, passed", [["Moving on from Part 1", nil, true], :gap, ["Herb", nil, true]]])
-$overviews.set("overview.unlocks", unlocks_folded)
-overview.fold(:unlocks, "passed", false)
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_fold, coming_shut], unlocks_head))
-overview.fold(:unlocks, "coming", false)
-check("folding it again, and Coming up the same way, goes through the DLL",
-      [$overviews.asked("overview.fold").last(2), overview.model(:unlocks).rows.map { |item| overview.entry_row(item).values_at(:text, :open) }],
-      [[{ "page" => "unlocks", "key" => "passed", "open" => false }, { "page" => "unlocks", "key" => "coming", "open" => false }], [["Passed (1)", false], ["Coming up (2)", false]]])
 $unlocks = []
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [["none", "Nothing to catch up with yet."]], unlocks_head))
+$overviews.set("overview.unlocks", page_of.call(no_cap, [], unlocks_head, "Nothing to catch up with yet."))
 overview.forget_model(:unlocks)
-check("with nothing unlocked yet it shows the DLL's line", [overview.model(:unlocks).rows.map { |item| overview.entry_row(item) }, $overviews.asked("overview.unlocks").last["unlocks"]],
+check("with nothing unlocked yet it shows the DLL's line", [loose_rows.call(:unlocks), $overviews.asked("overview.unlocks").last["unlocks"]],
       [[{ :none => "Nothing to catch up with yet." }], []])
 members = $game_party.all_members
 $game_party.all_members = [Actor.new(30, true), Actor.new(20, false), Actor.new(99, false)]
@@ -812,10 +800,10 @@ $world_story = $world_story.reject { |key, _| key == "caps" }
 # A raid boss's row as the DLL lays it out: its share left over a gauge, and its pane's lines.
 boss_row = lambda do |section, name, share, parts, defeated, by, tier|
   pane = [["text", section, 0]] + (tier ? [["text", tier, 0]] : []) + [["gauge", share, parts]] + (by ? [["text", "Last hurt by #{by}.", 0]] : [])
-  ["entry", [nil, name, share, defeated, defeated ? nil : parts], ["boss", section, name, defeated, by, pane]]
+  [[nil, name, share, defeated, defeated ? nil : parts], ["boss", section, name, defeated, by, pane]]
 end
 bandits = boss_row.call("Part 1", "Four bandits", "100%", 1_000_000, false, nil, "Tier 9: enemies have HP x5.")
-$overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (1)", nil, false, nil], ["fold", "Part 1", "Part 1 (1)", true]], bandits], "fields" => [online, ["Story", "Part 2"]]))
+$overviews.set("overview.world", page_of.call([], [["Part 1", false, [bandits]]], "fields" => [online, ["Story", "Part 2"]]))
 overview.opened(:world)
 world = overview.model(:world)
 sections = MGQ_MpRaidBosses.sections
@@ -824,7 +812,7 @@ check("a Raid World's page hands the DLL the world's story, the sections of the 
       [world.head.note, asked_world.values_at("seats", "story"), asked_world["sections"].first[0], asked_world["bosses"]["Four bandits"], asked_world["tiers"].first],
       ["Raid | Hard", [8, { "part" => "2", "done" => [] }], sections.first[0].to_s, ["Part 1", 9], [0, [["mhp", "50.0"], ["def", "5.0"], ["mdf", "5.0"]]]])
 check("a boss's row tells its share left over a gauge, its pane the lines the DLL wrote, the gauge's share in whole parts",
-      [world.rows[1][1].row.to_a, overview.pane_of(world.rows[1][1]).to_a],
+      [world.groups[0][:items][0].row.to_a, overview.pane_of(world.groups[0][:items][0]).to_a],
       [[nil, "Four bandits", "100%", false, 1.0], ["Four bandits", nil, [[:text, "Part 1"], [:text, "Tier 9: enemies have HP x5."], [:gauge, 1.0, "100%"]]]])
 check("a boss's section is found by its troop or its name",
       [MGQ_MpRaidBosses.section(838), MGQ_MpRaidBosses.section("1509"), MGQ_MpRaidBosses.section("Tamamo (cap 83)"), MGQ_MpRaidBosses.section(2221), MGQ_MpRaidBosses.section("Chaos Maria"), MGQ_MpRaidBosses.section("Nobody")],
@@ -851,13 +839,12 @@ $world_story = nil
 
 # The World page's main quest, as the Mod Framework reads it for its Quests window.
 $quests = { "main" => { "title" => "Main quest · Amira", "first" => "Head to the Tartarus rift.", "texts" => ["Head to the Tartarus rift. South of Iliasville.", "Then rest."] }, "groups" => [] }
-main_row = lambda { |world| world.rows.map { |item| overview.entry_row(item).values_at(:label, :text) }.first }
-world = overview.world_model
-check("the World page lists the main quest first by its first sentence, the pane all its texts a gap apart",
-      [main_row.call(world), overview.pick_pane(world, world.rows.first).to_a],
-      [["Objective", "Head to the Tartarus rift."], ["Objective", nil, [[:text, "Head to the Tartarus rift. South of Iliasville."], [:gap], [:text, "Then rest."]]]])
+check("the World page lists the main quest above the groups by its first sentence, the pane all its texts",
+      [loose_rows.call(:world).map { |row| row.values_at(:label, :text) }, overview.pane_of(overview.loose_items(:world, world).first).to_a],
+      [[["Objective", "Head to the Tartarus rift."]], ["Objective", ["Head to the Tartarus rift. South of Iliasville.", "Then rest."], []]])
+check("and the Unlocks page none", loose_rows.call(:unlocks), [{ :none => "Nothing to catch up with yet." }])
 $quests = { "main" => nil, "groups" => [] }
-check("and none while the Mod Framework read none", main_row.call(overview.world_model), [nil, "Part 1 (1)"])
+check("and none while the Mod Framework read none", loose_rows.call(:world), [])
 $world_story = { "part" => "2" }
 
 # The raid bosses' pools, as the relay tells them, fill in the World page's bosses.
@@ -869,7 +856,7 @@ $pools = { "Queen Harpy" => pool.new(0.4, 6000, false, "Player A", told), "Four 
            "Unknown Boss" => pool.new(0.5, 1, false, "Player F", told) }
 harpy = boss_row.call("Part 1", "Queen Harpy", "40%", 400_000, false, "Player A", "Tier 9: enemies have HP x5.")
 defeated = boss_row.call("Part 1", "Four bandits", "Defeated", 0, true, "Player B", nil)
-$overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (2)", nil, false, nil], ["fold", "Part 1", "Part 1 (2)", true]], defeated, harpy],
+$overviews.set("overview.world", page_of.call([], [["Part 1", false, [defeated, harpy]]],
                                               "fields" => [online, ["Story", "Part 2"]]))
 overview.world_model
 bosses = $overviews.asked("overview.world").last["bosses"]
@@ -881,13 +868,13 @@ check("the tables hand the DLL each pooled boss's section and tier, also of a fi
 # boss's pane, the title and the mark of a call waiting on the Players page.
 overview.forget_model(:world)
 world = overview.model(:world)
-row_of = lambda { |name| world.rows.find { |kind, entry| kind == :entry && entry.row.text == name } }
+row_of = lambda { |name| world.groups[0][:items].find { |entry| entry.row.text == name } }
 harpy_row = overview.entry_row(row_of.call("Queen Harpy"))
 bandits_row = overview.entry_row(row_of.call("Four bandits"))
 check("a raid boss's row: its name, at the right its share over a thin gauge; a defeated one says so, dim, without a gauge",
       [harpy_row.values_at(:right, :right_color, :gauge, :faint), bandits_row.values_at(:right, :gauge, :faint)],
       [["40%", :dim, 0.4, false], ["Defeated", nil, true]])
-check("its pane: its section, its tier, a gauge with its share and who last hurt it", overview.pick_pane(world, row_of.call("Queen Harpy")).to_a,
+check("its pane: its section, its tier, a gauge with its share and who last hurt it", overview.pane_of(row_of.call("Queen Harpy")).to_a,
       ["Queen Harpy", nil, [[:text, "Part 1"], [:text, "Tier 9: enemies have HP x5."], [:gauge, 0.4, "40%"], [:text, "Last hurt by Player A."]]])
 check("the title says the world's name, its type and difficulty after it, and the party", [overview.world_name, overview.title_tail, overview.party_text],
       ["Test World", " | Raid | Hard", "Party 2 / 4"])

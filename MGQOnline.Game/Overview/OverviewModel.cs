@@ -2,7 +2,8 @@
 //  OverviewModel.cs
 //
 //  Changelog:
-//      Paulinchen  2026-12-27: Dropped the head's entry and the picks, which only the quests had
+//      Paulinchen  2026-12-27: Handed the lists over as whole groups, whose folds, counts and labels are the Mod Framework's
+//                            - Dropped the head's entry and the picks, which only the quests had
 //      Paulinchen  2026-11-09: Handed the head's captioned values over apart from its lines
 //                            - Handed the labels of every entry over, those of folded groups too
 //      Paulinchen  2026-10-31: Created
@@ -31,16 +32,17 @@ public sealed record OverviewHead(string? Title, string? Note, IReadOnlyList<Ove
 public sealed record OverviewField(string Caption, string Value);
 
 /// <summary>
-/// A row of a page's list: a text alone, a group's row or an entry.
+/// A group of a page's list, whose fold and count the Mod Framework's page view shows.
 /// </summary>
-/// <param name="None">The text alone, <see langword="null"/> for a group's row or an entry.</param>
-/// <param name="Entry">The group's row or the entry, <see langword="null"/> for a text alone.</param>
-public sealed record OverviewItem(string? None, OverviewEntry? Entry);
+/// <param name="Title">Its title, such as "Part 2".</param>
+/// <param name="Folded">Whether it starts folded.</param>
+/// <param name="Entries">Its entries.</param>
+public sealed record OverviewGroup(string Title, bool Folded, IReadOnlyList<OverviewEntry> Entries);
 
 /// <summary>
 /// A page laid out with a head, a list and a reading pane.
 /// </summary>
 /// <param name="Head">Its head.</param>
-/// <param name="Rows">Its list's rows.</param>
-/// <param name="Labels">The labels of every entry of its list, those of folded groups too, whose widest sets the labels' column so a fold never moves it.</param>
-public sealed record OverviewModel(OverviewHead Head, IReadOnlyList<OverviewItem> Rows, IReadOnlyList<string> Labels);
+/// <param name="None">What its list says without groups, <see langword="null"/> with any.</param>
+/// <param name="Groups">Its list's groups.</param>
+public sealed record OverviewModel(OverviewHead Head, string? None, IReadOnlyList<OverviewGroup> Groups);
