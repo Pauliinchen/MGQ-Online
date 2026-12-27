@@ -2,6 +2,7 @@
 #  Multiplayer.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Required the Mod Framework 0.2.2
 #      Paulinchen  2026-12-21: Left the Leader HUD to the Mod Framework's UI Additions
 #                            - Left the Bar and its quickslots to the Mod Framework's UI Additions
 #      Paulinchen  2026-12-15: Took the hooks of a sleeping mod out of the game's methods as it falls asleep, instead of asking at each of their calls
@@ -216,7 +217,7 @@ module MGQ_Multiplayer
   MOD_REQUIRES = ["Mod_Framework"]
 
   # The lowest Mod Framework the mod runs with, defined before any script loads.
-  MOD_FRAMEWORK_REQUIRED = "0.2.0"
+  MOD_FRAMEWORK_REQUIRED = "0.2.2"
 
   # Folder inside the game's Patch folder that holds the DLL, the other scripts and everything the
   # mod writes but its logs.
