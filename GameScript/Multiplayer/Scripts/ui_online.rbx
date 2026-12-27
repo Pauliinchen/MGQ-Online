@@ -2,6 +2,7 @@
 #  ui_online.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Put the list box and its Name field inside a module, so no other mod's component of the name changes them
 #      Paulinchen  2026-12-21: Left the colors of the Leader HUD's bars to the Mod Framework, which names them
 #      Paulinchen  2026-12-15: Told where a kept part lies through its handle
 #                            - Kept the handle of a part the framework refuses, which tells where the part lay last
@@ -277,8 +278,8 @@ end
 # whose rows have toggles, a Name field to add a mod by name and a Remove for the mods added so. The
 # player moves and resizes it with Alt; cancel, Numpad 0 and a click outside close it.
 #
-#   UI.open(MGQ_MpListBox, title: "Iliasburg", source: MGQ_MpListBox::Source.new(rows, "Players")) { |_value, why| ... }
-class MGQ_MpListBox < Mod_Framework::UI::Component
+#   UI.open(MGQ_MpListBox::ListBox, title: "Iliasburg", source: MGQ_MpListBox::Source.new(rows, "Players")) { |_value, why| ... }
+module MGQ_MpListBox
   extend MGQ_MpLog
 
   # What starts the list box's lines in the log.
@@ -328,180 +329,183 @@ class MGQ_MpListBox < Mod_Framework::UI::Component
   # @!attribute note [String, nil] The note beside the title, such as "Players", nil for none.
   Source = Struct.new(:rows, :note)
 
-  # The window's title.
-  param :title
+  # The list box's window.
+  class ListBox < Mod_Framework::UI::Component
+    # The window's title.
+    param :title
 
-  # The rows and the note it shows, see Source.
-  param :source
+    # The rows and the note it shows, see Source.
+    param :source
 
-  # The note's color.
-  param :note_color, :success
+    # The note's color.
+    param :note_color, :success
 
-  # The description shown instead of rows, scrolling without a cursor.
-  param :description, nil
+    # The description shown instead of rows, scrolling without a cursor.
+    param :description, nil
 
-  # Whether it is the mod picker: its rows' toggles, the Name field and Remove.
-  param :picker, false
+    # Whether it is the mod picker: its rows' toggles, the Name field and Remove.
+    param :picker, false
 
-  # The key line's entries, KEYS unless given.
-  param :keys, nil
+    # The key line's entries, KEYS unless given.
+    param :keys, nil
 
-  # The most characters the Name field takes.
-  param :max_length, nil
+    # The most characters the Name field takes.
+    param :max_length, nil
 
-  # The help line's text while the Name field types.
-  param :typing_help, nil
+    # The help line's text while the Name field types.
+    param :typing_help, nil
 
-  # A row was picked: the row.
-  event :submit
+    # A row was picked: the row.
+    event :submit
 
-  # A row's toggle was pressed: the row and the toggle's place, from 0.
-  event :toggle
+    # A row's toggle was pressed: the row and the toggle's place, from 0.
+    event :toggle
 
-  # A name was typed into the Name field: the name.
-  event :add
+    # A name was typed into the Name field: the name.
+    event :add
 
-  # A row added by name is to go: the row.
-  event :remove
+    # A row added by name is to go: the row.
+    event :remove
 
-  # Whether the Name field shows, to add a mod by name.
-  state :naming, false
+    # Whether the Name field shows, to add a mod by name.
+    state :naming, false
 
-  # The place of the list's cursor row.
-  state :cursor, 0
+    # The place of the list's cursor row.
+    state :cursor, 0
 
-  # Renders it anew once its opener changed the rows or the note.
-  watch(:every => 5) { [source.rows, source.note] }
+    # Renders it anew once its opener changed the rows or the note.
+    watch(:every => 5) { [source.rows, source.note] }
 
-  # Puts the cursor on the first row that is not a heading.
-  def setup
-    self.cursor = (source.rows || []).index { |row| !(row.is_a?(Hash) && row.key?(:heading)) } || 0
-  end
+    # Puts the cursor on the first row that is not a heading.
+    def setup
+      self.cursor = (source.rows || []).index { |row| !(row.is_a?(Hash) && row.key?(:heading)) } || 0
+    end
 
-  # Describes the window.
-  def render
-    window title.to_s, id: ID, place_name: NAME, close_outside: true, resizable: true, at: [SIDE, TOP],
-                       width: Graphics.width - 2 * SIDE, height: Graphics.height - TOP - BOTTOM, min_size: MIN_SIZE,
-                       on_cancel: ->(why = nil) { cancelled(why || (Mod_Framework::UI.cancel? ? :cancel : :outside)) } do
-      text(source.note.to_s, color: note_color, typo: :subtitle1, id: :mgq_online_list_box_note) if source.note
-      if description
-        paper scroll: :vertical, focusable: true, height: :fill, autofocus: true do
-          text description.to_s, wrap: true
+    # Describes the window.
+    def render
+      window title.to_s, id: ID, place_name: NAME, close_outside: true, resizable: true, at: [SIDE, TOP],
+                         width: Graphics.width - 2 * SIDE, height: Graphics.height - TOP - BOTTOM, min_size: MIN_SIZE,
+                         on_cancel: ->(why = nil) { cancelled(why || (Mod_Framework::UI.cancel? ? :cancel : :outside)) } do
+        text(source.note.to_s, color: note_color, typo: :subtitle1, id: :mgq_online_list_box_note) if source.note
+        if description
+          paper scroll: :vertical, focusable: true, height: :fill, autofocus: true do
+            text description.to_s, wrap: true
+          end
+        else
+          list source.rows || [], id: LIST, rows_shown: :fill, height: :fill, autofocus: true, bind_index: :cursor, empty: "No entries",
+                                on_submit: ->(row) { picked(row) }, on_toggle: ->(row, index) { emit :toggle, row, index },
+                                on_focus: -> { self.naming = false if naming && !right_click_cancels? },
+                                context_menu: -> { removable?(cursor_row) ? [{ text: REMOVE_TEXT, on_click: -> { remove(cursor_row) } }] : [] }
         end
-      else
-        list source.rows || [], id: LIST, rows_shown: :fill, height: :fill, autofocus: true, bind_index: :cursor, empty: "No entries",
-                              on_submit: ->(row) { picked(row) }, on_toggle: ->(row, index) { emit :toggle, row, index },
-                              on_focus: -> { self.naming = false if naming && !right_click_cancels? },
-                              context_menu: -> { removable?(cursor_row) ? [{ text: REMOVE_TEXT, on_click: -> { remove(cursor_row) } }] : [] }
+        component(NameField, box: self, max_length: max_length, typing_help: typing_help) if picker && naming
+        stack row: true do
+          key_help entries: keys || KEYS, grow: 1
+          button(REMOVE_TEXT, id: REMOVE, variant: :text, visible: removable?(cursor_row), on_click: -> { remove(cursor_row) }) if picker
+        end
       end
-      component(MGQ_MpListBoxName, box: self, max_length: max_length, typing_help: typing_help) if picker && naming
-      stack row: true do
-        key_help entries: keys || KEYS, grow: 1
-        button(REMOVE_TEXT, id: REMOVE, variant: :text, visible: removable?(cursor_row), on_click: -> { remove(cursor_row) }) if picker
-      end
+    end
+
+    # Takes the name typed: the Name field closes unless the opener refused the name, which it says
+    # in the note.
+    #
+    # @param name [String] The name.
+    def add(name)
+      source.note = nil
+      emit :add, name
+      self.naming = false unless source.note
+    end
+
+    private
+
+    # Takes cancel that reached the window: cancel from the Name field, which no longer types, takes
+    # the field away and gives the rows the focus again; a click outside, or cancel without the
+    # field, closes the window.
+    #
+    # A framework that does not tell on_cancel why calls it for a click outside too, so the window
+    # tells the two apart by whether the cancel key is pressed in that frame.
+    #
+    # @param why [Symbol] :cancel for the cancel key, Numpad 0, pad B or a right click; :outside for a
+    #   click outside.
+    # @return [Boolean] Whether the window closes.
+    def cancelled(why)
+      closes = !(naming && why == :cancel)
+      MGQ_MpListBox.log("#{title}: #{why == :cancel ? 'cancel' : 'a click outside'} #{closes ? 'closes it' : 'takes the Name field away'}")
+      return true if closes
+
+      Sound.play_cancel
+      self.naming = false
+      part(LIST).focus
+      false
+    end
+
+    # Tells whether a right click went down in this frame on a framework that takes a right click on
+    # rows without menu choices as one step of cancel, which takes the Name field away in cancelled.
+    #
+    # The press moves the focus onto the rows before that cancel arrives, so dropping the field on
+    # that focus would leave the cancel nothing to do but close the window.
+    #
+    # @return [Boolean] Whether one did.
+    def right_click_cancels?
+      Mod_Framework::UI::Engine::Mouse.right_clicked? && Mod_Framework::UI::Engine::Tree.respond_to?(:right_cancel)
+    end
+
+    # Tells the row the list's cursor is on.
+    #
+    # @return [Hash, String, nil] The row, nil without rows.
+    def cursor_row
+      (source.rows || [])[cursor]
+    end
+
+    # Tells whether a row is one of the picker added by name, which Remove takes away.
+    #
+    # @param row [Object] The row.
+    # @return [Boolean] Whether it is.
+    def removable?(row)
+      picker && row.is_a?(Hash) && row[:removable] ? true : false
+    end
+
+    # Takes a picked row: the picker's row that adds a mod by name opens the Name field, any other is
+    # told.
+    #
+    # @param row [Object] The row.
+    def picked(row)
+      return self.naming = true if picker && row.is_a?(Hash) && row[:name_field]
+
+      emit :submit, row
+    end
+
+    # Tells that a row added by name is to go.
+    #
+    # @param row [Hash] The row.
+    def remove(row)
+      emit :remove, row if removable?(row)
     end
   end
 
-  # Takes the name typed: the Name field closes unless the opener refused the name, which it says
-  # in the note.
-  #
-  # @param name [String] The name.
-  def add(name)
-    source.note = nil
-    emit :add, name
-    self.naming = false unless source.note
-  end
+  # The mod picker's Name field under the list box's rows, typing as it shows; the first cancel stops
+  # typing, the next goes back to the rows.
+  class NameField < Mod_Framework::UI::Component
+    # The list box, which takes the name.
+    param :box
 
-  private
+    # The most characters it takes, nil for the field's own most.
+    param :max_length, nil
 
-  # Takes cancel that reached the window: cancel from the Name field, which no longer types, takes
-  # the field away and gives the rows the focus again; a click outside, or cancel without the
-  # field, closes the window.
-  #
-  # A framework that does not tell on_cancel why calls it for a click outside too, so the window
-  # tells the two apart by whether the cancel key is pressed in that frame.
-  #
-  # @param why [Symbol] :cancel for the cancel key, Numpad 0, pad B or a right click; :outside for a
-  #   click outside.
-  # @return [Boolean] Whether the window closes.
-  def cancelled(why)
-    closes = !(naming && why == :cancel)
-    self.class.log("#{title}: #{why == :cancel ? 'cancel' : 'a click outside'} #{closes ? 'closes it' : 'takes the Name field away'}")
-    return true if closes
+    # The help line's text while it types.
+    param :typing_help, nil
 
-    Sound.play_cancel
-    self.naming = false
-    part(LIST).focus
-    false
-  end
+    # Describes the field.
+    def render
+      field = { id: FIELD, on_submit: ->(name) { box.add(name) } }
+      field[:max_length] = max_length if max_length
+      field[:typing_help] = typing_help if typing_help
+      text_field "Name", field
+    end
 
-  # Tells whether a right click went down in this frame on a framework that takes a right click on
-  # rows without menu choices as one step of cancel, which takes the Name field away in cancelled.
-  #
-  # The press moves the focus onto the rows before that cancel arrives, so dropping the field on
-  # that focus would leave the cancel nothing to do but close the window.
-  #
-  # @return [Boolean] Whether one did.
-  def right_click_cancels?
-    Mod_Framework::UI::Engine::Mouse.right_clicked? && Mod_Framework::UI::Engine::Tree.respond_to?(:right_cancel)
-  end
-
-  # Tells the row the list's cursor is on.
-  #
-  # @return [Hash, String, nil] The row, nil without rows.
-  def cursor_row
-    (source.rows || [])[cursor]
-  end
-
-  # Tells whether a row is one of the picker added by name, which Remove takes away.
-  #
-  # @param row [Object] The row.
-  # @return [Boolean] Whether it is.
-  def removable?(row)
-    picker && row.is_a?(Hash) && row[:removable] ? true : false
-  end
-
-  # Takes a picked row: the picker's row that adds a mod by name opens the Name field, any other is
-  # told.
-  #
-  # @param row [Object] The row.
-  def picked(row)
-    return self.naming = true if picker && row.is_a?(Hash) && row[:name_field]
-
-    emit :submit, row
-  end
-
-  # Tells that a row added by name is to go.
-  #
-  # @param row [Hash] The row.
-  def remove(row)
-    emit :remove, row if removable?(row)
-  end
-end
-
-# The mod picker's Name field under the list box's rows, typing as it shows; the first cancel stops
-# typing, the next goes back to the rows.
-class MGQ_MpListBoxName < Mod_Framework::UI::Component
-  # The list box, which takes the name.
-  param :box
-
-  # The most characters it takes, nil for the field's own most.
-  param :max_length, nil
-
-  # The help line's text while it types.
-  param :typing_help, nil
-
-  # Describes the field.
-  def render
-    field = { id: MGQ_MpListBox::FIELD, on_submit: ->(name) { box.add(name) } }
-    field[:max_length] = max_length if max_length
-    field[:typing_help] = typing_help if typing_help
-    text_field "Name", field
-  end
-
-  # Types into the field as it shows.
-  def mounted
-    part(MGQ_MpListBox::FIELD).focus
+    # Types into the field as it shows.
+    def mounted
+      part(FIELD).focus
+    end
   end
 end
 

@@ -1312,7 +1312,7 @@ class Scene_MpWorlds < Scene_MenuBase
              else
                { :source => MGQ_MpListBox::Source.new(MGQ_MpWorldScreen.box(@entry, kind), BOX_NOTES[kind]) }
              end
-    @list_box = UI.open(MGQ_MpListBox, params.merge(:title => @entry.name.to_s))
+    @list_box = UI.open(MGQ_MpListBox::ListBox, params.merge(:title => @entry.name.to_s))
   rescue => e
     log_screen("the list box could not open: #{e.class}: #{e.message}")
     @list_box = nil
@@ -1729,7 +1729,7 @@ class Scene_MpWorlds < Scene_MenuBase
     @mod_pick = MGQ_MpWorld::ModPick.new(form[:mods])
     @pick_source = MGQ_MpListBox::Source.new(mod_pick_rows, nil)
     log_screen("opened the mod picker on \"#{form[:mods]}\": #{@mod_pick.entries.size} mod(s)")
-    @list_box = UI.open(MGQ_MpListBox, :title => MOD_PICK_TITLE, :source => @pick_source, :picker => true, :note_color => :error, :keys => MOD_PICK_KEYS,
+    @list_box = UI.open(MGQ_MpListBox::ListBox, :title => MOD_PICK_TITLE, :source => @pick_source, :picker => true, :note_color => :error, :keys => MOD_PICK_KEYS,
                                        :max_length => MGQ_MpWorld::MAX_MODS_CHARS, :typing_help => Scene_MpWorlds.typing_hint,
                                        :on_submit => lambda { |row| act_on_mod(row[:data], 0) }, :on_toggle => lambda { |row, toggle| act_on_mod(row[:data], toggle + 1) },
                                        :on_add => lambda { |name| add_mod(name) }, :on_remove => lambda { |row| remove_added_mod(row[:data]) }) { |_result, _why| close_mod_pick }

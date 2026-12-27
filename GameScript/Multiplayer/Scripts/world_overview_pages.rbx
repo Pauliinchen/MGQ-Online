@@ -2,6 +2,7 @@
 #  world_overview_pages.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-28: Gave each line of the head and the pane a key, as the Mod Framework asks of parts made in a loop
 #      Paulinchen  2026-12-27: Framed the catch-up beside the portrait, two members a row
 #                            - Laid the pages out with the groups, the head and the pane of the Mod Framework's page view, which counts and keeps the folds
 #                            - Left the quests to the Mod Framework, whose main quest the World page lists and whose Quest Portraits row picks the pictures
@@ -349,7 +350,7 @@ module MGQ_MpWorldOverview
         head.fields.each do |caption, value|
           field(caption, caption_width: captions, key: caption) { text value, typo: :body2 }
         end
-        head.lines.each { |line| text line, typo: :body2, wrap: true }
+        head.lines.each_with_index { |line, index| text line, typo: :body2, wrap: true, key: :"line_#{index}" }
         head_grid(members) unless members.empty?
       end
     end
@@ -372,12 +373,13 @@ module MGQ_MpWorldOverview
     #
     # @param lines [Array<Array>] The lines, see Pane.
     def lines_of(lines)
-      lines.each do |kind, value, extra|
+      lines.each_with_index do |(kind, value, extra), index|
+        key = :"line_#{index}"
         case kind
-        when :text then text value.to_s, wrap: true
-        when :gap then stack(height: GAP) {}
-        when :gauge then progress value: value.to_f, max: 1, size: :small, text: extra.to_s
-        when :item then item_of(value)
+        when :text then text value.to_s, wrap: true, key: key
+        when :gap then stack(height: GAP, key: key) {}
+        when :gauge then progress value: value.to_f, max: 1, size: :small, text: extra.to_s, key: key
+        when :item then item_of(value, key)
         end
       end
     end
@@ -386,8 +388,9 @@ module MGQ_MpWorldOverview
     # note at the right.
     #
     # @param item [PaneItem] The thing.
-    def item_of(item)
-      stack row: true do
+    # @param key [Symbol] Its key among the pane's lines.
+    def item_of(item, key)
+      stack row: true, key: key do
         if item.icon
           icon item.icon
         elsif item.actor
