@@ -2,6 +2,7 @@
 #  notices_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Hid the notices under the World window, as the Quests window is the Mod Framework's
 #      Paulinchen  2026-12-21: Asked the Mod Framework's Bar whether one of its windows is open
 #      Paulinchen  2026-11-15: Hid the stack under a window of the Bar, as under the World overview before
 #      Paulinchen  2026-11-06: Checked the offers and toasts the facade hands the framework's notice stack, leaving the stack to the framework
@@ -123,7 +124,7 @@ check("which tells the challenger", $duel_answer, [:decline, "Cid", "no"])
 SceneManager.scene = Scene_Map.new
 
 # A window of the Bar hides the stack.
-$bar_window = :mgq_online_quests
+$bar_window = :mgq_online_world
 check("a window of the Bar hides the stack", notices.shown?, false)
 $bar_window = nil
 check("closed, the stack shows again", notices.shown?, true)

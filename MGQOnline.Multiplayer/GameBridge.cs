@@ -2,6 +2,7 @@
 //  GameBridge.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Registered the overview topics without the game's events, since the Mod Framework reads the quests
 //      Paulinchen  2026-12-21: Left the topics of the Bar's quickslots and shapes to the Mod Framework
 //      Paulinchen  2026-12-20: Handed the catch-up what tells whether the save played a page already, and the keys that close a page
 //                            - Handed the guard of the game's flow the maps the game's split party plays on
@@ -184,7 +185,7 @@ internal static unsafe class GameBridge
         EventTopics.Register(context, () => GameEvents.Current);
         EventTableTopics.Register(context, () => GameEvents.Current);
         WorldTopics.Register(context);
-        OverviewTopics.Register(context, () => GameEvents.Current);
+        OverviewTopics.Register(context);
         EmoteTopics.Register(context);
         TargetFrameTopics.Register(context);
         PartyViewTopics.Register(context);

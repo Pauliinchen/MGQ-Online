@@ -2,6 +2,8 @@
 #  world_overview_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Dropped the checks of the quests, which the Mod Framework reads, and checked the main quest the World page takes from it
+#                            - Checked that the chat and the action wheel's keybind close the Mod Framework's Quests window too
 #      Paulinchen  2026-12-24: Checked that a player's menu that does not open is logged with why
 #      Paulinchen  2026-12-21: Checked a click on the badge's room beside the Players plate
 #                            - Checked the four windows on the Mod Framework's Bar, which covers its own buttons, keys, badge and slots
@@ -106,7 +108,7 @@
 
 # Covers the windows MGQ Online puts on the Mod Framework's Bar, world_overview.rbx and
 # world_overview_pages.rbx: their buttons, keybinds and refusals, what the player tells the others, the Players window's rows with their menus, the gate that keeps a window open, the
-# party box and the map box it feeds, the World, Quests and Unlocks pages' rows, heads and panes,
+# party box and the map box it feeds, the World and Unlocks pages' rows, heads and panes,
 # and the question box before leaving the party or removing a member. The DLL's models answer with
 # the values each check sets (overview_support.rb): the script tests check what goes to them and
 # what the overview makes of their answers; how the UI layer draws the window, its tabs and its
@@ -239,14 +241,9 @@ module MGQ_MpBattlesDuel
   def self.call_of(_peer); nil; end
 end
 MGQ_MpActions.offer(MGQ_MpBattlesDuel)
-# Stands in for story_replay.rbx's codes of the commands the events database keeps: every command
-# but a message's lines and a block's end.
-module MGQ_MpStoryReplay; def self.kept_code?(code); ![0, 401].include?(code); end; end
-# Stands in for coop_events.rbx's asking, which hands the DLL the values it names it needs; this
-# DLL names none.
-module MGQ_MpCoopEvents; def self.ask(topic, request, _needs); MGQ_Multiplayer::Bridge.call(topic, request.merge("values" => {})); end; end
-# Answers the items of the party's bag, as $bag_items lists them.
-def $game_party.items; Array($bag_items); end
+# Stands in for the quests the Mod Framework reads, in $quests.
+module Mod_Framework::Additions::Quests; def self.page; $quests; end; end
+$quests = { "main" => nil, "groups" => [] }
 load_script "world_catchup_exp"
 load_script "world_overview"
 load_script "world_overview_pages"
@@ -348,25 +345,26 @@ bar.keep
 tree_frame
 # Lists the names of the buttons on the Bar now.
 on_bar = lambda { bar.instance_variable_get(:@buttons).select { |button| bar.on_bar?(button.window) }.map(&:name) }
-check("in a Classic world the Bar holds Players, World and Quests, Unlocks waiting for a Raid World", on_bar.call, %w[Players World Quests])
+check("in a Classic world the Bar holds the Mod Framework's Quests, Players and World, Unlocks waiting for a Raid World", on_bar.call, %w[Quests Players World])
 
 # The UI layer's windows and menu, as far as the checks need them: UI.open of a window opens it as
 # its on_open does once its gate lets it; its close tells
 # its page and the Bar why, as on_close and UI.open's block do; UI.menu keeps its choices, its
-# params and its block in $menu. How the layer draws them is the in-game suite's.
+# params and its block in $menu. How the layer draws them is the in-game suite's. The Mod
+# Framework's Quests window has no page of MGQ Online's.
 class StandInWindow
   # The window's id.
   attr_reader :id
   # Opens a window of the Bar.
   def initialize(klass, block)
-    @klass = klass
     @block = block
-    @id = MGQ_MpWorldOverview::PAGES.assoc(klass::PAGE)[2]
-    MGQ_MpWorldOverview.opened(klass::PAGE)
+    @page = klass::PAGE if klass < MGQ_MpWorldOverview::OverviewWindow
+    @id = @page ? MGQ_MpWorldOverview::PAGES.assoc(@page)[2] : Mod_Framework::Additions::Quests::ID
+    MGQ_MpWorldOverview.opened(@page) if @page
   end
   # Closes the window, telling its page and the Bar why.
   def close(why = :script)
-    MGQ_MpWorldOverview.closed(@klass::PAGE)
+    MGQ_MpWorldOverview.closed(@page) if @page
     @block.call(nil, why)
   end
 end
@@ -415,29 +413,37 @@ check("O opens the Players window, which the log says with the players online",
       [overview::PlayersWindow, :mgq_online_players, :players, ["overview: the Players window lists 3 player(s) online", "bar: Players (O) opened mgq_online_players by keybind"]])
 check("its tooltip names its key, and its key help no step to another window, as the Bar is mouse only",
       [bar.tooltip(overview::PlayersWindow), overview.key_entries(:players).first], ["Players (O)", { :button => :C, :text => "invite, duel or trade" }])
-switching = logged_with_bar.call { bar.press(overview::QuestsWindow, "click") }
-check("a click on Quests switches to it in one step, one window open",
+switching = logged_with_bar.call { bar.press(overview::WorldWindow, "click") }
+check("a click on World switches to it in one step, one window open",
       [bar.open_window, overview.page, switching.grep(/bar: /)],
-      [overview::QuestsWindow, :quests, ["bar: mgq_online_players closed: switching to Quests", "bar: Quests (L) switched from mgq_online_players to mgq_online_quests by click"]])
-closing = logged_with_bar.call { press_hotkey.call(:overview_quests) }
-check("its keybind closes it again", [open_now.call, overview.page, closing.grep(/bar: /)], [false, nil, ["bar: mgq_online_quests closed: Quests (L) by keybind"]])
+      [overview::WorldWindow, :world, ["bar: mgq_online_players closed: switching to World", "bar: World (U) switched from mgq_online_players to mgq_online_world by click"]])
+closing = logged_with_bar.call { press_hotkey.call(:overview_world) }
+check("its keybind closes it again", [open_now.call, overview.page, closing.grep(/bar: /)], [false, nil, ["bar: mgq_online_world closed: World (U) by keybind"]])
 $sounds = []
 refusing = logged_with_bar.call { press_hotkey.call(:overview_unlocks) }
 check("V outside a Raid World buzzes and says Unlocks is not on the Bar", [open_now.call, $sounds, refusing.grep(/bar: /)],
       [false, ["buzzer"], ["bar: Unlocks (V) refused by keybind: not on the Bar now"]])
 $game_message.busy = true
 $sounds = []
-refusing = logged_with_bar.call { press_hotkey.call(:overview_quests) }
+refusing = logged_with_bar.call { press_hotkey.call(:overview_world) }
 check("while a message shows every button dims with why, and a hotkey buzzes and logs it",
-      [bar.refusal, bar.tooltip(overview::QuestsWindow), open_now.call, $sounds, refusing.grep(/bar: /)],
-      [BAR_HELD, "Quests (L)\n#{BAR_HELD}", false, ["buzzer"], ["bar: Quests (L) refused by keybind: #{BAR_HELD}"]])
+      [bar.refusal, bar.tooltip(overview::WorldWindow), open_now.call, $sounds, refusing.grep(/bar: /)],
+      [BAR_HELD, "World (U)\n#{BAR_HELD}", false, ["buzzer"], ["bar: World (U) refused by keybind: #{BAR_HELD}"]])
 $game_message.busy = false
-typing = while_typing { logged_with_bar.call { press_hotkey.call(:overview_quests) } }
+typing = while_typing { logged_with_bar.call { press_hotkey.call(:overview_world) } }
 check("while the player types a hotkey's key is a letter: nothing opens and nothing is logged", [open_now.call, typing.grep(/bar: |hotkey/)], [false, []])
 MGQ_MpActions.wheel_options[:CENTER].run.call
 check("the action wheel's middle opens the Players window through the Bar, no menu open", [bar.open_id, overview.page, $menu], [:mgq_online_players, :players, nil])
 closing = logged_with_bar.call { $pressed = MGQ_MpHotkeys.code(:wheel); overview.on_map; $pressed = nil }
 check("the action wheel's keybind closes it, which the log says", [open_now.call, closing.grep(/bar: /)], [false, ["bar: mgq_online_players closed: the action wheel's keybind"]])
+quests = Mod_Framework::Additions::Quests::QuestsWindow
+closing = logged_with_bar.call do
+  bar.press(quests, "click")
+  $pressed = MGQ_MpHotkeys.code(:wheel)
+  overview.on_map
+  $pressed = nil
+end
+check("and the Mod Framework's Quests window too", [open_now.call, closing.grep(/closed/)], [false, ["bar: mf_quests closed: the action wheel's keybind"]])
 
 # The Players window and its menus.
 opening = logged_lines { open_overview.call }
@@ -551,8 +557,8 @@ closing = logged_with_bar.call { overview.choose(leaving, friend_now) }
 check("a choice that leaves runs and closes the window", [taken, open_now.call, closing.grep(/bar: /)],
       [[:teleport], false, ["bar: mgq_online_players closed: the choice leaves it"]])
 
-# An event, a message or the chat box starting, or leaving the map, has the window's gate close it,
-# the log naming why.
+# An event or a message starting, or leaving the map, has the window's gate close it; the chat box
+# closes whatever window of the Bar is open. The log names why.
 open_overview.call
 $game_message.busy = true
 message_reason = overview.open_reason
@@ -561,13 +567,22 @@ map_scene = SceneManager.scene
 SceneManager.scene = Scene_Battle.new
 scene_reason = overview.open_reason
 SceneManager.scene = map_scene
-$pressed = 0x54
-map_frame
-check("a message, leaving the map and the chat box each have the gate answer why",
-      [message_reason, scene_reason, MGQ_MpChat.typing?, overview.open_reason],
-      ["an event, a message or the chat box took over", "the map was left", true, "an event, a message or the chat box took over"])
-closing = logged_with_bar.call { close_overview.call(overview.open_reason) }
-check("the log names the gate's answer", [open_now.call, closing.grep(/bar: /)], [false, ["bar: mgq_online_players closed: an event, a message or the chat box took over"]])
+check("a message and leaving the map each have the gate answer why", [message_reason, scene_reason, overview.open_reason], ["an event or a message took over", "the map was left", nil])
+closing = logged_with_bar.call { close_overview.call(message_reason) }
+check("the log names the gate's answer", closing.grep(/bar: /), ["bar: mgq_online_players closed: an event or a message took over"])
+closing = [overview::PlayersWindow, quests].map do |window|
+  MGQ_MpChat.stop_typing
+  bar.press(window, "click")
+  opened = open_now.call
+  lines = logged_with_bar.call do
+    $pressed = 0x54
+    map_frame
+    overview.on_map
+  end
+  [opened, MGQ_MpChat.typing?, open_now.call, lines.grep(/bar: /)]
+end
+check("T closes the open window as the chat starts, MGQ Online's and the Mod Framework's",
+      closing, [[true, true, false, ["bar: mgq_online_players closed: the chat box took over"]], [true, true, false, ["bar: mf_quests closed: the chat box took over"]]])
 
 # Only the party's leader invites and removes.
 friend_peer = MGQ_MpOverworldSync::Peers.at(2)
@@ -699,19 +714,18 @@ $overviews.lists = { "players" => [[-1, "Me (you)", "Ilias Village", "Lv 55", "P
                      "lines" => [["place", "Ilias Village"], ["player", 0], ["player", 2], ["place", "Forest"], ["player", 1]], "party" => map_lists["party"] }
 
 # The pages as the DLL lays them out (OverviewPagesTests): the head's title, note, values with
-# their captions and lines, the rows ([kind, view, entry], see MGQ_MpWorldOverview.model_of) and
-# the places that can be picked.
-page_of = lambda { |lines, rows, picks = [], head = {}| { "head" => { "title" => nil, "note" => nil, "fields" => [], "lines" => lines, "entry" => nil }.merge(head), "rows" => rows, "picks" => picks } }
+# their captions and lines and the rows ([kind, view, entry], see MGQ_MpWorldOverview.model_of).
+page_of = lambda { |lines, rows, head = {}| { "head" => { "title" => nil, "note" => nil, "fields" => [], "lines" => lines }.merge(head), "rows" => rows } }
 online = ["Players online", "3 / 8"]
-$overviews.set("overview.world", page_of.call(["Each party plays its leader's story."], [["none", "Raid bosses fight in Raid Worlds."]], [], "fields" => [online]))
+$overviews.set("overview.world", page_of.call(["Each party plays its leader's story."], [["none", "Raid bosses fight in Raid Worlds."]], "fields" => [online]))
 
 # Turning to the World page reads it.
 MGQ_MpChat.stop_typing
 bar.press(overview::WorldWindow, "click")
 world = overview.model(:world)
 check("turning to the World page reads it, headed by the world's name with its type and difficulty, the DLL laying out the rest from the seats and the story the script hands",
-      [overview.page, world.head.title, world.head.note, $overviews.asked("overview.world").last.values_at("seats", "story", "main"), world.head.fields, world.head.lines, world.rows],
-      [:world, "Test World", "Classic | Per player", [8, nil, []], [online], ["Each party plays its leader's story."], [[:none, "Raid bosses fight in Raid Worlds."]]])
+      [overview.page, world.head.title, world.head.note, $overviews.asked("overview.world").last.values_at("seats", "story"), world.head.fields, world.head.lines, world.rows],
+      [:world, "Test World", "Classic | Per player", [8, nil], [online], ["Each party plays its leader's story."], [[:none, "Raid bosses fight in Raid Worlds."]]])
 check("its head shows the globe, its list a dim line in place of raid bosses", [world.head.icon, world.rows.map { |item| overview.entry_row(item) }],
       [3988, [{ :none => "Raid bosses fight in Raid Worlds." }]])
 
@@ -738,7 +752,7 @@ level_10 = ["entry", ["Level 10", "Part 1", nil, true, nil], ["level", 10, [0], 
 level_25 = ["entry", ["Level 25", "Part 2, Lime", "Due", false, nil], ["level", 25, [1, 2], false, true]]
 level_40 = ["entry", ["Level 40", "Super Vibro Blade", nil, false, nil], ["level", 40, [3], false, false]]
 unlocks_head = { "title" => "Catch-up EXP", "note" => "Your level 30" }
-unlocks_folded = page_of.call(["Starts once the world's story raises the level cap."], [passed_fold, coming_fold, level_25, level_40], [0, 1, 2, 3], unlocks_head)
+unlocks_folded = page_of.call(["Starts once the world's story raises the level cap."], [passed_fold, coming_fold, level_25, level_40], unlocks_head)
 $overviews.set("overview.unlocks", unlocks_folded)
 overview.opened(:unlocks)
 unlocks = overview.model(:unlocks)
@@ -755,9 +769,8 @@ check("a level whose unlocks differ keeps each one's note", [mixed.title, mixed.
 check("its list holds the groups, whether each is open, and the levels under them, each due one saying so",
       unlocks.rows.map { |item| overview.entry_row(item).values_at(:group, :open, :label, :text, :right) },
       [["passed", false, nil, "Passed (1)", nil], ["coming", true, nil, "Coming up (2)", nil], [nil, nil, "Level 25", "Part 2, Lime", "Due"], [nil, nil, "Level 40", "Super Vibro Blade", nil]])
-check("a level picked shows its pane, a group or the head without an entry none",
-      [overview.pick_pane(unlocks, unlocks.rows[2]).title, overview.pick_pane(unlocks, unlocks.rows[0]), overview.pick_pane(unlocks, :head)], ["Level 25 · Due", nil, nil])
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_open, level_10, coming_fold, level_25, level_40], [0, 1, 2, 3, 4], unlocks_head))
+check("a level picked shows its pane, a group none", [overview.pick_pane(unlocks, unlocks.rows[2]).title, overview.pick_pane(unlocks, unlocks.rows[0])], ["Level 25 · Due", nil])
+$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_open, level_10, coming_fold, level_25, level_40], unlocks_head))
 overview.fold(:unlocks, "passed", true)
 unlocks = overview.model(:unlocks)
 check("opening Passed has the DLL open it, and the page reads its model anew",
@@ -767,13 +780,13 @@ check("a passed level's pane says so, its unlocks dimmed",
       ["Level 10, passed", [["Moving on from Part 1", nil, true], :gap, ["Herb", nil, true]]])
 $overviews.set("overview.unlocks", unlocks_folded)
 overview.fold(:unlocks, "passed", false)
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_fold, coming_shut], [0, 1], unlocks_head))
+$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [passed_fold, coming_shut], unlocks_head))
 overview.fold(:unlocks, "coming", false)
 check("folding it again, and Coming up the same way, goes through the DLL",
       [$overviews.asked("overview.fold").last(2), overview.model(:unlocks).rows.map { |item| overview.entry_row(item).values_at(:text, :open) }],
       [[{ "page" => "unlocks", "key" => "passed", "open" => false }, { "page" => "unlocks", "key" => "coming", "open" => false }], [["Passed (1)", false], ["Coming up (2)", false]]])
 $unlocks = []
-$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [["none", "Nothing to catch up with yet."]], [], unlocks_head))
+$overviews.set("overview.unlocks", page_of.call(unlocks_folded["head"]["lines"], [["none", "Nothing to catch up with yet."]], unlocks_head))
 overview.forget_model(:unlocks)
 check("with nothing unlocked yet it shows the DLL's line", [overview.model(:unlocks).rows.map { |item| overview.entry_row(item) }, $overviews.asked("overview.unlocks").last["unlocks"]],
       [[{ :none => "Nothing to catch up with yet." }], []])
@@ -802,7 +815,7 @@ boss_row = lambda do |section, name, share, parts, defeated, by, tier|
   ["entry", [nil, name, share, defeated, defeated ? nil : parts], ["boss", section, name, defeated, by, pane]]
 end
 bandits = boss_row.call("Part 1", "Four bandits", "100%", 1_000_000, false, nil, "Tier 9: enemies have HP x5.")
-$overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (1)", nil, false, nil], ["fold", "Part 1", "Part 1 (1)", true]], bandits], [0, 1], "fields" => [online, ["Story", "Part 2"]]))
+$overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (1)", nil, false, nil], ["fold", "Part 1", "Part 1 (1)", true]], bandits], "fields" => [online, ["Story", "Part 2"]]))
 overview.opened(:world)
 world = overview.model(:world)
 sections = MGQ_MpRaidBosses.sections
@@ -836,152 +849,15 @@ check("a changed difficulty asks the DLL again", [overview.title_tail, $rule_ans
 $difficulty = 1
 $world_story = nil
 
-# The quests: the DLL walks the game's events (overview.quest_walk; the walk is the C# tests') and
-# names each message by its list and its place among the commands the events database keeps, which
-# the script looks up in its own game data.
-# An event command: its code, indent and parameters.
-ObjectiveCommand = Struct.new(:code, :indent, :parameters)
-# A common event: its commands.
-ObjectiveEvent = Struct.new(:list)
-# Makes an event command.
-command = lambda { |code, indent, *params| ObjectiveCommand.new(code, indent, params) }
-# Makes a message: the command that shows a face, then a command per line.
-message = lambda { |indent, *lines| [command.call(101, indent, "amira_fc1", 0, 0, 2)] + lines.map { |line| command.call(401, indent, line) } }
-# Kept places: 0 the opening, 1 the branch, 2 Amira's two lines, 3 Luka's, 4 the branch's end.
-amira = message.call(0, "\\n<Amira>", "Let's see, your current primary objective is...") + [command.call(111, 0, 1, 1001, 0, 10, 0)] +
-        message.call(1, "\\n<Amira>Head to the \\C[17]Tartarus rift\\C[0] south", "of Iliasville.") + message.call(1, "\\n<Luka>A party of \\V[7].") + [command.call(412, 0)]
-$data_common_events = []
-$data_common_events[108] = ObjectiveEvent.new(amira)
-$data_common_events[131] = ObjectiveEvent.new([command.call(122, 0, 11, 11, 0, 0, 1)] + message.call(0, "\\n<Amira>", "Strange crying near Iliasville."))
-# A page of the board's event: its commands.
-BoardPage = Struct.new(:list)
-# The board's event: its pages.
-BoardEvent = Struct.new(:pages)
-# The board's map: its events by id.
-BoardMap = Struct.new(:events)
-$board_loads = 0
-# Stands in for the game's naming of a map's file.
-module DataManager; def self.map_file_name(id); format("Data/Map%03d.rvdata2", id); end; end
-# Stands in for the game's loading of data, which hands out the board's map, counting each load in
-# $board_loads.
-Object.send(:define_method, :load_data) do |path|
-  $board_loads += 1
-  raise "unexpected #{path}" unless path == "Data/Map228.rvdata2"
-
-  BoardMap.new({ 37 => BoardEvent.new([BoardPage.new([]), BoardPage.new(message.call(0, "【ポチ】", "犬に会いたい"))]) })
-end
-# A character of the game's data: its id, name, map sprite and face.
-LooksActor = Struct.new(:id, :name, :character_name, :character_index, :face_name, :face_index)
-# An item of the bag: its id.
-BagItem = Struct.new(:id)
-members_before_quests = $game_party.all_members
-$game_party.all_members = [LooksActor.new(1, "Luka", "Main01_cip", 0, "luka_fc", 0)]
-$bag_items = [BagItem.new(151)]
-$game_variables[7] = 3
-objective_place = lambda { |place| [["ce", 108], place] }
-walked = { "main" => [objective_place.call(2), objective_place.call(1), objective_place.call(3), [["ce", 999], 0]],
-           "side" => [[[["ce", 131], 1]]], "companion" => [[[["map", 228, 37, 2], 0]]], "board" => ["map", 228, 37, 2] }
-$overviews.set("overview.quest_walk", walked)
-$world_story = { "part" => "1" }
-objective_row = ["entry", ["Objective", "Head to the Tartarus rift.", nil, false, nil], ["note", "Objective", ["Head to the Tartarus rift south of Iliasville.", "Then rest."]]]
-$overviews.set("overview.world", page_of.call([], [objective_row], [0], "fields" => [online, ["Story", "Part 1"]]))
-note = overview.world_model.rows.first[1]
-check("the DLL walks the quests with the party's characters and items",
-      $overviews.asked("overview.quest_walk").last, { "party" => [1], "items" => [151], "values" => {} })
-check("the World page hands the DLL the objective's messages, each looked up at its place by who says it, plain; a place without a message here is left out",
-      $overviews.asked("overview.world").last["main"], [["Amira", "Head to the Tartarus rift south of Iliasville."], ["Luka", "A party of 3."]])
-check("the objective's pane lays its texts out a gap apart",
-      [note.row.to_a, overview.pane_of(note).to_a],
-      [["Objective", "Head to the Tartarus rift.", nil, false, nil], ["Objective", nil, [[:text, "Head to the Tartarus rift south of Iliasville."], [:gap], [:text, "Then rest."]]]])
-$data_actors = [nil, LooksActor.new(1, "Luka", "Main01_cip", 0, "luka_fc", 0), LooksActor.new(56, "Rami", "Evil01_cip", 5, "rami_fc", 1),
-                LooksActor.new(57, "Rami", "Evil02_cip", 2, "rami_fc", 2), LooksActor.new(103, "Kamuro", "", 0, "kamuro_fc", 0),
-                LooksActor.new(104, "Kamuro", "Beast03_cip", 7, "kamuro_fc", 3)]
-overview.instance_variable_set(:@looks_by_name, nil)
-party_members = $game_party.all_members
-$game_party.all_members = [LooksActor.new(57, "Rami", "Evil02_cip", 2, "rami_fc", 2)]
-check("a companion quest finds its companion: the party's of that name first, else the first with a map sprite, none for a name without a character",
-      [overview.looks_of("Rami").id, overview.looks_of("Kamuro").id, overview.looks_of("ポチ"), overview.looks_of(nil)], [57, 104, nil, nil])
-$game_party.all_members = []
-check("without one in the party the game's first of that name", overview.looks_of("Rami").id, 56)
-$game_party.all_members = party_members
-check("the portraits are sprites until the player picks faces, which Player.ini keeps",
-      [overview.portraits, (overview.choose_portraits("Faces"); overview.portraits), $player_ini["quest_portraits"], (overview.choose_portraits("Bogus"); overview.portraits)],
-      ["Sprites", "Faces", "Faces", "Sprites"])
-# A quest's row as the DLL lays it out: its label and first sentence, and the quest.
-quest_row = lambda { |kind, label, speaker, texts, number, title| ["entry", [label, texts[0], nil, false, nil], ["quest", kind, speaker, texts, number, title]] }
-quests_page = page_of.call(["Cross the mountains."],
-                           [["fold", [nil, "Side quests (2)", nil, false, nil], ["fold", "side", "Side quests (2)", true]],
-                            quest_row.call("side", "1.", "Amira", ["Strange crying near Iliasville."], 1, "Side quest 1 · Amira"),
-                            quest_row.call("side", "2.", "Amira", ["A troublesome job.", "Go to the slums."], 2, "Side quest 2 · Amira"),
-                            ["fold", [nil, "Companion quests (3)", nil, false, nil], ["fold", "companion", "Companion quests (3)", true]],
-                            quest_row.call("companion", "Rami", "Rami", ["Take me to Harpy Village♪"], nil, "Request · Rami"),
-                            quest_row.call("companion", "Kamuro", "Kamuro", ["Homework."], nil, "Request · Kamuro"),
-                            quest_row.call("companion", "ポチ", "ポチ", ["犬に会いたい"], nil, "Request · ポチ")],
-                           [-1, 0, 1, 2, 3, 4, 5, 6],
-                           "title" => "Main quest", "entry" => ["quest", "main", "Amira", ["Cross the mountains.", "Buy golden equipment."], nil, "Main quest · Amira"])
-$overviews.set("overview.quests", quests_page)
-$frame = $frame.to_i + overview::READ_FRAMES
-data = overview.model(:quests)
-check("the Quests page hands the DLL each quest's messages as the script looks them up, the board's from the board's page",
-      $overviews.asked("overview.quests").last,
-      { "main" => [["Amira", "Head to the Tartarus rift south of Iliasville."], ["Luka", "A party of 3."]],
-        "side" => [[["Amira", "Strange crying near Iliasville."]]], "companion" => [[["ポチ", "犬に会いたい"]]] })
-check("the head holds Amira with the main quest's first sentence, its pane titled by who tells it", [data.head.title, data.head.lines, data.head.entry.equal?(data.picks.first), overview.pane_of(data.picks.last).title],
-      ["Main quest", ["Cross the mountains."], true, "Request · ポチ"])
-
-# The Quests page in its view: Amira at the top with the main quest picked first, the quests in
-# their groups, the portraits as the Quest Portraits row picks them, and Amira's Library picture
-# faintly behind it.
-$raid = true
-$data_actors[540] = LooksActor.new(540, "Amira", "Civlian01_cip", 0, "amira_fc1", 0)
-$data_actors[56] = LooksActor.new(56, "Rami", "Evil01_cip", 5, "rami_fc", 1)
-overview.instance_variable_set(:@looks_by_name, nil)
-overview.opened(:quests)
-quests = overview.model(:quests)
-check("the Quests page heads Amira by her map sprite with the main quest's first sentence, the whole quest in the pane of the head",
-      [overview.page, quests.head.title, quests.head.lines, quests.head.actor.equal?($data_actors[540]), overview.image_of(quests.head.actor), overview.pick_pane(quests, :head).lines],
-      [:quests, "Main quest", ["Cross the mountains."], true, :sprite, [[:text, "Cross the mountains."], [:gap], [:text, "Buy golden equipment."]]])
-check("its list holds the groups and under them the quests, numbered or by who asks",
-      quests.rows.map { |item| overview.entry_row(item).values_at(:label, :text) },
-      [[nil, "Side quests (2)"], ["1.", "Strange crying near Iliasville."], ["2.", "A troublesome job."],
-       [nil, "Companion quests (3)"], ["Rami", "Take me to Harpy Village♪"], ["Kamuro", "Homework."], ["ポチ", "犬に会いたい"]])
-pane = overview.pick_pane(quests, quests.rows[4])
-check("a companion's request picked shows in the pane by its title, beside the companion's sprite",
-      [pane.title, pane.actor.id, overview.image_of(pane.actor), pane.lines], ["Request · Rami", 56, :sprite, [[:text, "Take me to Harpy Village♪"]]])
-overview.choose_portraits("Faces")
-check("with faces picked they show by their faces", [overview.image_of(quests.head.actor), overview.image_of(pane.actor)], [:face, :face])
-overview.choose_portraits("Sprites")
-$frame = $frame.to_i + overview::READ_FRAMES
-kept = overview.model(:quests)
-$frame = $frame.to_i + overview::READ_FRAMES
-check("the same quests read again stay the same objects, so the view is not set anew", overview.model(:quests).equal?(kept), true)
-check("the board's map is read once a session", $board_loads, 1)
-$overviews.set("overview.quest_walk", nil)
-side_none = ["fold", [nil, "Side quests (0)", nil, false, nil], ["fold", "side", "Side quests (0)", true]]
-companion_none = ["fold", [nil, "Companion quests (0)", nil, false, nil], ["fold", "companion", "Companion quests (0)", true]]
-$overviews.set("overview.quests", page_of.call(["None right now."], [side_none, ["none", "None right now."], companion_none, ["none", "None right now."]], [0, 2], "title" => "Main quest"))
-$frame = $frame.to_i + overview::READ_FRAMES
-data = overview.model(:quests)
-check("with no quests walked the DLL hears none, and the page has no main quest to pick",
-      [$overviews.asked("overview.quests").last, data.head.entry, data.picks.map { |pick| pick.value[2] }],
-      [{ "main" => [], "side" => [], "companion" => [] }, nil, ["Side quests (0)", "Companion quests (0)"]])
-check("its list: a line under each group", data.rows.map { |item| row = overview.entry_row(item); row[:none] || row[:text] },
-      ["Side quests (0)", "None right now.", "Companion quests (0)", "None right now."])
-$overviews.set("overview.quests", page_of.call(["None right now."], [["fold", [nil, "Side quests (0)", nil, false, nil], ["fold", "side", "Side quests (0)", false]], companion_none,
-                                                                     ["none", "None right now."]], [0, 1], "title" => "Main quest"))
-overview.fold(:quests, "side", false)
-check("the quest groups fold too, through the DLL", [$overviews.asked("overview.fold").last, overview.entry_row(overview.model(:quests).rows.first)[:open]],
-      [{ "page" => "quests", "key" => "side", "open" => false }, false])
-overview.opened(:world)
-$frame = $frame.to_i + overview::READ_FRAMES
-$overviews.set("overview.quest_walk", walked)
-$data_common_events = nil
-overview.world_model
-check("without the game's common events no place holds a message, so the World page hands the DLL none", $overviews.asked("overview.world").last["main"], [])
-$overviews.set("overview.quest_walk", nil)
-$game_party.all_members = members_before_quests
-$bag_items = nil
-$world_story = nil
+# The World page's main quest, as the Mod Framework reads it for its Quests window.
+$quests = { "main" => { "title" => "Main quest · Amira", "first" => "Head to the Tartarus rift.", "texts" => ["Head to the Tartarus rift. South of Iliasville.", "Then rest."] }, "groups" => [] }
+main_row = lambda { |world| world.rows.map { |item| overview.entry_row(item).values_at(:label, :text) }.first }
+world = overview.world_model
+check("the World page lists the main quest first by its first sentence, the pane all its texts a gap apart",
+      [main_row.call(world), overview.pick_pane(world, world.rows.first).to_a],
+      [["Objective", "Head to the Tartarus rift."], ["Objective", nil, [[:text, "Head to the Tartarus rift. South of Iliasville."], [:gap], [:text, "Then rest."]]]])
+$quests = { "main" => nil, "groups" => [] }
+check("and none while the Mod Framework read none", main_row.call(overview.world_model), [nil, "Part 1 (1)"])
 $world_story = { "part" => "2" }
 
 # The raid bosses' pools, as the relay tells them, fill in the World page's bosses.
@@ -994,7 +870,7 @@ $pools = { "Queen Harpy" => pool.new(0.4, 6000, false, "Player A", told), "Four 
 harpy = boss_row.call("Part 1", "Queen Harpy", "40%", 400_000, false, "Player A", "Tier 9: enemies have HP x5.")
 defeated = boss_row.call("Part 1", "Four bandits", "Defeated", 0, true, "Player B", nil)
 $overviews.set("overview.world", page_of.call([], [["fold", [nil, "Part 1 (2)", nil, false, nil], ["fold", "Part 1", "Part 1 (2)", true]], defeated, harpy],
-                                              [0, 1, 2], "fields" => [online, ["Story", "Part 2"]]))
+                                              "fields" => [online, ["Story", "Part 2"]]))
 overview.world_model
 bosses = $overviews.asked("overview.world").last["bosses"]
 check("the tables hand the DLL each pooled boss's section and tier, also of a fight's own pool by its troop, none for a boss they do not know",
@@ -1061,13 +937,10 @@ notices = MGQ_MpOverworldSync::Status.lines.size
 answer_confirm(true)
 check("yes once the party dissolved under the box leaves nothing, so nothing says so", [confirm.open?, MGQ_MpOverworldSync::Status.lines.size], [false, notices])
 
-# Outside a world the Bar holds Quests alone: L opens it, U buzzes.
+# Outside a world the Bar holds the Mod Framework's Quests alone.
 $open = false
 refusing = logged_with_bar.call { press_hotkey.call(:overview_world) }
-press_hotkey.call(:overview_quests)
-check("in single player the Bar holds Quests, which L opens, and U says World is not on the Bar",
-      [on_bar.call, bar.open_id, overview.page, refusing.grep(/bar: /)], [%w[Quests], :mgq_online_quests, :quests, ["bar: World (U) refused by keybind: not on the Bar now"]])
+check("in single player the Bar holds the Mod Framework's Quests alone, and U says World is not on the Bar",
+      [on_bar.call, open_now.call, refusing.grep(/bar: /)], [%w[Quests], false, ["bar: World (U) refused by keybind: not on the Bar now"]])
 $open = true
-check("a world opening under it has the gate close it", overview.open_reason, "a world opened")
-close_overview.call(overview.open_reason)
 MGQ_MpCoopSquad.define_singleton_method(:own_order, own_order)

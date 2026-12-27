@@ -2,6 +2,7 @@
 #  hotkeys_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Expected no Quests keybind, which is the Mod Framework's
 #      Paulinchen  2026-12-21: Expected no Quickslot keybinds, which the Mod Framework's Bar defines
 #      Paulinchen  2026-12-14: Kept the unreadable key in Player.ini from the start, since the Mod Framework reads a key again only once one is bound
 #                            - Named the key bound in the row instead of one written into Player.ini behind the framework
@@ -68,12 +69,11 @@ keys = MGQ_MpHotkeys
 defined = Mod_Framework::Hotkeys.instance_variable_get(:@hotkeys)
 
 # The hotkeys and their rows.
-check("the 10 keybinds are defined with their rows' names, keys and settings in Player.ini",
+check("the 9 keybinds are defined with their rows' names, keys and settings in Player.ini",
       defined.values.select { |hotkey| hotkey.store.equal?(MGQ_Multiplayer::Player) }.map { |hotkey| [hotkey.action, hotkey.name, hotkey.default, hotkey.setting] },
       [[:mgq_online_wheel, "[MGQ Online Hotkeys] Action Wheel", 0x42, "key_wheel"], [:mgq_online_chat, "[MGQ Online Hotkeys] Chat", 0x54, "key_chat"],
        [:mgq_online_overview_players, "[MGQ Online Hotkeys] Players", 0x4F, "key_overview_players"],
        [:mgq_online_overview_world, "[MGQ Online Hotkeys] World", 0x55, "key_overview_world"],
-       [:mgq_online_overview_quests, "[MGQ Online Hotkeys] Quests", 0x4C, "key_overview_quests"],
        [:mgq_online_overview_unlocks, "[MGQ Online Hotkeys] Unlocks", 0x56, "key_overview_unlocks"], [:mgq_online_emotes, "[MGQ Online Hotkeys] Emote Wheel", 0x45, "key_emotes"],
        [:mgq_online_party_box, "[MGQ Online Hotkeys] Party Box Size", 0x4D, "key_party_box"],
        [:mgq_online_join_battle, "[MGQ Online Hotkeys] Join Battle", 0x4A, "key_join_battle"], [:mgq_online_bug_report, "[MGQ Online Hotkeys] Bug Report", 0x72, "key_bug_report"]])

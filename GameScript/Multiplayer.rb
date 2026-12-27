@@ -2,7 +2,8 @@
 #  Multiplayer.rb
 #
 #  Changelog:
-#      Paulinchen  2026-12-27: Required the Mod Framework 0.2.2
+#      Paulinchen  2026-12-27: Loaded core_hand_over.rbx after core_hotkeys.rbx
+#                            - Required the Mod Framework 0.2.4
 #      Paulinchen  2026-12-21: Left the Leader HUD to the Mod Framework's UI Additions
 #                            - Left the Bar and its quickslots to the Mod Framework's UI Additions
 #      Paulinchen  2026-12-15: Took the hooks of a sleeping mod out of the game's methods as it falls asleep, instead of asking at each of their calls
@@ -217,7 +218,7 @@ module MGQ_Multiplayer
   MOD_REQUIRES = ["Mod_Framework"]
 
   # The lowest Mod Framework the mod runs with, defined before any script loads.
-  MOD_FRAMEWORK_REQUIRED = "0.2.2"
+  MOD_FRAMEWORK_REQUIRED = "0.2.4"
 
   # Folder inside the game's Patch folder that holds the DLL, the other scripts and everything the
   # mod writes but its logs.
@@ -237,7 +238,7 @@ module MGQ_Multiplayer
   # hooks once the game runs, the last loaded first, so their order decides how those hooks wrap
   # each other.
   SCRIPTS = %w[
-    core_log core_hooks core_game_access core_hotkeys ui_online core_actors core_async story_ids overworld_sync core_frames ui_actions ui_chat ui_emotes overworld
+    core_log core_hooks core_game_access core_hotkeys core_hand_over ui_online core_actors core_async story_ids overworld_sync core_frames ui_actions ui_chat ui_emotes overworld
     coop coop_scope coop_squad coop_events coop_gather coop_teleport coop_scene coop_flow coop_npcs story_state story_keys story_replay coop_story coop_castle
     world world_mods world_story world_catchup world_catchup_exp world_opening world_difficulty world_gates world_save_distribution world_screen world_save_export coop_choices
     battles battles_battlers battles_raid_bosses battles_coop battles_coop_hotjoin battles_coop_join battles_raid_pool battles_raid_freeze world_freeze battles_raid_tiers battles_coop_level_sync
@@ -249,8 +250,9 @@ module MGQ_Multiplayer
   ]
 
   # The scripts that load under the Mod Framework as the game starts: the log, the hooks, the
-  # hotkeys and the boxes the title screen shows too. The first of SCRIPTS, in their order.
-  BOOT_SCRIPTS = %w[core_log core_hooks core_game_access core_hotkeys ui_online]
+  # hotkeys, the settings the Mod Framework takes and the boxes the title screen shows too. The first
+  # of SCRIPTS, in their order.
+  BOOT_SCRIPTS = %w[core_log core_hooks core_game_access core_hotkeys core_hand_over ui_online]
 
   # The scripts an older Mod Framework than the mod needs gets in place of all others: the log and
   # what asks for the framework's update.

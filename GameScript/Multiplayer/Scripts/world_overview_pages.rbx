@@ -2,6 +2,7 @@
 #  world_overview_pages.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Left the quests to the Mod Framework, whose main quest the World page lists and whose Quest Portraits row picks the pictures
 #      Paulinchen  2026-12-14: Named Settings > Mods in the log texts
 #      Paulinchen  2026-11-11: Listed the items unlocking a job or race among the key items, as the catch-up names them
 #      Paulinchen  2026-11-09: Lined the labels' column up by every entry's label, folded ones too, measured by the Mod Framework
@@ -31,41 +32,26 @@
 #
 #----------------------------------------------------------------
 
-# The Bar's windows laid out with a head, a list and a reading pane: the World window, the
-# Quests window and a Raid World's Unlocks window, each a page view of the Mod Framework's UI layer
+# The Bar's windows laid out with a head, a list and a reading pane: the World window and
+# a Raid World's Unlocks window, each a page view of the Mod Framework's UI layer
 # (OverviewPage). The DLL lays each page out (OverviewPages in MGQOnline.Game) from what the script
 # reads of the game; the script adds the pictures and the panes that name the game's things, and the
-# view shows it and tells the folds.
-#
-# The Quests page shows the main quest and the side quests as Amira tells them and the companions'
-# requests on the Pocket Castle's board: the DLL walks the game's events (QuestWalk in
-# MGQOnline.Game) and names each message by its place, and the script looks up its text and speaker
-# in the player's own game data.
+# view shows it and tells the folds. The World page's main quest is the Mod Framework's, which reads
+# the quests for its Quests window.
 module MGQ_MpWorldOverview
   # Luka's actor, whose portrait heads the Unlocks page.
   LUKA = 1
 
   # The pages laid out with a head, a list and a reading pane.
-  SPLIT_PAGES = [:world, :quests, :unlocks]
+  SPLIT_PAGES = [:world, :unlocks]
 
-  # The topic that lays the World page out: "seats", "story" (nil, or "part" and "done"), "main"
-  # (see messages_of), "sections" ([name, [boss names]] each), "bosses" ({boss name => [section,
+  # The topic that lays the World page out: "seats", "story" (nil, or "part" and "done"),
+  # "sections" ([name, [boss names]] each), "bosses" ({boss name => [section,
   # tier]}) and "tiers" ({tier => [[stat, factor]]}) in; the page out, see model_of.
   WORLD_TOPIC = "overview.world"
 
-  # The topic that lays the Quests page out: "main" (see messages_of), "side" and "companion" (such
-  # messages for each quest) in; the page out, see model_of.
-  QUESTS_TOPIC = "overview.quests"
-
-  # The topic that walks the quests the game tells now: "party", "items" and "values" in; "needs",
-  # else the quests (see quest_walk) out.
-  QUEST_WALK_TOPIC = "overview.quest_walk"
-
-  # The quests while the DLL walked none.
-  NO_QUESTS = { "main" => [], "side" => [], "companion" => [] }.freeze
-
-  # The code of the command that shows a message, whose lines follow it.
-  SHOW_TEXT = 101
+  # What the World page's list and its pane call the main quest.
+  OBJECTIVE = "Objective"
 
   # The topic that lays the Unlocks page out: "target", "level" and "unlocks" ([level, name, got,
   # due] each) in; the page out, see model_of.
@@ -78,24 +64,20 @@ module MGQ_MpWorldOverview
   # The whole parts a gauge's share crosses the bridge in, since no float crosses it.
   GAUGE_PARTS = 1_000_000
 
-  # The kind of the companions' requests on the board, as the DLL names it.
-  COMPANION = "companion"
-
   # A page's head: a character's picture or an icon in a framed box, its title with a note at the
   # right, and under it values with their captions ([caption, value] each), lines or a grid of
-  # columns; the entry picking the head shows, if any.
-  Head = Struct.new(:actor, :icon, :title, :note, :fields, :lines, :grid, :entry)
+  # columns.
+  Head = Struct.new(:actor, :icon, :title, :note, :fields, :lines, :grid)
 
   # A page's model as the DLL laid it out: its head, the rows of its list ([:none, text], [:fold,
-  # Entry] or [:entry, Entry]), what can be picked, the head's entry first, and the labels of every
-  # entry, those of folded groups too.
-  Model = Struct.new(:head, :rows, :picks, :labels)
+  # Entry] or [:entry, Entry]) and the labels of every entry, those of folded groups too.
+  Model = Struct.new(:head, :rows, :labels)
 
-  # A group or an entry of a page's list as the DLL describes it: its kind ("fold", "note", "quest",
-  # "boss" or "level"), what its row shows (RowView, nil for the head's entry) and what it holds,
-  # the DLL's description itself: ["fold", key, title, open], ["note", title, texts], ["quest",
-  # kind, speaker, texts, number, title], ["boss", section, name, defeated, by, pane lines] or
-  # ["level", level, unlocks (places in the list handed), got, due].
+  # A group or an entry of a page's list as the DLL describes it: its kind ("fold", "boss" or
+  # "level"), what its row shows (RowView) and what it holds, the DLL's description itself:
+  # ["fold", key, title, open], ["boss", section, name, defeated, by, pane lines] or ["level",
+  # level, unlocks (places in the list handed), got, due]; or the main quest, "objective", which
+  # holds its texts.
   Entry = Struct.new(:kind, :row, :value)
 
   # A level of the Unlocks page: the level, what it brings (MGQ_MpWorldCatchup::Unlock), whether the
@@ -136,16 +118,12 @@ module MGQ_MpWorldOverview
     return @models[page] if @models[page] && at && MGQ_Multiplayer::Bridge.frame_number - at < READ_FRAMES
 
     @models_at[page] = MGQ_Multiplayer::Bridge.frame_number
-    built = case page
-            when :world then world_model
-            when :quests then quest_model
-            else unlock_model
-            end
+    built = page == :world ? world_model : unlock_model
     old = @models[page]
     @models[page] = old && old.to_a == built.to_a ? old : built
   rescue => e
     log_once([:model, page], "laying out the #{page} page failed: #{e.class}: #{e.message}")
-    @models[page] = Model.new(nil, [], [], [])
+    @models[page] = Model.new(nil, [], [])
   end
 
   # Has a page's model read again at its next look.
@@ -156,8 +134,8 @@ module MGQ_MpWorldOverview
   end
 
   # Lays the World page out through the DLL: the world's name, type, difficulty, players and story
-  # at the top; the objective and in a Raid World every raid boss by its section in the list. The
-  # script hands what only the game knows: Amira's objective and the raid bosses' tables.
+  # at the top; in a Raid World every raid boss by its section in the list, under the main quest. The
+  # script hands what only the game knows: the raid bosses' tables.
   #
   # @return [Model] The model.
   def self.world_model
@@ -170,26 +148,15 @@ module MGQ_MpWorldOverview
     (sections.map { |_, names| names }.flatten + pooled).uniq.each { |name| bosses[name] = [section_of(name), tier_of(name)] }
     tiers = {}
     MGQ_MpRaidBosses.tiers.each { |tier, stats| tiers[tier] = stats.map { |stat, factor| [stat.to_s, factor.to_s] } }
-    request = { "seats" => world ? world.seats.to_i : 0, "story" => story, "main" => messages_of(quest_walk["main"]), "sections" => sections, "bosses" => bosses, "tiers" => tiers }
+    request = { "seats" => world ? world.seats.to_i : 0, "story" => story, "sections" => sections, "bosses" => bosses, "tiers" => tiers }
     data = model_of(MGQ_Multiplayer::Bridge.call(WORLD_TOPIC, request))
     data.head.title = world_name
     data.head.note = world_note
     data.head.icon = WORLD_ICON
-    data
-  end
-
-  # Lays the Quests page out through the DLL: Amira with the main quest at the top, the side quests
-  # numbered and the companion quests by each companion's name in the list, from the quests the
-  # DLL walks.
-  #
-  # @return [Model] The model.
-  def self.quest_model
-    walked = quest_walk
-    request = { "main" => messages_of(walked["main"]), "side" => walked["side"].map { |quest| messages_of(quest) },
-                "companion" => walked["companion"].map { |quest| messages_of(quest) } }
-    data = model_of(MGQ_Multiplayer::Bridge.call(QUESTS_TOPIC, request))
-    amira = $data_actors && $data_actors[AMIRA]
-    data.head.actor = amira
+    if (main = Mod_Framework::Additions::Quests.page["main"])
+      data.rows.unshift([:entry, Entry.new("objective", RowView.new(OBJECTIVE, main["first"], nil, false, nil), main["texts"])])
+      data.labels.unshift(OBJECTIVE)
+    end
     data
   end
 
@@ -210,102 +177,24 @@ module MGQ_MpWorldOverview
     data
   end
 
-  # Has the DLL walk the quests the game tells now, handing over the switches, variables and common
-  # events it names it needs (MGQ_MpCoopEvents.ask), the party's characters and its items.
-  #
-  # @return [Hash] "main" (the objective's messages), "side" and "companion" (each quest's
-  #   messages), each message [site, place] (see message_at); no quests while the DLL walked none.
-  def self.quest_walk
-    request = { "party" => $game_party.all_members.map { |actor| actor.id }, "items" => $game_party.items.map { |item| item.id } }
-    answer = MGQ_MpCoopEvents.ask(QUEST_WALK_TOPIC, request, @quest_needs ||= {})
-    return NO_QUESTS unless answer
-
-    log_once(:board, "the Pocket Castle's board has no requests to read") unless answer["board"]
-    answer
-  end
-
-  # Looks a quest's messages up in the player's own game data.
-  #
-  # @param messages [Array<Array>] The messages as the DLL names them, see message_at.
-  # @return [Array<Array>] [speaker, text] each; a place that holds no message here is left out.
-  def self.messages_of(messages)
-    messages.map { |site, place| message_at(site, place) }.compact
-  end
-
-  # Looks a message up by its list and its place among the commands the events database keeps
-  # (see MGQ_MpStoryReplay.kept_code?).
-  #
-  # @param site [Array] The list: ["ce", id] or ["map", map, event, page from 1].
-  # @param place [Integer] The message's place among the list's kept commands.
-  # @return [Array, nil] Its speaker (nil for none) and its text, plain; nil when the place holds
-  #   no message in this game.
-  def self.message_at(site, place)
-    list = quest_list(site)
-    index = list ? kept_indexes(list)[place] : nil
-    return nil unless index && list[index].code == SHOW_TEXT
-
-    [speaker_of(list, index + 1), plain_message(list, index + 1)]
-  end
-
-  # Finds a list of the game's events by its site.
-  #
-  # @param site [Array] The list, see message_at.
-  # @return [Array<RPG::EventCommand>, nil] Its commands; nil for a list the game lacks.
-  def self.quest_list(site)
-    kind, id, event, page = site
-    if kind == "ce"
-      common = $data_common_events ? $data_common_events[id] : nil
-      return common ? common.list : nil
-    end
-
-    found = quest_map(id) ? quest_map(id).events[event] : nil
-    found && found.pages[page - 1] ? found.pages[page - 1].list : nil
-  end
-
-  # Reads a map's events once a session, such as the board's.
-  #
-  # @param id [Integer] The map.
-  # @return [RPG::Map, nil] The map; nil when it cannot be read.
-  def self.quest_map(id)
-    @quest_maps ||= {}
-    return @quest_maps[id] if @quest_maps.key?(id)
-
-    @quest_maps[id] = load_data(MGQ_MpCoopGather.map_file(id))
-  rescue => e
-    log_once([:map, id], "reading map #{id} for the quests failed: #{e.class}: #{e.message}")
-    @quest_maps[id] = nil
-  end
-
-  # Lists the places of a list's commands the events database keeps, so a kept place finds its
-  # command.
-  #
-  # @param list [Array<RPG::EventCommand>] The commands.
-  # @return [Array<Integer>] The places, in order.
-  def self.kept_indexes(list)
-    @kept_indexes ||= {}.compare_by_identity
-    @kept_indexes[list] ||= (0...list.size).select { |index| list[index] && MGQ_MpStoryReplay.kept_code?(list[index].code) }
-  end
-
   # Reads a page the DLL laid out.
   #
-  # @param answer [Hash, nil] "head" ("title", "note", "fields", "lines", "entry"), "rows" (["none", text], or
+  # @param answer [Hash, nil] "head" ("title", "note", "fields", "lines"), "rows" (["none", text], or
   #   ["fold"] or ["entry"] with the row's view [label, text, note, dim, gauge in GAUGE_PARTS] and
-  #   the entry, see Entry), "picks" (each pick's place among the rows, -1 for the head's entry) and
-  #   "labels" (every entry's label, those of folded groups too).
+  #   the entry, see Entry) and "labels" (every entry's label, those of folded groups too).
   # @return [Model] The model; an empty one while the DLL did not answer.
   def self.model_of(answer)
-    return Model.new(Head.new(nil, nil, "", nil, [], [], nil, nil), [], [], []) unless answer
+    return Model.new(Head.new(nil, nil, "", nil, [], [], nil), [], []) unless answer
 
     told = answer["head"]
-    head = Head.new(nil, nil, told["title"].to_s, told["note"], Array(told["fields"]), Array(told["lines"]), nil, told["entry"] ? Entry.new(told["entry"][0], nil, told["entry"]) : nil)
+    head = Head.new(nil, nil, told["title"].to_s, told["note"], Array(told["fields"]), Array(told["lines"]), nil)
     rows = answer["rows"].map do |kind, view, value|
       next [:none, view.to_s] if kind == "none"
 
       label, text, note, dim, gauge = view
       [kind == "fold" ? :fold : :entry, Entry.new(value[0], RowView.new(label, text.to_s, note, dim ? true : false, gauge && gauge.to_f / GAUGE_PARTS), value)]
     end
-    picks = answer["picks"].map { |place| place < 0 ? head.entry : rows[place][1] }
-    Model.new(head, rows, picks, Array(answer["labels"]))
+    Model.new(head, rows, Array(answer["labels"]))
   end
 
   # Tells a formation member's catch-up experience for the Unlocks page's head.
@@ -317,9 +206,8 @@ module MGQ_MpWorldOverview
     [actor.name.to_s, LEVEL_SHORT % actor.base_level, MGQ_MpWorldCatchupExp.factor_text(actor.base_level, target)]
   end
 
-  # Tells what the reading pane shows of an entry: a note or a quest with its paragraphs, a
-  # companion's request beside their picture, a raid boss as the DLL wrote its pane, or what a
-  # level brings, see level_pane.
+  # Tells what the reading pane shows of an entry: the main quest with its paragraphs, a raid boss
+  # as the DLL wrote its pane, or what a level brings, see level_pane.
   #
   # @param entry [Entry, nil] The entry.
   # @return [Pane, nil] The pane; nil for nothing picked and for a group.
@@ -328,8 +216,7 @@ module MGQ_MpWorldOverview
 
     value = entry.value
     case entry.kind
-    when "note" then Pane.new(value[1].to_s, nil, paragraphs(value[2]))
-    when "quest" then Pane.new(value[5].to_s, value[1] == COMPANION ? looks_of(value[2]) : nil, paragraphs(value[3]))
+    when "objective" then Pane.new(OBJECTIVE, nil, paragraphs(value))
     when "boss"
       lines = value[5].map { |kind, text, share| kind == "gauge" ? [:gauge, share.to_f / GAUGE_PARTS, text] : [:text, text] }
       Pane.new(value[2].to_s, nil, lines)
@@ -381,85 +268,6 @@ module MGQ_MpWorldOverview
     Pane.new(title, nil, lines || [])
   end
 
-  # Reads the message whose lines follow a command as plain text: one line, without the speaker's
-  # name and the text codes, a variable's and a companion's code replaced by its value and name.
-  #
-  # @param list [Array<RPG::EventCommand>] The commands.
-  # @param index [Integer] The place of the message's first line.
-  # @return [String] The text.
-  def self.plain_message(list, index)
-    lines = []
-    while list[index] && list[index].code == 401
-      lines << list[index].parameters[0].to_s
-      index += 1
-    end
-    text = lines.join(" ").gsub(SPEAKER, "")
-    text = text.gsub(/\\V\[(\d+)\]/i) { $game_variables[$1.to_i].to_s }
-    text = text.gsub(/\\N\[(\d+)\]/i) { (actor = $game_actors[$1.to_i]) ? actor.name.to_s : "" }
-    TEXT_CODES.inject(text) { |plain, code| plain.gsub(code, "") }.gsub(/\s+/, " ").strip
-  end
-
-  # Reads the speaker's name at a message's start.
-  #
-  # @param list [Array<RPG::EventCommand>] The commands.
-  # @param index [Integer] The place of the message's first line.
-  # @return [String, nil] The name, without text codes; nil for a message without a speaker.
-  def self.speaker_of(list, index)
-    line = list[index] && list[index].code == 401 ? list[index].parameters[0].to_s : ""
-    name = line[/\\n<([^>]*)>/, 1] || line[/\A\s*【([^】]*)】/, 1]
-    name = TEXT_CODES.inject(name) { |plain, code| plain.gsub(code, "") }.strip if name
-    name && !name.empty? ? name : nil
-  end
-
-  # Finds a companion by their name: the one of that name in the party, else the first character of
-  # the game with that name and a map sprite.
-  #
-  # Companions with several forms share a name, so the party's form comes first.
-  #
-  # @param name [String, nil] The companion's name.
-  # @return [Game_Actor, RPG::Actor, nil] The party's character or the game's; nil for a name no
-  #   character has.
-  def self.looks_of(name)
-    return nil if name.to_s.empty?
-
-    members = $game_party.all_members + ($game_party.respond_to?(:stand_members) ? $game_party.stand_members.to_a : [])
-    member = members.find { |actor| actor && actor.name.to_s == name && !actor.character_name.to_s.empty? }
-    return member if member
-
-    @looks_by_name ||= ($data_actors || []).compact.reverse.each_with_object({}) do |actor, found|
-      found[actor.name.to_s] = actor unless actor.character_name.to_s.empty?
-    end
-    @looks_by_name[name]
-  rescue => e
-    log_once([:looks, name], "finding how #{name} looks failed: #{e.class}: #{e.message}")
-    nil
-  end
-
-  # Tells how the Quests page shows Amira and the companions, as Player.ini keeps it.
-  #
-  # @return [String] SPRITES or FACES.
-  def self.portraits
-    @portraits ||= PORTRAITS.find { |choice| choice.downcase == MGQ_Multiplayer::Player.setting(PORTRAIT_SETTING).to_s.strip.downcase } || PORTRAITS.first
-  end
-
-  # Picks how the Quests page shows Amira and the companions and keeps it in Player.ini.
-  #
-  # @param choice [String] SPRITES or FACES; another keeps the first.
-  def self.choose_portraits(choice)
-    @portraits = PORTRAITS.include?(choice) ? choice : PORTRAITS.first
-    MGQ_Multiplayer::Player.store(PORTRAIT_SETTING, @portraits)
-    log("the Quests page shows #{@portraits.downcase}")
-  rescue => e
-    log("keeping the Quests page's portraits FAILED: #{e.class}: #{e.message}")
-  end
-
-  # Offers the Quests page's portraits as a row of Settings > Mods, kept in Player.ini.
-  def self.offer_row
-    added = Mod_Framework::Options.keep(PORTRAIT_OPTION, MGQ_Multiplayer::OPTION_PREFIX + PORTRAIT_OPTION_NAME, PORTRAIT_OPTION_HELP, lambda { PORTRAITS },
-                                        lambda { portraits }, lambda { |choice| choose_portraits(choice) })
-    log(added ? "added the Quest Portraits to Settings > Mods" : "no Quest Portraits in Settings > Mods, see the Mod Framework's log")
-  end
-
   # Finds the section of a pool's boss: its milestone's or OPTIONAL's, else that of the troop a
   # fight with its own name belongs to.
   #
@@ -480,12 +288,9 @@ module MGQ_MpWorldOverview
   # Tells the pane of a pick.
   #
   # @param data [Model] The page's model.
-  # @param pick [Object, nil] The item picked, a model's row [:entry, Entry], or :head for the
-  #   head's entry; nil for none.
+  # @param pick [Object, nil] The item picked, a model's row [:entry, Entry]; nil for none.
   # @return [Pane, nil] The pane.
   def self.pick_pane(data, pick)
-    return data.head && data.head.entry ? pane_of(data.head.entry) : nil if pick == :head
-
     pick.is_a?(Array) && pick[0] == :entry ? pane_of(pick[1]) : nil
   end
 
@@ -521,17 +326,8 @@ module MGQ_MpWorldOverview
     row
   end
 
-  # Tells which picture of a character an avatar shows, as the Quest Portraits row picks: their
-  # face, else their map sprite.
-  #
-  # @param actor [Game_Actor, RPG::Actor] The character.
-  # @return [Symbol] :face or :sprite, as avatar takes them.
-  def self.image_of(actor)
-    portraits == FACES && !actor.face_name.to_s.empty? ? :face : :sprite
-  end
-
-  # The page of the World, Quests or Unlocks window: a page view of a head, the model's rows
-  # in their groups, and a reading pane of the entry or the head picked.
+  # The page of the World or the Unlocks window: a page view of a head, the model's rows
+  # in their groups, and a reading pane of the entry picked.
   class OverviewPage < UI::Component
     # Side of a portrait or an icon in the head.
     HEAD_PICTURE = 64
@@ -542,20 +338,14 @@ module MGQ_MpWorldOverview
     # Room a gap between two groups of the pane's lines takes.
     GAP = 8
 
-    # The page: :world, :quests or :unlocks.
+    # The page: :world or :unlocks.
     param :kind
 
-    # The item picked: a model's row, or :head for the head's entry.
+    # The item picked: a model's row.
     state :picked, nil
 
-    # The model is read only while its page shows, since each read asks the DLL and walks events.
-    watch(:every => WATCH_FRAMES) { MGQ_MpWorldOverview.page == kind ? [MGQ_MpWorldOverview.model(kind).object_id, MGQ_MpWorldOverview.portraits] : nil }
-
-    # Picks the head's entry first, such as the main quest.
-    def setup
-      head = MGQ_MpWorldOverview.model(kind).head
-      self.picked = :head if head && head.entry
-    end
+    # The model is read only while its page shows, since each read asks the DLL.
+    watch(:every => WATCH_FRAMES) { MGQ_MpWorldOverview.page == kind ? [MGQ_MpWorldOverview.model(kind).object_id, Mod_Framework::Additions.quest_faces?] : nil }
 
     # Describes the page.
     def render
@@ -566,7 +356,7 @@ module MGQ_MpWorldOverview
                on_fold: ->(group, open) { overview.fold(kind, group, open) } }
       view[:label_width] = data.labels unless data.labels.empty?
       page_view data.rows, view do
-        page_head(head && head.entry ? { pick: :head } : {}) { head_of(head) } if head
+        page_head { head_of(head) } if head
         page_pane { pane_of(overview.pick_pane(data, picked)) }
       end
     end
@@ -580,7 +370,7 @@ module MGQ_MpWorldOverview
     def head_of(head)
       stack row: true do
         if head.actor
-          avatar character: head.actor, image: MGQ_MpWorldOverview.image_of(head.actor), shape: :box, width: HEAD_PICTURE, height: HEAD_PICTURE
+          avatar Mod_Framework::Additions::Quests.portrait(head.actor).merge(shape: :box, width: HEAD_PICTURE, height: HEAD_PICTURE)
         elsif head.icon
           icon head.icon
         end
@@ -620,7 +410,7 @@ module MGQ_MpWorldOverview
       return unless pane
 
       stack row: true do
-        avatar(character: pane.actor, image: MGQ_MpWorldOverview.image_of(pane.actor), size: :medium) if pane.actor
+        avatar(Mod_Framework::Additions::Quests.portrait(pane.actor).merge(size: :medium)) if pane.actor
         text pane.title.to_s, typo: :subtitle2, wrap: true, grow: 1
       end
       pane.lines.each do |kind, value, extra|
@@ -642,7 +432,7 @@ module MGQ_MpWorldOverview
         if item.icon
           icon item.icon
         elsif item.actor
-          avatar character: item.actor, image: MGQ_MpWorldOverview.image_of(item.actor), width: ITEM_PICTURE, height: ITEM_PICTURE
+          avatar Mod_Framework::Additions::Quests.portrait(item.actor).merge(width: ITEM_PICTURE, height: ITEM_PICTURE)
         end
         name = { grow: 1 }
         name[:color] = :dim if item.dim
@@ -651,12 +441,4 @@ module MGQ_MpWorldOverview
       end
     end
   end
-end
-
-# The Quest Portraits row of Settings > Mods.
-
-begin
-  MGQ_MpWorldOverview.offer_row
-rescue => e
-  MGQ_MpWorldOverview.log("options FAILED: #{e.class}: #{e.message}")
 end

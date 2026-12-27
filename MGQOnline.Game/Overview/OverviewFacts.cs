@@ -2,6 +2,7 @@
 //  OverviewFacts.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Dropped a quest's messages, as the Mod Framework reads the quests
 //      Paulinchen  2026-11-08: Added a quest's message as the scripts look it up
 //      Paulinchen  2026-10-31: Created
 //
@@ -10,21 +11,6 @@
 using System.Collections.Generic;
 
 namespace MGQOnline.Game.Overview;
-
-/// <summary>
-/// A message of a quest as the scripts look it up in the player's own game data: who says it and
-/// its text, plain.
-/// </summary>
-/// <param name="Speaker">Who says it, <see langword="null"/> for nobody named.</param>
-/// <param name="Text">Its text, empty for a message that says nothing.</param>
-public sealed record OverviewMessage(string? Speaker, string Text);
-
-/// <summary>
-/// A quest as it tells itself: who tells it and each message as plain text.
-/// </summary>
-/// <param name="Speaker">Who tells it, <see langword="null"/> for nobody named.</param>
-/// <param name="Texts">Its messages, at least one.</param>
-public sealed record OverviewQuestText(string? Speaker, IReadOnlyList<string> Texts);
 
 /// <summary>
 /// A section of the story with its raid bosses in the order the story meets them.
@@ -70,9 +56,8 @@ public sealed record OverviewUnlock(int Level, string Name, bool Got, bool Due);
 /// <param name="Online">The players online, the player included.</param>
 /// <param name="Seats">The world's seats, 0 while unknown.</param>
 /// <param name="Story">The world's story, <see langword="null"/> before the relay told it.</param>
-/// <param name="Main">Amira's objective, <see langword="null"/> while she tells none.</param>
 /// <param name="Sections">The story's sections in story order, until the tables move into the DLL.</param>
 /// <param name="Bosses">The section and tier of every boss name the tables know.</param>
 /// <param name="Tiers">The stats each tier changes.</param>
-public sealed record OverviewWorldFacts(bool Raid, int Online, int Seats, OverviewWorldStory? Story, OverviewQuestText? Main,
+public sealed record OverviewWorldFacts(bool Raid, int Online, int Seats, OverviewWorldStory? Story,
     IReadOnlyList<OverviewSection> Sections, IReadOnlyDictionary<string, OverviewBossFacts> Bosses, IReadOnlyDictionary<int, IReadOnlyList<OverviewTierStat>> Tiers);

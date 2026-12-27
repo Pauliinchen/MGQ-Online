@@ -2,6 +2,7 @@
 #  battles_join_test.rb
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Clashed the World keybind with Join Battle, since Quests is the Mod Framework's
 #      Paulinchen  2026-12-21: Left the Bar to the Mod Framework, whose Bar has no window open
 #      Paulinchen  2026-12-15: Followed the press, the prompt, the offers and the battle's room through the frame's exchange
 #      Paulinchen  2026-12-14: Bound the Quests hotkey through the Mod Framework, which reads a key again only once one is bound
@@ -341,11 +342,11 @@ $game_map.interpreter.busy = false
 end
 check("it tells the DLL what keeps the player from joining: an event, the chat box, the action wheel, and before the player's own request what keeps them from a duel or a trade too",
       busy, [["the map is not free: an event, a message or a transfer", nil], [nil, "the chat box is open"], [nil, "the action wheel is open"], ["in a battle", nil]])
-MGQ_MpHotkeys.bind(:overview_quests, 0x4A)
+MGQ_MpHotkeys.bind(:overview_world, 0x4A)
 map_frame
 check("a hotkey with the same key turns Join Battle off, its prompt hidden and nothing read",
       [join.reads_hotkey?, join.prompt_text, join_frame.values_at("reads", "busy")], [false, nil, [false, [nil, nil]]])
-MGQ_MpHotkeys.bind(:overview_quests, 0x4C)
+MGQ_MpHotkeys.bind(:overview_world, 0x55)
 map_frame
 check("the prompt shows again once the hotkey is free", join.prompt_text, "Press J to join battle")
 
@@ -510,10 +511,10 @@ check("the side battle the DLL picks is offered in the prompt", [offered, join.p
 module MGQ_MpRaidBar; def self.boss_tiles(troop); troop == 71 ? [[3, 1]] : []; end; end
 map_frame
 check("with the tiles of each boss's events", join_frame["sides"], [[5, 71, [100, 100, 0], [[3, 1]], "Queen Harpy"]])
-MGQ_MpHotkeys.bind(:overview_quests, 0x4A)
+MGQ_MpHotkeys.bind(:overview_world, 0x4A)
 map_frame
 check("a hotkey that turns Join Battle off hides the side battle's prompt too", [join.prompt_text, join_frame["sides"]], [nil, nil])
-MGQ_MpHotkeys.bind(:overview_quests, 0x4C)
+MGQ_MpHotkeys.bind(:overview_world, 0x55)
 $side_ok = true
 press
 check("the hotkey starts the side battle with the host's troop and enemy rates", $side_started, [71, [100, 100, 0]])

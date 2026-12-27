@@ -2,6 +2,7 @@
 //  OverviewEntry.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Dropped the quests and the objective, which the Mod Framework reads
 //      Paulinchen  2026-11-09: Dropped the marks of a group's row, which the scripts never show
 //      Paulinchen  2026-10-31: Created
 //
@@ -53,48 +54,6 @@ public sealed record OverviewFold(string Key, string Title, bool Open) : Overvie
 {
     /// <inheritdoc />
     public override OverviewRowView Row() => new(null, Title, null, false, null);
-}
-
-/// <summary>
-/// A text of the World page: its title and its messages.
-/// </summary>
-/// <param name="Title">Its title.</param>
-/// <param name="Texts">Its messages.</param>
-public sealed record OverviewNote(string Title, IReadOnlyList<string> Texts) : OverviewEntry
-{
-    /// <inheritdoc />
-    public override OverviewRowView Row() => new(Title, OverviewPages.FirstSentence(Texts[0]), null, false, null);
-}
-
-/// <summary>
-/// A quest: its kind, who tells it, its messages and a side quest's number.
-/// </summary>
-/// <param name="Kind">"main", "side" or "companion".</param>
-/// <param name="Speaker">Who tells it, <see langword="null"/> for nobody named.</param>
-/// <param name="Texts">Its messages.</param>
-/// <param name="Number">A side quest's number, <see langword="null"/> for the others.</param>
-public sealed record OverviewQuest(string Kind, string? Speaker, IReadOnlyList<string> Texts, int? Number) : OverviewEntry
-{
-    /// <summary>
-    /// Gets the first sentence of its first message.
-    /// </summary>
-    public string First => OverviewPages.FirstSentence(Texts[0]);
-
-    /// <summary>
-    /// Gets its title in the reading pane, such as "Side quest 2 · Amira".
-    /// </summary>
-    public string Title
-    {
-        get
-        {
-            string name = string.Format(CultureInfo.InvariantCulture, OverviewPages.QuestTitles[Kind], Number ?? 0);
-            return Speaker is null ? name : name + OverviewPages.TitleJoin + Speaker;
-        }
-    }
-
-    /// <inheritdoc />
-    public override OverviewRowView Row() =>
-        new(Kind == OverviewPages.SideKind ? Number?.ToString(CultureInfo.InvariantCulture) + "." : Speaker ?? string.Empty, First, null, false, null);
 }
 
 /// <summary>

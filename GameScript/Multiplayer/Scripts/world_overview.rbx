@@ -2,6 +2,8 @@
 #  world_overview.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Left the Quests window to the Mod Framework
+#                            - Closed whatever window of the Bar is open as the player starts to type into the chat
 #      Paulinchen  2026-12-24: Logged why a player's menu did not open
 #      Paulinchen  2026-12-21: Named the Players keybind in the action wheel through the key name the Bar shows
 #                            - Put the four windows on the Mod Framework's Bar and closed the open one by the action wheel's keybind
@@ -103,7 +105,7 @@
 #      Paulinchen  2026-10-01: Created
 #
 #----------------------------------------------------------------
-# The windows MGQ Online puts on the Mod Framework's Bar: Players, World, Quests and Unlocks, each a
+# The windows MGQ Online puts on the Mod Framework's Bar: Players, World and Unlocks, each a
 # window of the Mod Framework's UI layer over the map (OverviewWindow), opened by its button on the
 # Bar, its keybind (by its own opener while the Bar is off) or, for Players, the action wheel's middle, moved and resized with the left Alt held, its place
 # kept under its own id. The Players window lists every player of the world online, grouped by
@@ -156,12 +158,8 @@ module MGQ_MpWorldOverview
   TEXTS_KEPT = 256
 
   # The pages, each a window of the Bar with its name and its id: the players online, the world
-  # itself, the quests under way, and in a Raid World what the catch-up hands out by level.
-  PAGES = [[:players, "Players", :mgq_online_players], [:world, "World", :mgq_online_world], [:quests, "Quests", :mgq_online_quests],
-           [:unlocks, "Unlocks", :mgq_online_unlocks]]
-
-  # What the title says outside a world.
-  SOLO_TITLE = "Single player"
+  # itself, and in a Raid World what the catch-up hands out by level.
+  PAGES = [[:players, "Players", :mgq_online_players], [:world, "World", :mgq_online_world], [:unlocks, "Unlocks", :mgq_online_unlocks]]
 
   # How the Unlocks page heads what comes at a level.
   LEVEL_HEADING = "Level %d"
@@ -173,44 +171,11 @@ module MGQ_MpWorldOverview
   # catch-up's next check.
   DUE = "Due"
 
-  # What the title says while no world is open.
+  # What the title says before the world told its name.
   NO_WORLD = "World"
 
-  # Amira's actor, who heads the Quests page.
-  AMIRA = 540
-
-  # How the reading pane joins a quest's title and who tells it.
+  # How the reading pane joins a level's title and the note all it brings shares.
   TITLE_JOIN = " · "
-
-  # The setting in Player.ini that keeps how the Quests page shows Amira and the companions.
-  PORTRAIT_SETTING = "quest_portraits"
-
-  # The choice that shows them by their map sprite.
-  SPRITES = "Sprites"
-
-  # The choice that shows them by their face.
-  FACES = "Faces"
-
-  # The setting's choices, the first the one until the player picks another.
-  PORTRAITS = [SPRITES, FACES]
-
-  # The key of the setting's Settings > Mods row.
-  PORTRAIT_OPTION = :mp_quest_portraits
-
-  # The name of the setting's Settings > Mods row.
-  PORTRAIT_OPTION_NAME = "Quest Portraits"
-
-  # The help of the setting's Settings > Mods row.
-  PORTRAIT_OPTION_HELP = "How the Quests window shows Amira and the companions asking for help:\n" \
-                         "Sprites by their map sprite, Faces by their face."
-
-  # A speaker's name at a message's start: the translation's "\n<Name>" and the untranslated
-  # game's "【Name】".
-  SPEAKER = /\\n<[^>]*>|\A\s*【[^】]*】/
-
-  # The text codes of a message, which the World page leaves out: a code with its argument, such as
-  # "\C[3]", one of letters, such as "\fb", and one of a sign, such as "\*".
-  TEXT_CODES = [/\\[A-Za-z]+\[[^\]]*\]/, /\\[A-Za-z]+/, /\\./]
 
   # A player of the list.
   #
@@ -247,7 +212,10 @@ module MGQ_MpWorldOverview
   WATCH_FRAMES = 10
 
   # Why a window closes while it may no longer stay open, see open_reason.
-  TAKEN_OVER = "an event, a message or the chat box took over"
+  TAKEN_OVER = "an event or a message took over"
+
+  # Why the Bar's window closes as the player starts to type into the chat, see on_map.
+  CHAT_OPENED = "the chat box took over"
 
   # The key help's entry that closes.
   CLOSE_ENTRY = { :button => :B, :text => "close" }
@@ -264,9 +232,6 @@ module MGQ_MpWorldOverview
 
   # The game's globe icon, which heads the World window and stands for it on the Bar.
   WORLD_ICON = 3988
-
-  # The Quests window's icon on the Bar, a list with a quill.
-  QUESTS_ICON = 3234
 
   # The Unlocks window's icon on the Bar, a golden key.
   UNLOCKS_ICON = 3156
@@ -316,29 +281,32 @@ module MGQ_MpWorldOverview
     Mod_Framework::Additions::Bar.close(reason)
   end
 
-  # Closes the window of the Bar open now as the action wheel's keybind goes down, which the window
-  # does not hear while it holds the game's buttons. Called by the map every frame.
+  # Closes the window of the Bar open now, the Mod Framework's and another mod's too, as the player
+  # starts to type into the chat or as the action wheel's keybind goes down, which the window does
+  # not hear while it holds the game's buttons. Called by the map every frame.
   def self.on_map
-    close("the action wheel's keybind") if Mod_Framework::Additions::Bar.open_window && MGQ_MpHotkeys.pressed?(:wheel)
+    return unless Mod_Framework::Additions::Bar.open_window
+    return close(CHAT_OPENED) if MGQ_MpChat.typing?
+
+    close("the action wheel's keybind") if MGQ_MpHotkeys.pressed?(:wheel)
   end
 
-  # Puts the four windows on the Mod Framework's Bar, each with its keybind.
+  # Puts the three windows on the Mod Framework's Bar, each with its keybind.
   def self.add_buttons
     bar = Mod_Framework::Additions::Bar
     bar.button(:mgq_online_players_button, "Players", PLAYERS_ICON, PlayersWindow, MGQ_MpHotkeys.action(:overview_players))
     bar.button(:mgq_online_world_button, "World", WORLD_ICON, WorldWindow, MGQ_MpHotkeys.action(:overview_world))
-    bar.button(:mgq_online_quests_button, "Quests", QUESTS_ICON, QuestsWindow, MGQ_MpHotkeys.action(:overview_quests))
     bar.button(:mgq_online_unlocks_button, "Unlocks", UNLOCKS_ICON, UnlocksWindow, MGQ_MpHotkeys.action(:overview_unlocks))
   end
 
-  # Tells why a window may not stay open now: off the map, a world opened or closed under it, or an
-  # event, a message or the chat box taking over. The Bar refuses to open one in these cases.
+  # Tells why a window may not stay open now: off the map, the world closed under it, or an
+  # event or a message taking over. The Bar refuses to open one in these cases.
   #
   # @return [String, nil] Why, nil while it may.
   def self.open_reason
     return "the map was left" unless SceneManager.scene.is_a?(Scene_Map)
-    return (in_world? ? "a world opened" : "the world closed") if @page && in_world? != @in_world
-    return TAKEN_OVER unless MGQ_MpOverworldSync.map_quiet? && !MGQ_MpChat.typing?
+    return "the world closed" if @page && !in_world?
+    return TAKEN_OVER unless MGQ_MpOverworldSync.map_quiet?
 
     nil
   end
@@ -348,7 +316,6 @@ module MGQ_MpWorldOverview
   # @param page [Symbol] Its page, see PAGES.
   def self.opened(page)
     @page = page
-    @in_world = in_world?
     forget_model(page) if SPLIT_PAGES.include?(page)
     log("the Players window lists #{player_rows.count { |row| row.key?(:cells) }} player(s) online") if page == :players
   end
@@ -376,17 +343,15 @@ module MGQ_MpWorldOverview
 
   # The page of the window open.
   #
-  # @return [Symbol, nil] :players, :world, :quests or :unlocks; nil while none is open.
+  # @return [Symbol, nil] :players, :world or :unlocks; nil while none is open.
   def self.page
     @page
   end
 
   # The open world's name, for the title and the World page.
   #
-  # @return [String] The name; SOLO_TITLE outside a world, NO_WORLD while one opens.
+  # @return [String] The name; NO_WORLD before the world told it.
   def self.world_name
-    return SOLO_TITLE unless MGQ_MpOverworldSync.in_world?
-
     world = MGQ_MpWorld.world
     world ? world.name.to_s : NO_WORLD
   end
@@ -762,7 +727,7 @@ module MGQ_MpWorldOverview
   end
 
   # A window of the Bar: its title row, its page, and the key help. Each page is a class of its own
-  # (PlayersWindow, WorldWindow, QuestsWindow, UnlocksWindow), which the Bar opens by its class.
+  # (PlayersWindow, WorldWindow, UnlocksWindow), which the Bar opens by its class.
   class OverviewWindow < UI::Component
     # Where the window starts, read as it opens: the Mod Framework's default place, clear of the Bar.
     state(:first_place) { UI.default_place }
@@ -827,7 +792,7 @@ module MGQ_MpWorldOverview
     end
   end
 
-  # The World window: the world's name, type, players and story, its objective and its raid
+  # The World window: the world's name, type, players and story, the main quest and its raid
   # bosses. In a world.
   class WorldWindow < OverviewWindow
     # Its page, see PAGES.
@@ -841,14 +806,6 @@ module MGQ_MpWorldOverview
     def self.on_bar?
       MGQ_MpWorldOverview.in_world?
     end
-  end
-
-  # The Quests window: the main quest, the side quests and the companions' requests.
-  class QuestsWindow < OverviewWindow
-    # Its page, see PAGES.
-    PAGE = :quests
-
-    hotkey MGQ_MpHotkeys.action(:overview_quests)
   end
 
   # The Unlocks window: what catching up gives by level. In a Raid World.
@@ -886,7 +843,7 @@ rescue => e
   MGQ_MpWorldOverview.log("action wheel FAILED: #{e.class}: #{e.message}")
 end
 
-# The four windows on the Mod Framework's Bar, and the action wheel's keybind that closes the open one
+# The three windows on the Mod Framework's Bar, and what closes the open one
 # after the map's update, where the Bar reads its keybinds.
 
 begin

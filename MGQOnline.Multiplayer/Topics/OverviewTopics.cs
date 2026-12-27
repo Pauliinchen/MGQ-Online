@@ -2,6 +2,7 @@
 //  OverviewTopics.cs
 //
 //  Changelog:
+//      Paulinchen  2026-12-27: Dropped the quest walk and the Quests page, which the Mod Framework reads
 //      Paulinchen  2026-12-15: Took where the player is once it changed and posted the state's fields in the frame step
 //      Paulinchen  2026-11-09: Handed the head's values with their captions apart from its lines
 //                            - Handed the labels of every entry of a page, those of folded groups too
@@ -19,7 +20,6 @@ using System.Collections.Generic;
 using System.Linq;
 using MGQOnline.Bridge;
 using MGQOnline.Bridge.Ruby;
-using MGQOnline.Game.Events.Data;
 using MGQOnline.Game.Overview;
 using MGQOnline.Game.Raid;
 using MGQOnline.Game.World;
@@ -70,26 +70,11 @@ internal static class OverviewTopics
 
     /// <summary>
     /// Lays the World page out: <c>seats</c>, <c>story</c> (nil, or <c>part</c> and <c>done</c>),
-    /// <c>main</c> (see <see cref="MessagesOf"/>), <c>sections</c> ([name, [boss names]] each),
+    /// <c>sections</c> ([name, [boss names]] each),
     /// <c>bosses</c> ({boss name => [section, tier]}) and <c>tiers</c> ({tier => [[stat, factor
     /// text]]}) in; the page out, see <see cref="ModelValue"/>.
     /// </summary>
     public const string WorldPage = "overview.world";
-
-    /// <summary>
-    /// Lays the Quests page out: <c>main</c> (see <see cref="MessagesOf"/>), <c>side</c> and <c>companion</c>
-    /// (such messages for each quest) in; the page out, see <see cref="ModelValue"/>.
-    /// </summary>
-    public const string QuestsPage = "overview.quests";
-
-    /// <summary>
-    /// Walks the quests the game tells now (<see cref="QuestWalk"/>): <c>party</c> (the party's characters),
-    /// <c>items</c> (the items it holds) and <c>values</c> (see <see cref="EventTopics.RequestState"/>) in;
-    /// <c>needs</c>, else <c>main</c> (the objective's messages), <c>side</c> and <c>companion</c> (each
-    /// quest's messages) and <c>board</c> (the board's page, nil when the game has none) out. A message
-    /// is [site, place], as the story replay names a command.
-    /// </summary>
-    public const string QuestWalkTopic = "overview.quest_walk";
 
     /// <summary>
     /// Lays the Unlocks page out: <c>target</c>, <c>level</c> and <c>unlocks</c> ([level, name, got,
@@ -112,12 +97,7 @@ internal static class OverviewTopics
     /// Registers the topics on a context.
     /// </summary>
     /// <param name="context">The context the handshake opened.</param>
-    /// <param name="events">Gives the game's events once a topic is called.</param>
-    public static void Register(BridgeContext context, System.Func<GameEvents> events)
-    {
-        context.Register(Title, (_, request) => TitleOf(request.AsHash()));
-        context.Register(QuestWalkTopic, (_, request) => QuestWalkOf(events(), request.AsHash()));
-    }
+    public static void Register(BridgeContext context) => context.Register(Title, (_, request) => TitleOf(request.AsHash()));
 
     /// <summary>
     /// Registers the topics of the open world's room on a context.
@@ -154,7 +134,6 @@ internal static class OverviewTopics
         context.Register(Rows, (asked, request) => RowsOf(feed, asked.Frame, request.AsHash(), name => OverviewRows.All(room, state, name)));
         var folds = new OverviewFolds();
         context.Register(WorldPage, (_, request) => ModelValue(OverviewPages.World(WorldFactsOf(room, request.AsHash()), folds, ledger.Pools(), ledger.KeysAsTold())));
-        context.Register(QuestsPage, (_, request) => QuestsOf(request.AsHash(), folds));
         context.Register(UnlocksPage, (_, request) => UnlocksOf(request.AsHash(), folds));
         context.Register(Fold, (_, request) =>
         {
@@ -192,21 +171,10 @@ internal static class OverviewTopics
             1 + room.Peers.Count(peer => peer.State.Has("name")),
             seats.IsNil ? 0 : seats.AsInt(),
             story.IsNil ? null : new OverviewWorldStory(story.AsHash()["part"].AsText(), [.. story.AsHash()["done"].AsArray().Select(part => part.AsText())]),
-            OverviewPages.Told(MessagesOf(request["main"]), false),
             [.. request["sections"].AsArray().Select(section => new OverviewSection(section.AsArray()[0].AsText(), [.. section.AsArray()[1].AsArray().Select(boss => boss.AsText())]))],
             bosses,
             tiers);
     }
-
-    /// <summary>
-    /// Answers <see cref="QuestsPage"/>.
-    /// </summary>
-    /// <param name="request">The request.</param>
-    /// <param name="folds">The groups the player opened or folded.</param>
-    /// <returns>The page.</returns>
-    private static RubyHash QuestsOf(RubyHash request, OverviewFolds folds) =>
-        ModelValue(OverviewPages.Quests(MessagesOf(request["main"]), [.. request["side"].AsArray().Select(MessagesOf)],
-            [.. request["companion"].AsArray().Select(MessagesOf)], folds));
 
     /// <summary>
     /// Answers <see cref="UnlocksPage"/>.
@@ -224,41 +192,12 @@ internal static class OverviewTopics
     }
 
     /// <summary>
-    /// Reads a quest's messages as the scripts looked them up: [speaker (nil for none), text] each.
-    /// </summary>
-    /// <param name="messages">The messages.</param>
-    /// <returns>The messages.</returns>
-    private static IReadOnlyList<OverviewMessage> MessagesOf(RubyValue messages) =>
-        [.. messages.AsArray().Select(message => message.AsArray()).Select(pair => new OverviewMessage(pair[0].IsNil ? null : pair[0].AsText(), pair[1].AsText()))];
-
-    /// <summary>
-    /// Answers <see cref="QuestWalkTopic"/>.
-    /// </summary>
-    /// <param name="events">The game's events.</param>
-    /// <param name="request">The request.</param>
-    /// <returns>The values the walk lacked, else the quests.</returns>
-    internal static RubyHash QuestWalkOf(GameEvents events, RubyHash request)
-    {
-        var values = new EventTopics.RequestState(request["values"] as RubyHash);
-        var state = new RequestQuestState(values, [.. request["party"].AsArray().Select(id => id.AsLong())], [.. request["items"].AsArray().Select(id => id.AsLong())]);
-        QuestPlaces places = QuestWalk.Walk(new HandedCommonsSource(events.Source, values.HandedCommon), state);
-        RubyArray Messages(IReadOnlyList<QuestMessage> messages) => new(messages.Select(message => (RubyValue)new RubyArray { message.Site.Plain(), message.Place }));
-        return values.Needs() ?? new RubyHash
-        {
-            { "main", Messages(places.Main) },
-            { "side", new RubyArray(places.Sides.Select(quest => (RubyValue)Messages(quest))) },
-            { "companion", new RubyArray(places.Companions.Select(quest => (RubyValue)Messages(quest))) },
-            { "board", places.Board is { } board ? board.Plain() : RubyNil.Value },
-        };
-    }
-
-    /// <summary>
     /// Describes a page for the scripts.
     /// </summary>
     /// <param name="model">The page.</param>
-    /// <returns><c>head</c> (<c>title</c>, <c>note</c>, <c>fields</c> ([caption, value] each), <c>lines</c> and <c>entry</c>, see <see cref="EntryValue"/>),
+    /// <returns><c>head</c> (<c>title</c>, <c>note</c>, <c>fields</c> ([caption, value] each) and <c>lines</c>),
     /// <c>rows</c> (["none", text], or ["fold"] or ["entry"] with the row's view, see <see cref="ViewValue"/>,
-    /// and its entry), <c>picks</c> (each pick's place among the rows, -1 for the head's entry) and <c>labels</c> (every entry's label, those of folded groups too).</returns>
+    /// and its entry, see <see cref="EntryValue"/>) and <c>labels</c> (every entry's label, those of folded groups too).</returns>
     private static RubyHash ModelValue(OverviewModel model)
     {
         var rows = new RubyArray();
@@ -269,27 +208,14 @@ internal static class OverviewTopics
                 : new RubyArray { "none", item.None });
         }
 
-        var picks = new RubyArray();
-        foreach (OverviewEntry pick in model.Picks)
-        {
-            int index = -1;
-            for (int at = 0; at < model.Rows.Count; at++)
-            {
-                index = ReferenceEquals(model.Rows[at].Entry, pick) ? at : index;
-            }
-
-            picks.Add(index);
-        }
-
         var head = new RubyHash
         {
             { "title", model.Head.Title },
             { "note", model.Head.Note },
             { "fields", new RubyArray(model.Head.Fields.Select(field => (RubyValue)new RubyArray { field.Caption, field.Value })) },
             { "lines", Texts(model.Head.Lines) },
-            { "entry", model.Head.Entry is { } shown ? EntryValue(shown) : RubyNil.Value },
         };
-        return new RubyHash { { "head", head }, { "rows", rows }, { "picks", picks }, { "labels", Texts(model.Labels) } };
+        return new RubyHash { { "head", head }, { "rows", rows }, { "labels", Texts(model.Labels) } };
     }
 
     /// <summary>
@@ -304,14 +230,11 @@ internal static class OverviewTopics
     /// Describes an entry for the scripts.
     /// </summary>
     /// <param name="entry">The entry.</param>
-    /// <returns>["fold", key, title, open], ["note", title, texts], ["quest", kind, speaker, texts,
-    /// number, title], ["boss", section, name, defeated, by, pane ([kind, text, share in
+    /// <returns>["fold", key, title, open], ["boss", section, name, defeated, by, pane ([kind, text, share in
     /// <see cref="GaugeParts"/>] each)] or ["level", level, unlocks (places in the list handed), got, due].</returns>
     private static RubyArray EntryValue(OverviewEntry entry) => entry switch
     {
         OverviewFold fold => new() { "fold", fold.Key, fold.Title, fold.Open },
-        OverviewNote note => new() { "note", note.Title, Texts(note.Texts) },
-        OverviewQuest quest => new() { "quest", quest.Kind, quest.Speaker, Texts(quest.Texts), quest.Number is { } number ? number : RubyNil.Value, quest.Title },
         OverviewBossEntry boss => new()
         {
             "boss", boss.Section, boss.Boss.Name, boss.Boss.Defeated, boss.Boss.By,
@@ -467,27 +390,5 @@ internal static class OverviewTopics
         RubyValue value = request["difficulty"];
         string? name = !value.IsNil && value.AsInt() is var difficulty && WorldDifficulty.IsValid(difficulty) ? WorldDifficulty.Names[difficulty - WorldDifficulty.Min] : null;
         return new RubyHash { { "tail", OverviewText.TitleTail(raid, name) }, { "note", OverviewText.Note(raid, name) } };
-    }
-
-    /// <summary>
-    /// The live values a quest walk reads: the switches and variables a request hands over, and the
-    /// party's characters and items.
-    /// </summary>
-    /// <param name="values">The switches and variables, which note what they lack.</param>
-    /// <param name="party">The party's characters.</param>
-    /// <param name="items">The items the party holds.</param>
-    private sealed class RequestQuestState(EventTopics.RequestState values, HashSet<long> party, HashSet<long> items) : IQuestState
-    {
-        /// <inheritdoc />
-        public bool Switch(long id) => values.Switch(id);
-
-        /// <inheritdoc />
-        public long? Variable(long id) => values.Variable(id);
-
-        /// <inheritdoc />
-        public bool InParty(long actor) => party.Contains(actor);
-
-        /// <inheritdoc />
-        public bool Holds(long item) => items.Contains(item);
     }
 }

@@ -10,10 +10,10 @@ Play Monster Girl Quest! Paradox RPG together with friends over the internet, wi
   <img src="docs/images/action-wheel.png" alt="Two players in a world, with the action wheel open" width="48%">
   <img src="docs/images/chat.png" alt="The open chat, with its tabs and an unread Party tab glowing" width="48%">
   <img src="docs/images/world-list.png" alt="The world screen, with the list of worlds and a world's details" width="48%">
-  <img src="docs/images/quests.png" alt="The Quests window, with the main quest next to Amira, the side and companion quests, and the picked quest's whole text" width="48%">
+  <img src="docs/images/party-casino.png" alt="A party of two at the casino, with the party box at the top right" width="48%">
 </p>
 
-- **Worlds:** up to 32 players on the same maps, with emotes, and windows on the Mod Framework's Bar for everyone online and your quests under way: the main quest, Amira's side quests and your companions' requests. A world is *Classic*, where each party plays its own story, or a *Raid World*.
+- **Worlds:** up to 32 players on the same maps, with emotes, and windows on the Mod Framework's Bar for everyone online and for the world's story. A world is *Classic*, where each party plays its own story, or a *Raid World*.
 - **Raid Worlds:** the whole world plays one story together, party or not. Everyone on a map who is at the same point of the story watches its scenes, battles pull in the nearest players, and each story boss is one fight the whole world wears down, which waits where it beat you. A player behind catches up as they level, with up to ten times the experience.
 - **Raid bosses everywhere:** a Classic world, or single player through *Settings → Mods → MGQ Online SP*, can make the story bosses raid bosses of their tier, with their HP bars and without any connection in single player.
 - **Chat:** global, map, party and whisper chats in tabs, a gold dot on tabs with unread lines, and speech bubbles over the players on your map.
@@ -31,7 +31,7 @@ Worlds, Raid Worlds, parties and co-op battles are a **prototype**: expect bugs,
 
 - **Monster Girl Quest! Paradox RPG 3.06** on Windows, or on Linux with Wine or Proton, untranslated or with the English or Russian translation. Everyone needs the same game version and the same version of this mod. A translated and an untranslated game can play together; each shows battles in its own language. The mod does not run on JoiPlay.
 - **The community's mod loader:** the `Patch.rb` from [*Patch.rb (enable Type 1 mods)*](https://mgq.miraheze.org/wiki/Paradox_mods#Patch.rb_(enable_Type_1_mods)) on the MGQ wiki, in your `Patch` folder. The Russian translation brings its own `Patch.rb`, which loads the mod too: keep it and skip the wiki one.
-- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.2 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings are in its *Settings → Mods*, its keybinds in *Settings → Keybinds*. Without it the game says so as it starts, and the mod stays off.
+- **The [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Framework)** 0.2.4 or later, from the [website](https://mgqonline.org/mods): the mod runs on it, and it installs and updates the mod. The mod's settings are in its *Settings → Mods*, its keybinds in *Settings → Keybinds*. Without it the game says so as it starts, and the mod stays off.
 
 Optional:
 
@@ -49,7 +49,7 @@ While the mod is installed, the game keeps running when its window is in the bac
 
 **Update:** the mod has no updater of its own; the Mod Framework updates it like any mod of the website. When the server needs a newer release, *Multiplayer* on the title screen asks for it, as does the title after the server turned your version away in a world; until then worlds, duels and trades stay off. *Update and restart* installs the release and starts the game again in the Multiplayer menu. Your name, keybinds, favourites and worlds are kept. If the game cannot start after an update, download the release again and extract it over the old one. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
 
-**Coming from 0.6:** install the Mod Framework 0.2.2 first, from the [website](https://mgqonline.org/mods) or its [GitHub release](https://github.com/Pauliinchen/MGQ-Mod-Framework/releases), then MGQ Online 0.7 as above; 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update itself as you pick *Multiplayer*, but it brings 0.7 without the framework: the game then says MGQ Online needs the Mod Framework, and the mod stays off until you install it. Under Wine and Proton, 0.6.9.2 cannot update itself: close the game, install the framework, extract the 0.7 zip into the game folder by hand and delete `Patch\0_ModConfigRemake.rb`, which 0.6 brought and the framework replaces.
+**Coming from 0.6:** install the Mod Framework 0.2.4 first, from the [website](https://mgqonline.org/mods) or its [GitHub release](https://github.com/Pauliinchen/MGQ-Mod-Framework/releases), then MGQ Online 0.7 as above; 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update itself as you pick *Multiplayer*, but it brings 0.7 without the framework: the game then says MGQ Online needs the Mod Framework, and the mod stays off until you install it. Under Wine and Proton, 0.6.9.2 cannot update itself: close the game, install the framework, extract the 0.7 zip into the game folder by hand and delete `Patch\0_ModConfigRemake.rb`, which 0.6 brought and the framework replaces.
 
 **Uninstall:** close the game and delete `Multiplayer.rb` and the `Multiplayer` folder in `Patch`. Keep `Patch\Multiplayer\Worlds` if you want to play your worlds again later. The Mod Framework stays for your other mods.
 
@@ -67,7 +67,7 @@ While the mod is installed, the game keeps running when its window is in the bac
 | **B** | Action wheel: invite, duel, trade, chat, report a bug, leave the party, the Players window, teleport to the leader (other members from the Players window) or, in a Raid World, to the story |
 | **T** | Chat: **/g** everyone, **/m** your map, **/p** your party, **/w** one player, **/help** |
 | **E** | Emote wheel (**G** in the WASD layout) |
-| **O** / **U** / **L** / **V** | The Players, World, Quests or Unlocks window on the Mod Framework's Bar, by default at the bottom of the map. Players and World work in a world, Unlocks in a Raid World, Quests in single player too |
+| **O** / **U** / **V** | The Players, World or Unlocks window on the Mod Framework's Bar, by default at the bottom of the map. Players and World work in a world, Unlocks in a Raid World |
 | **Y** / **N** | Accept / decline the first invite among the notices, or answer a question box |
 | **M** | Make the party box small or full; in a raid boss battle, shrink the boss's HP bar to the bars alone or back |
 | **J** | Join the battle of a player near you, in a Classic world only your party members'. In a Raid World also fight a raid boss alongside a full boss battle, or fight it again where it beat you |

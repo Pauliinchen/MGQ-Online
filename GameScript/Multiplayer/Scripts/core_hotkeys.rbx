@@ -2,6 +2,7 @@
 #  core_hotkeys.rbx
 #
 #  Changelog:
+#      Paulinchen  2026-12-27: Left the Quests keybind to the Mod Framework
 #      Paulinchen  2026-12-24: Let the Chat and Bug Report keybinds work over the windows of other mods
 #      Paulinchen  2026-12-21: Named the key bound to an action as a button shows it, empty while none is bound
 #                            - Left the Quickslot 1 to 10 keybinds to the Mod Framework's Bar
@@ -70,8 +71,6 @@ module MGQ_MpHotkeys
                                     "The keybind that opens and closes the Players window: the players online in your world. In a world."),
     :overview_world => Hotkey.new(:mgq_online_overview_world, 0x55, "key_overview_world", "World",
                                   "The keybind that opens and closes the World window. In a world."),
-    :overview_quests => Hotkey.new(:mgq_online_overview_quests, 0x4C, "key_overview_quests", "Quests",
-                                   "The keybind that opens and closes the Quests window."),
     :overview_unlocks => Hotkey.new(:mgq_online_overview_unlocks, 0x56, "key_overview_unlocks", "Unlocks",
                                     "The keybind that opens and closes the Unlocks window. In a Raid World."),
     :emotes => Hotkey.new(:mgq_online_emotes, 0x45, "key_emotes", "Emote Wheel",

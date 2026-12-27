@@ -40,6 +40,7 @@
     <File Path="GameScript/Multiplayer/Scripts/core_async.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_frames.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_game_access.rbx" />
+    <File Path="GameScript/Multiplayer/Scripts/core_hand_over.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_hooks.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_hotkeys.rbx" />
     <File Path="GameScript/Multiplayer/Scripts/core_log.rbx" />

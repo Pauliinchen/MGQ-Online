@@ -24,13 +24,13 @@ Everything Monster Girl Quest! Online does, for players. To install the mod, see
 | **B** | Opens the action wheel. |
 | **T** | Opens the chat, also over an open window. |
 | **E** | Opens the emote wheel; **G** in the WASD layout, where **E** confirms. |
-| **O** / **U** / **L** / **V** | Opens the *Players*, *World*, *Quests* or *Unlocks* window of the [Bar](#the-bar), switches to it from another, and closes it again. *Players* and *World* are only in a world, *Unlocks* only in a Raid World. |
+| **O** / **U** / **V** | Opens the *Players*, *World* or *Unlocks* window of the [Bar](#the-bar), switches to it from another, and closes it again. *Players* and *World* are only in a world, *Unlocks* only in a Raid World. |
 | **Y** / **N** | Accepts / declines the first invite among the notices, and answers a question box (see [Notices](#notices)). |
 | **M** | Makes the party box small or full. In a raid boss battle, shrinks the boss's HP bar to the bars alone, without its title and the names, or back. |
 | **J** | Joins the battle of a player next to you in a Raid World, fights a raid boss alongside a full boss battle, or fights a raid boss again where it beat you, while the prompt below your character shows. |
 | **F3** | Opens the bug report, with a screenshot taken at the press. Works anywhere but the title and game over screens: in a menu it opens at once, in a battle after the battle, and on a busy map once you're free. |
 
-This guide names the default keys. To bind others, open *Settings → Keybinds*, confirm the keybind's row under MGQ Online (*Action Wheel*, *Chat*, *Players*, *World*, *Quests*, *Unlocks*, *Emote Wheel*, *Party Box Size*, *Join Battle* or *Bug Report*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under its title, since they answer the notices and question boxes of every mod. The quickslots' **1** to **0** are the Mod Framework's too, under *UI Additions*.
+This guide names the default keys. To bind others, open *Settings → Keybinds*, confirm the keybind's row under MGQ Online (*Action Wheel*, *Chat*, *Players*, *World*, *Unlocks*, *Emote Wheel*, *Party Box Size*, *Join Battle* or *Bug Report*) and press the new key. *Accept Notification* and *Decline Notification* are the Mod Framework's, under its title, since they answer the notices and question boxes of every mod. The quickslots' **1** to **0** and the Quests window's **L** are the Mod Framework's too, under *UI Additions*.
 
 - The keys that can't be bound, and what happens when you pick a key another keybind already uses, are in the [Mod Framework's guide](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#keybinds).
 - Your keybinds are kept in `Patch\Multiplayer\Player.ini`, so they hold in every save and every world, and the texts in the game name the keys you bound. The Classic and WASD layouts of *Settings → Keybinds → Layout* each keep their own keys.
@@ -68,11 +68,11 @@ MGQ Online needs the [Mod Framework](https://github.com/Pauliinchen/MGQ-Mod-Fram
 
 When the server needs a newer release of MGQ Online, the mod asks the framework for it: on the title screen as you pick *Multiplayer*, and at the title after the server turned your version away in a world. *Update and restart* installs it and starts the game again in the Multiplayer menu. Until you update, worlds, duels and trades stay off. This is checked on Windows; under Wine and Proton it should work too but is not checked yet: if the update does not move into place there, close the game and extract the release's zip into the game folder by hand.
 
-**Coming from 0.6:** install the Mod Framework 0.2.2 first, from the [website](https://mgqonline.org/mods) or its [GitHub release](https://github.com/Pauliinchen/MGQ-Mod-Framework/releases), then MGQ Online 0.7; 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update itself as you pick *Multiplayer*, but it brings 0.7 without the framework: the game then says MGQ Online needs the Mod Framework, and the mod stays off until you install it. Under Wine and Proton, 0.6.9.2 cannot update itself: close the game, install the framework, extract the 0.7 zip into the game folder by hand and delete `Patch\0_ModConfigRemake.rb`, which 0.6 brought and the framework replaces.
+**Coming from 0.6:** install the Mod Framework 0.2.4 first, from the [website](https://mgqonline.org/mods) or its [GitHub release](https://github.com/Pauliinchen/MGQ-Mod-Framework/releases), then MGQ Online 0.7; 0.6 can no longer play online. On Windows, 0.6.9.2 offers the update itself as you pick *Multiplayer*, but it brings 0.7 without the framework: the game then says MGQ Online needs the Mod Framework, and the mod stays off until you install it. Under Wine and Proton, 0.6.9.2 cannot update itself: close the game, install the framework, extract the 0.7 zip into the game folder by hand and delete `Patch\0_ModConfigRemake.rb`, which 0.6 brought and the framework replaces.
 
 ## Worlds
 
-Pick **Multiplayer** below *Continue* on the title screen; it is greyed while the mod cannot run, and the log says why. With a Mod Framework older than 0.2.2, it offers the framework update instead. The first time, the game asks for the name the others see, unless the Discord mod knows yours. Names and passwords are typed on the keyboard; with a gamepad, the game's letters appear.
+Pick **Multiplayer** below *Continue* on the title screen; it is greyed while the mod cannot run, and the log says why. With a Mod Framework older than 0.2.4, it offers the framework update instead. The first time, the game asks for the name the others see, unless the Discord mod knows yours. Names and passwords are typed on the keyboard; with a gamepad, the game's letters appear.
 
 Each world keeps its own saves, Library, medals and affection in `Patch\Multiplayer\Worlds`, so your own game stays untouched. Going back to the title screen leaves the world.
 
@@ -271,7 +271,7 @@ Press **E** on the map for a ring of eight emotes around your character: a jump,
 
 ### The Bar
 
-The Bar is the Mod Framework's, one of its [UI Additions](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#ui-additions): a framed bar, by default in the middle of the bottom of the map, with ten quickslots, an icon for each window mods put on it and the frames of your party. Its guide tells how to move and reshape it and how the quickslots work. MGQ Online adds the icons **Players** (**O**), **World** (**U**), **Quests** (**L**) and in a Raid World **Unlocks** (**V**); in single player only **Quests** shows. **B** also closes the open window, and the world keeps running behind it.
+The Bar is the Mod Framework's, one of its [UI Additions](https://github.com/Pauliinchen/MGQ-Mod-Framework/blob/main/docs/GUIDE.md#ui-additions): a framed bar, by default in the middle of the bottom of the map, with ten quickslots, an icon for each window mods put on it and the frames of your party. Its guide tells how to move and reshape it and how the quickslots work. MGQ Online adds the icons **Players** (**O**), **World** (**U**) and in a Raid World **Unlocks** (**V**), all only in a world. Beside them stand the framework's own, such as **Quests** (**L**), which shows the main quest, the side quests and your companions' requests in single player too. **B** also closes the open window, and so does the chat as you start to type; the world keeps running behind it.
 
 **Party frames.** In a party the Bar's three frames show the frontline of a normal battle as it would stand if every member of your party joined, the party's leader first; your own lead character is left out while the Leader HUD shows them and takes the first frame while it is off. Alone or in single player they show your own characters, as the Mod Framework's guide tells. Pointing at a frame shows the player's name while you're in a party, the character's name and its level. A member whose connection dropped shows greyed until they're back. A member whose game runs an older MGQ Online shows empty frames until they update.
 
@@ -281,24 +281,13 @@ The Bar is the Mod Framework's, one of its [UI Additions](https://github.com/Pau
 - Party leaders have a crown, a party's size shows as "2 / 4", and your party's members are green, you yellow. A player whose invite or challenge reaches you shows "Invites you to a party" or "Challenges you to a duel" in their row.
 - **Pick a player** with the arrow keys and confirm, or click them, to invite them to your party or accept their invite, and to challenge them to a duel or accept theirs, wherever in the world they are. A party invite from afar stands for a minute; "Inviting to a party (58 s) . . ." above your head counts it down. As your party's leader you also remove members here, after a question ("Remove \<name> from the party?"). On your own row you can leave your party, after a question too, or stop inviting.
 
-**The World, Quests and Unlocks windows** share one layout: a head at the top with a picture, a list at the left and a reading pane at the right that shows all of what you picked. **Up** and **Down** or a click pick from the list, **Page Up** and **Page Down** read on in the pane, and the mouse wheel scrolls the list or the pane it points at.
+**The World and Unlocks windows** share one layout: a head at the top with a picture, a list at the left and a reading pane at the right that shows all of what you picked. **Up** and **Down** or a click pick from the list, **Page Up** and **Page Down** read on in the pane, and the mouse wheel scrolls the list or the pane it points at. Every group in the list folds: confirm or a click on its title (▾ open, ▸ folded) hides or shows its rows.
 
 **The World window** is titled with the world's name, its type and a Raid World's difficulty ("World | Raid | Hard"):
 
 - **The head:** the world's name, its type and difficulty ("Raid | Hard", *Per player* in a Classic world), its players online of its seats (Players online 3 / 8) and where the world's story stands.
-- **The list:** the **objective**, what to do next in the story, then in a Raid World every **raid boss** under a heading per part of the story, each with a thin gauge of the HP the world left it. The pane shows a boss's part, its tier and what the tier gives its enemies, a larger gauge and who last hurt it. See [The Bar](RAID_WORLDS.md#the-bar) of the Raid World page.
+- **The list:** the **objective**, the main quest as the Quests window tells it, then in a Raid World every **raid boss** under a heading per part of the story, each with a thin gauge of the HP the world left it. The pane shows a boss's part, its tier and what the tier gives its enemies, a larger gauge and who last hurt it. See [The Bar](RAID_WORLDS.md#the-bar) of the Raid World page.
 - While the Players window is closed, a gold dot on its icon tells you an invite, challenge or trade offer waits there; **Y** and **N** answer it once no window of the Bar is open.
-
-**The Quests window** shows the quests under way in your game, in every world:
-
-![The Quests window](images/quests.png)
-
-- **Main quest**, at the top next to Amira: the first sentence of what she tells you to do next in the story.
-- **The list** at the left: the **side quests** Amira tips you about, numbered, and your **companion quests**, the requests on the bulletin board in the Pocket Castle, each with the companion's name. Each shows its first sentence.
-- **The reading pane** at the right: the whole text of the quest you picked, each message as its own paragraph, under a companion quest the companion asking for help, with their portrait in a circle.
-- *Settings → Mods → MGQ Online Settings → Quest Portraits* shows Amira and the companions by their map **Sprites** (the default) or their **Faces**. A companion whose name the translation hasn't reached yet has no portrait.
-
-The main quest at the top can be picked too. In the World, Quests and Unlocks windows every group in the list folds: confirm or a click on its title (▾ open, ▸ folded) hides or shows its rows. The window shows the quests whether or not Amira's information network or the Pocket Castle is ready yet, and in the game's language, so parts the translation hasn't reached show in Japanese.
 
 **The Unlocks window** (Raid Worlds only) shows Luka with your formation's catch-up experience at the top, and what catching up gives you by level: the levels you passed fold away under *Passed*, the others follow under *Coming up*, and the pane lists everything a level brings, in groups of as many columns as their names fit. See [The Bar](RAID_WORLDS.md#the-bar) of the Raid World page.
 
@@ -435,7 +424,7 @@ Your games meet at the mod's **server**, which passes their data on. Every game 
 |---|---|
 | "Monster Girl Quest! Online needs the Mod Framework, which is not installed." | The game started without the Mod Framework, so the mod stays off. Download the framework from the [website](https://mgqonline.org/mods), close the game, extract it into the folder that contains `Game.exe` and start the game again. |
 | *Multiplayer* on the title is greyed | The mod cannot run: the Mod Framework runs without its DLL, or the mod's `Multiplayer.dll` did not start. Today's log in the `Logs` folder says which. Install the Mod Framework again, or MGQ Online. |
-| *Multiplayer* says it needs a newer Mod Framework | Your Mod Framework is older than 0.2.2. Pick *Update and restart*: the game closes, the framework updates and the game starts again in the Multiplayer menu. If it says Mod Framework 0.2.2 is not available yet, start the game again later to check again. |
+| *Multiplayer* says it needs a newer Mod Framework | Your Mod Framework is older than 0.2.4. Pick *Update and restart*: the game closes, the framework updates and the game starts again in the Multiplayer menu. If it says Mod Framework 0.2.4 is not available yet, start the game again later to check again. |
 | *Multiplayer* says a new version is out | Pick *Update and restart* in the Mod Framework's question: the game closes, the mod updates and the game starts again in the Multiplayer menu. A Discord invite, or the return to a world after its mods were installed, asks the same while the mod is outdated; after updating, enter the world again yourself. If the game cannot start after an update, download the release again and extract it over the old one. |
 | "This version cannot play online. Update it at the title." | The server turned your version away while you played in a world. Go back to the title: it asks the Mod Framework's question about the update at once. |
 | "The server could not be reached" | Your internet connection is down, or something such as a firewall blocks the game from going online. |
